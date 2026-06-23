@@ -1,0 +1,29 @@
+{
+  "name": "tree-sitter-al",
+  "version": "0.1.0",
+  "description": "tree-sitter grammar for the al programming language",
+  "main": "bindings/node",
+  "keywords": ["parser", "tree-sitter", "al"],
+  "files": [
+    "grammar.js",
+    "binding.gyp",
+    "prebuilds/**",
+    "bindings/node/*",
+    "queries/*",
+    "src/**"
+  ],
+  "dependencies": {
+    "node-addon-api": "^7.1.0",
+    "node-gyp-build": "^4.8.0"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.26.0"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.al",
+      "file-types": ["al"],
+      "highlights": "queries/highlights.scm"
+    }
+  ]
+}

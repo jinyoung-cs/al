@@ -1,0 +1,16 @@
+id = "al"
+name = "al"
+version = "0.1.0"
+schema_version = 1
+description = "Syntax highlighting for the al programming language."
+repository = ""
+authors = []
+languages = ["languages/al"]
+
+# For a dev extension, Zed compiles the tree-sitter grammar from the local
+# source tree. The `path` field (supported in Zed dev/local extensions) points
+# to the grammar directory relative to this extension.toml.
+# If your Zed version requires a `repository` URL, initialize the tree-sitter-al
+# directory as a git repo and use a file:// URL or push to a remote.
+[grammars.al]
+path = "../tree-sitter-al"

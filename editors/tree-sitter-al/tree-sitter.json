@@ -1,0 +1,21 @@
+{
+  "grammars": [
+    {
+      "name": "al",
+      "scope": "source.al",
+      "path": ".",
+      "file-types": ["al"],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^al$"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "al language grammar for tree-sitter",
+    "authors": [],
+    "links": {
+      "repository": ""
+    }
+  }
+}
