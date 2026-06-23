@@ -117,6 +117,33 @@ fn structural_equality() {
 }
 
 #[test]
+fn prelude_list_functions() {
+    assert_eq!(run("range 1 6"), "[1, 2, 3, 4, 5]");
+    assert_eq!(run("map (x -> x * 2) [1, 2, 3]"), "[2, 4, 6]");
+    assert_eq!(run("filter (x -> x % 2 == 0) (range 1 7)"), "[2, 4, 6]");
+    assert_eq!(run("fold (acc -> x -> acc + x) 0 [1, 2, 3, 4]"), "10");
+    assert_eq!(run("reverse [1, 2, 3]"), "[3, 2, 1]");
+    assert_eq!(run("sum_list (range 1 11)"), "55");
+}
+
+#[test]
+fn prelude_bool_ops() {
+    assert_eq!(run("not (1 > 2)"), "True");
+    assert_eq!(run("and (1 < 2) (3 < 4)"), "True");
+    assert_eq!(run("or (1 > 2) (3 > 4)"), "False");
+    assert_eq!(run("gte 5 5"), "True");
+    assert_eq!(run("neq 1 2"), "True");
+}
+
+#[test]
+fn block_arm_inside_match() {
+    // a `{ }` block as a match arm keeps its internal newline separators even
+    // when the match is wrapped in `(...)`.
+    let src = "f = n -> (n > 0).(\n  True -> {\n    a = n * 2\n    a + 1\n  },\n  False -> 0)\nf 5";
+    assert_eq!(run(src), "11");
+}
+
+#[test]
 fn record_display() {
     assert_eq!(run("(x = 1, y = 2)"), "(x = 1, y = 2)");
     assert_eq!(run("1, 2"), "(1, 2)");

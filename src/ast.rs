@@ -16,6 +16,8 @@ pub enum Expr {
     List(Vec<Expr>),
     /// `-x` — arithmetic negation.
     Neg(Box<Expr>),
+    /// `()` — the unit value.
+    Unit,
     /// `param -> body`. Param pattern is the lhs; multiple arms => match.
     Lambda(Vec<Arm>),
     /// `f x` — application. Receiver then argument.

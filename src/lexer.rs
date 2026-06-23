@@ -34,7 +34,10 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
     let chars: Vec<char> = src.chars().collect();
     let mut out: Vec<Tok> = Vec::new();
     let mut idx = 0;
-    let mut paren_depth: i32 = 0;
+    // Bracket nesting stack. Newlines separate statements only when the
+    // innermost open bracket is `{` (a block) or none (top level); they are
+    // insignificant inside `(` and `[` so expressions can wrap freely.
+    let mut brackets: Vec<char> = Vec::new();
 
     let push_sep = |out: &mut Vec<Tok>| {
         if !matches!(out.last(), None | Some(Tok::Sep)) {
@@ -47,7 +50,7 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
         match chr {
             ' ' | '\t' | '\r' => idx += 1,
             '\n' | ';' => {
-                if paren_depth == 0 {
+                if !matches!(brackets.last(), Some('(' | '[')) {
                     push_sep(&mut out);
                 }
                 idx += 1;
@@ -58,30 +61,32 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
                 }
             }
             '(' => {
-                paren_depth += 1;
+                brackets.push('(');
                 out.push(Tok::LParen);
                 idx += 1;
             }
             ')' => {
-                paren_depth -= 1;
+                brackets.pop();
                 out.push(Tok::RParen);
                 idx += 1;
             }
             '[' => {
-                paren_depth += 1;
+                brackets.push('[');
                 out.push(Tok::LBracket);
                 idx += 1;
             }
             ']' => {
-                paren_depth -= 1;
+                brackets.pop();
                 out.push(Tok::RBracket);
                 idx += 1;
             }
             '{' => {
+                brackets.push('{');
                 out.push(Tok::LBrace);
                 idx += 1;
             }
             '}' => {
+                brackets.pop();
                 out.push(Tok::RBrace);
                 idx += 1;
             }

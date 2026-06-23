@@ -74,6 +74,7 @@ pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<Value> {
 
 fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
     match expr {
+        Expr::Unit => Ok(Value::Unit),
         Expr::Int(value) => Ok(Value::Int(*value)),
         Expr::Str(value) => Ok(Value::Str(value.clone())),
         Expr::Var(name) => env

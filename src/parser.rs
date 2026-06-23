@@ -315,6 +315,9 @@ impl Parser {
                 _ => Expr::Var(name),
             }),
             Tok::LParen => {
+                if self.eat(&Tok::RParen) {
+                    return Ok(Expr::Unit);
+                }
                 let inner = self.sum()?;
                 self.expect(&Tok::RParen)?;
                 Ok(inner)
