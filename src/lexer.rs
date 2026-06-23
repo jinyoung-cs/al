@@ -13,6 +13,9 @@ pub enum Tok {
     Comma,
     Colon,
     Eq,
+    EqEq,
+    Lt,
+    Gt,
     Arrow,
     Dot,
     LParen,
@@ -100,8 +103,20 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
                 out.push(Tok::Colon);
                 idx += 1;
             }
+            '=' if chars.get(idx + 1) == Some(&'=') => {
+                out.push(Tok::EqEq);
+                idx += 2;
+            }
             '=' => {
                 out.push(Tok::Eq);
+                idx += 1;
+            }
+            '<' => {
+                out.push(Tok::Lt);
+                idx += 1;
+            }
+            '>' => {
+                out.push(Tok::Gt);
                 idx += 1;
             }
             '.' => {

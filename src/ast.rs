@@ -29,6 +29,9 @@ pub enum BinOp {
     Mul,
     Div,
     Pow,
+    Eq,
+    Lt,
+    Gt,
 }
 
 #[derive(Clone, Debug)]

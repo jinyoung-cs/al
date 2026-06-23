@@ -1,6 +1,6 @@
 //! Recursive-descent parser. Precedence, loosest → tightest:
-//! binding `=`  <  `,` (record / match-arms)  <  `+ -`  <  `* /`  <  `^`
-//! <  application & `.`  <  atom.
+//! binding `=`  <  `,` (record / match-arms)  <  `== < >`  <  `+ -`  <  `* /`
+//! <  `^`  <  application & `.`  <  atom.
 //!
 //! MVP limitations: lambda params are a single `ident` or `ident: Tag`
 //! (no product params); type annotations after `:` are parsed and discarded.
@@ -192,8 +192,24 @@ impl Parser {
     fn arm_body(&mut self) -> anyhow::Result<Expr> {
         match self.try_arm()? {
             Some(arm) => Ok(Expr::Lambda(vec![arm])),
-            None => self.add_sub(),
+            None => self.compare(),
         }
+    }
+
+    fn compare(&mut self) -> anyhow::Result<Expr> {
+        let mut lhs = self.add_sub()?;
+        loop {
+            let op = match self.peek() {
+                Tok::EqEq => BinOp::Eq,
+                Tok::Lt => BinOp::Lt,
+                Tok::Gt => BinOp::Gt,
+                _ => break,
+            };
+            self.pos += 1;
+            let rhs = self.add_sub()?;
+            lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
     }
 
     fn add_sub(&mut self) -> anyhow::Result<Expr> {

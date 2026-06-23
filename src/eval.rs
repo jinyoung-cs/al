@@ -99,19 +99,28 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
         anyhow::bail!("arithmetic on non-integers: {lhs:?} {op:?} {rhs:?}");
     };
     let (left, right) = (*left, *right);
-    Ok(Value::Int(match op {
-        BinOp::Add => left + right,
-        BinOp::Sub => left - right,
-        BinOp::Mul => left * right,
+    Ok(match op {
+        BinOp::Add => Value::Int(left + right),
+        BinOp::Sub => Value::Int(left - right),
+        BinOp::Mul => Value::Int(left * right),
         BinOp::Div => {
             anyhow::ensure!(right != 0, "division by zero");
-            left / right
+            Value::Int(left / right)
         }
         BinOp::Pow => {
             anyhow::ensure!(right >= 0, "negative exponent {right}");
-            left.pow(right as u32)
+            Value::Int(left.pow(right as u32))
         }
-    }))
+        BinOp::Eq => boolean(left == right),
+        BinOp::Lt => boolean(left < right),
+        BinOp::Gt => boolean(left > right),
+    })
+}
+
+/// Comparisons yield the nullary sum constructors `True` / `False`, so they
+/// compose with match like any other tag.
+fn boolean(cond: bool) -> Value {
+    Value::Tagged(if cond { "True" } else { "False" }.into(), Box::new(Value::Unit))
 }
 
 /// `recv . rhs` — project if `rhs` names a member of a record; otherwise

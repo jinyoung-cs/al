@@ -6,3 +6,7 @@ edition = "2024"
 [dependencies]
 # error handling
 anyhow = "1"
+
+[dev-dependencies]
+# temp dirs for integration tests
+tempfile = "3"
