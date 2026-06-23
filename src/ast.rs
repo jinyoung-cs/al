@@ -18,6 +18,8 @@ pub enum Expr {
     Neg(Box<Expr>),
     /// `()` — the unit value.
     Unit,
+    /// `import "path"` — evaluate another file, yielding its module record.
+    Import(String),
     /// `param -> body`. Param pattern is the lhs; multiple arms => match.
     Lambda(Vec<Arm>),
     /// `f x` — application. Receiver then argument.

@@ -322,6 +322,12 @@ impl Parser {
         match self.bump() {
             Tok::Int(value) => Ok(Expr::Int(value)),
             Tok::Str(value) => Ok(Expr::Str(value)),
+            Tok::Ident(name) if name == "import" => {
+                let Tok::Str(path) = self.bump() else {
+                    anyhow::bail!("import expects a string path");
+                };
+                Ok(Expr::Import(path))
+            }
             Tok::Ident(name) => Ok(match name.chars().next() {
                 Some(first) if first.is_uppercase() => Expr::Tag(name),
                 _ => Expr::Var(name),

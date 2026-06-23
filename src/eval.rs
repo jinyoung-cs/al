@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use anyhow::Context as _;
+
 use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
@@ -30,9 +32,20 @@ pub enum Value {
 /// A native builtin: unary, taking one (possibly product) argument.
 pub type NativeFn = fn(Value) -> anyhow::Result<Value>;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Env {
     scope: Rc<Scope>,
+    ctx: Rc<Ctx>,
+    /// Directory imports resolve against — the importing file's parent.
+    base: Rc<std::path::PathBuf>,
+}
+
+/// Shared across an interpreter run: the root scope (imported modules evaluate
+/// as its children, so they see builtins + prelude) and the module cache.
+#[derive(Debug)]
+struct Ctx {
+    root: Rc<Scope>,
+    modules: std::cell::RefCell<HashMap<std::path::PathBuf, Value>>,
 }
 
 #[derive(Debug, Default)]
@@ -41,14 +54,40 @@ struct Scope {
     parent: Option<Rc<Scope>>,
 }
 
+impl Default for Env {
+    fn default() -> Env {
+        let scope = Rc::new(Scope::default());
+        let ctx = Rc::new(Ctx {
+            root: Rc::clone(&scope),
+            modules: std::cell::RefCell::new(HashMap::new()),
+        });
+        Env { scope, ctx, base: Rc::new(std::path::PathBuf::from(".")) }
+    }
+}
+
 impl Env {
     fn child(&self) -> Env {
         Env {
-            scope: Rc::new(Scope {
-                vars: std::cell::RefCell::new(HashMap::new()),
-                parent: Some(Rc::clone(&self.scope)),
-            }),
+            scope: Rc::new(Scope { vars: Default::default(), parent: Some(Rc::clone(&self.scope)) }),
+            ctx: Rc::clone(&self.ctx),
+            base: Rc::clone(&self.base),
         }
+    }
+
+    /// A fresh scope parented at the root (not the current scope), with its own
+    /// import base — the evaluation environment for an imported module.
+    fn module_env(&self, base: std::path::PathBuf) -> Env {
+        Env {
+            scope: Rc::new(Scope { vars: Default::default(), parent: Some(Rc::clone(&self.ctx.root)) }),
+            ctx: Rc::clone(&self.ctx),
+            base: Rc::new(base),
+        }
+    }
+
+    /// Set the directory that this env's relative imports resolve against.
+    pub fn with_base(mut self, base: std::path::PathBuf) -> Env {
+        self.base = Rc::new(base);
+        self
     }
 
     pub fn set(&self, name: String, value: Value) {
@@ -75,9 +114,35 @@ pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<Value> {
     Ok(last)
 }
 
+/// Lex, parse, and evaluate source in `env`. The entry point for running a
+/// program and the mechanism behind `import`.
+pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<Value> {
+    let toks = crate::lexer::lex(src)?;
+    let stmts = crate::parser::parse(toks)?;
+    eval_program(&stmts, env)
+}
+
+/// Resolve `import "path"`: read the file relative to the importer's directory,
+/// evaluate it as a module (cached), and return its exported value.
+fn eval_import(path: &str, env: &Env) -> anyhow::Result<Value> {
+    let resolved = env.base.join(path);
+    let key = std::fs::canonicalize(&resolved).unwrap_or_else(|_| resolved.clone());
+    if let Some(cached) = env.ctx.modules.borrow().get(&key) {
+        return Ok(cached.clone());
+    }
+    let src = std::fs::read_to_string(&resolved)
+        .with_context(|| format!("import {}", resolved.display()))?;
+    let base = key.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let module = eval_source(&src, &env.module_env(base))
+        .with_context(|| format!("evaluating module {}", resolved.display()))?;
+    env.ctx.modules.borrow_mut().insert(key, module.clone());
+    Ok(module)
+}
+
 fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
     match expr {
         Expr::Unit => Ok(Value::Unit),
+        Expr::Import(path) => eval_import(path, env),
         Expr::Int(value) => Ok(Value::Int(*value)),
         Expr::Str(value) => Ok(Value::Str(value.clone())),
         Expr::Var(name) => env

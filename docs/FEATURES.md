@@ -79,8 +79,64 @@ units exist. Read-vs-write visibility is a *separate axis* that rides with
 mutation (`.=`), not a third point on this scale. ML and Go both ship binary
 visibility; it is sufficient.
 
-Open: file = module mapping, import/open syntax, type members in records
-(needs the type layer first).
+### Imports / multifile (DONE)
+
+`import "path"` evaluates another `.al` file and returns its module record.
+Paths resolve relative to the importing file's directory. Modules are cached
+(evaluated once per canonical path), so diamond imports are consistent. An
+imported module evaluates against the root scope, so it sees builtins + the
+prelude.
+
+```
+math = import "std/math.al"
+math.gcd(48)(36)        // 12
+```
+
+`import` is a keyword (engineering scaffolding), consistent with the
+symbol/keyword law.
+
+Open: type members in records (needs the type layer first); a search path /
+package resolution beyond relative files.
+
+### Loops as functions — `for` is `each` (DONE)
+
+al has no loop construct. `for` lives in `std/list.al` as an ordinary
+function: apply a body to each element for its effect, return Unit. The
+functional shape of `for x in xs: body`, no imperative control flow, no
+mutable accumulator. Accumulation uses `fold`; iteration-for-effect uses
+`for`/`each`.
+
+```
+list.for(words)(w -> print(w))
+```
+
+## Mutation — rebinding, not mutation (RESOLVED)
+
+al stays **pure**. What looks like mutation is **rebinding** (shadowing): `x =
+x + 1` introduces a new immutable binding named `x`, it does not change a cell.
+Like Rust's `let x = 1; let x = x + 2;`.
+
+- **Closures capture by value.** A closure snapshots the values it references;
+  later rebindings of those names do not affect it. This is what makes
+  "rebinding, not mutation" observable and keeps functions pure.
+- **No mutable cells, no loops.** Accumulation is `fold`; iteration-for-effect
+  is `for`. Both pure.
+- The enemy is **monads**, not purity — Haskell's pain was monadic effect
+  encoding (return-type wrappers, `do`-notation, transformer stacks), not
+  immutability itself. al avoids it by tracking effects on the *arrow* (see
+  below), not by wrapping return types.
+
+Genuinely stateful algorithms (shared mutable state) are deferred to the
+`state` algebraic effect, not a mutable cell or loop. Only add it when a real
+program needs it.
+
+**Implementation caveat (current code):** the evaluator presently uses a
+shared `RefCell` scope chain with late binding — which is *not* capture-by-
+value, but is what makes recursion work today. Switching to true
+capture-by-value requires immutable scope frames where rebind pushes a
+shadowing frame (so recursion still resolves the name at call time). Recorded
+as a known gap; not yet observable since no example captures a then-rebound
+variable.
 
 ## const & async — design day one, build later
 

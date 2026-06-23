@@ -21,8 +21,13 @@ fn main() -> anyhow::Result<()> {
 
 fn run_file(path: &str) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
-    let env = root_env()?;
-    let value = run(&src, &env)?;
+    let base = std::path::Path::new(path)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let env = root_env()?.with_base(base);
+    let value = eval::eval_source(&src, &env)?;
     if !matches!(value, eval::Value::Unit) {
         println!("{value}");
     }
@@ -46,7 +51,7 @@ fn repl() -> anyhow::Result<()> {
         if !balanced(&buffer) {
             continue;
         }
-        match run(&buffer, &env) {
+        match eval::eval_source(&buffer, &env) {
             Ok(eval::Value::Unit) => {}
             Ok(value) => println!("{value}"),
             Err(error) => eprintln!("error: {error}"),
@@ -74,12 +79,6 @@ fn balanced(src: &str) -> bool {
 fn root_env() -> anyhow::Result<eval::Env> {
     let env = eval::Env::default();
     builtins::install(&env);
-    run(PRELUDE, &env).context("loading prelude")?;
+    eval::eval_source(PRELUDE, &env).context("loading prelude")?;
     Ok(env)
-}
-
-fn run(src: &str, env: &eval::Env) -> anyhow::Result<eval::Value> {
-    let toks = lexer::lex(src)?;
-    let stmts = parser::parse(toks)?;
-    eval::eval_program(&stmts, env)
 }
