@@ -1,0 +1,47 @@
+//! al expression tree. Untyped value fragment only.
+
+#[derive(Clone, Debug)]
+pub enum Expr {
+    Int(i64),
+    Str(String),
+    Var(String),
+    /// PascalCase tag in head position — a sum constructor, e.g. `Circle`.
+    Tag(String),
+    Bin(BinOp, Box<Expr>, Box<Expr>),
+    /// `a , b , ...` — a record. Members carry an optional label.
+    Record(Vec<Field>),
+    /// `param -> body`. Param pattern is the lhs; multiple arms => match.
+    Lambda(Vec<Arm>),
+    /// `f x` — application. Receiver then argument.
+    Apply(Box<Expr>, Box<Expr>),
+    /// `recv . field-or-fn` — project if member exists, else reverse-apply.
+    Dot(Box<Expr>, Box<Expr>),
+    /// `label = value` and `label: Type = value`; type is parsed, ignored.
+    Bind(String, Box<Expr>),
+    /// `{ e1; e2; ... }` — last expression is the value.
+    Block(Vec<Expr>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Pow,
+}
+
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub label: Option<String>,
+    pub value: Expr,
+}
+
+/// One lambda case: `pattern -> body`. `tag` set when the pattern matches a
+/// sum constructor (`r: Circle -> ...`); `bind` is the bound parameter name.
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub bind: Option<String>,
+    pub tag: Option<String>,
+    pub body: Box<Expr>,
+}

@@ -1,0 +1,184 @@
+//! Tree-walking evaluator. Lexical scope via a chained environment.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::ast::Arm;
+use crate::ast::BinOp;
+use crate::ast::Expr;
+
+#[derive(Clone, Debug)]
+pub enum Value {
+    Int(i64),
+    Str(String),
+    /// Labeled members (`x = 1`) and positional members keyed by index.
+    Record(Vec<(Option<String>, Value)>),
+    /// A sum value: constructor tag + payload.
+    Tagged(String, Box<Value>),
+    /// A bare constructor awaiting its payload, e.g. `Circle`.
+    Ctor(String),
+    Closure(Rc<Vec<Arm>>, Env),
+    Unit,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    scope: Rc<Scope>,
+}
+
+#[derive(Debug, Default)]
+struct Scope {
+    vars: std::cell::RefCell<HashMap<String, Value>>,
+    parent: Option<Rc<Scope>>,
+}
+
+impl Env {
+    fn child(&self) -> Env {
+        Env {
+            scope: Rc::new(Scope {
+                vars: std::cell::RefCell::new(HashMap::new()),
+                parent: Some(Rc::clone(&self.scope)),
+            }),
+        }
+    }
+
+    fn set(&self, name: String, value: Value) {
+        self.scope.vars.borrow_mut().insert(name, value);
+    }
+
+    fn get(&self, name: &str) -> Option<Value> {
+        let mut scope = Some(Rc::clone(&self.scope));
+        while let Some(current) = scope {
+            if let Some(value) = current.vars.borrow().get(name) {
+                return Some(value.clone());
+            }
+            scope = current.parent.clone();
+        }
+        None
+    }
+}
+
+pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<Value> {
+    let mut last = Value::Unit;
+    for stmt in stmts {
+        last = eval(stmt, env)?;
+    }
+    Ok(last)
+}
+
+fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
+    match expr {
+        Expr::Int(value) => Ok(Value::Int(*value)),
+        Expr::Str(value) => Ok(Value::Str(value.clone())),
+        Expr::Var(name) => env
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("unbound variable {name}")),
+        Expr::Tag(name) => Ok(Value::Ctor(name.clone())),
+        Expr::Bin(op, lhs, rhs) => eval_bin(*op, eval(lhs, env)?, eval(rhs, env)?),
+        Expr::Record(fields) => {
+            let members = fields
+                .iter()
+                .map(|field| Ok((field.label.clone(), eval(&field.value, env)?)))
+                .collect::<anyhow::Result<_>>()?;
+            Ok(Value::Record(members))
+        }
+        Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
+        Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
+        Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
+        Expr::Bind(name, value) => {
+            let value = eval(value, env)?;
+            env.set(name.clone(), value);
+            Ok(Value::Unit)
+        }
+        Expr::Block(stmts) => eval_program(stmts, &env.child()),
+    }
+}
+
+fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
+    let (Value::Int(left), Value::Int(right)) = (&lhs, &rhs) else {
+        anyhow::bail!("arithmetic on non-integers: {lhs:?} {op:?} {rhs:?}");
+    };
+    let (left, right) = (*left, *right);
+    Ok(Value::Int(match op {
+        BinOp::Add => left + right,
+        BinOp::Sub => left - right,
+        BinOp::Mul => left * right,
+        BinOp::Div => {
+            anyhow::ensure!(right != 0, "division by zero");
+            left / right
+        }
+        BinOp::Pow => {
+            anyhow::ensure!(right >= 0, "negative exponent {right}");
+            left.pow(right as u32)
+        }
+    }))
+}
+
+/// `recv . rhs` — project if `rhs` names a member of a record; otherwise
+/// reverse-apply (`recv` becomes the argument to `rhs`).
+fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
+    let receiver = eval(recv, env)?;
+    if let (Value::Record(members), Expr::Var(label) | Expr::Tag(label)) = (&receiver, rhs)
+        && let Some((_, value)) = members.iter().find(|(name, _)| name.as_deref() == Some(label))
+    {
+        return Ok(value.clone());
+    }
+    apply(eval(rhs, env)?, receiver)
+}
+
+fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
+    match head {
+        Value::Ctor(tag) => Ok(Value::Tagged(tag, Box::new(arg))),
+        Value::Closure(arms, captured) => {
+            for arm in arms.iter() {
+                let Some(scope) = bind_arm(arm, &arg, &captured) else {
+                    continue;
+                };
+                return eval(&arm.body, &scope);
+            }
+            anyhow::bail!("no match arm for {arg:?}")
+        }
+        other => anyhow::bail!("cannot apply non-function {other:?}"),
+    }
+}
+
+/// Binds an arm's pattern against `arg`. Returns the call scope if the arm's
+/// tag (if any) matches; the bound name sees the payload, not the wrapper.
+fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
+    let scope = captured.child();
+    let bound = match (&arm.tag, arg) {
+        (Some(tag), Value::Tagged(actual, payload)) if tag == actual => (**payload).clone(),
+        (Some(_), _) => return None,
+        (None, value) => value.clone(),
+    };
+    if let Some(name) = &arm.bind {
+        scope.set(name.clone(), bound);
+    }
+    Some(scope)
+}
+
+impl std::fmt::Display for Value {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Value::Int(value) => write!(formatter, "{value}"),
+            Value::Str(value) => write!(formatter, "{value:?}"),
+            Value::Unit => write!(formatter, "()"),
+            Value::Ctor(tag) => write!(formatter, "{tag}"),
+            Value::Tagged(tag, payload) => write!(formatter, "{tag} {payload}"),
+            Value::Closure(..) => write!(formatter, "<fn>"),
+            Value::Record(members) => {
+                write!(formatter, "(")?;
+                for (idx, (label, value)) in members.iter().enumerate() {
+                    if idx > 0 {
+                        write!(formatter, ", ")?;
+                    }
+                    match label {
+                        Some(name) => write!(formatter, "{name} = {value}")?,
+                        None => write!(formatter, "{value}")?,
+                    }
+                }
+                write!(formatter, ")")
+            }
+        }
+    }
+}

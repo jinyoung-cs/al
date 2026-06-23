@@ -1,0 +1,144 @@
+//! Tokenizer for al. Newlines/`;` collapse to `Sep`; suppressed inside `(`.
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tok {
+    Int(i64),
+    Str(String),
+    Ident(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Caret,
+    Comma,
+    Colon,
+    Eq,
+    Arrow,
+    Dot,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    Sep,
+    Eof,
+}
+
+pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
+    let chars: Vec<char> = src.chars().collect();
+    let mut out: Vec<Tok> = Vec::new();
+    let mut idx = 0;
+    let mut paren_depth: i32 = 0;
+
+    let push_sep = |out: &mut Vec<Tok>| {
+        if !matches!(out.last(), None | Some(Tok::Sep)) {
+            out.push(Tok::Sep);
+        }
+    };
+
+    while idx < chars.len() {
+        let chr = chars[idx];
+        match chr {
+            ' ' | '\t' | '\r' => idx += 1,
+            '\n' | ';' => {
+                if paren_depth == 0 {
+                    push_sep(&mut out);
+                }
+                idx += 1;
+            }
+            '/' if chars.get(idx + 1) == Some(&'/') => {
+                while idx < chars.len() && chars[idx] != '\n' {
+                    idx += 1;
+                }
+            }
+            '(' => {
+                paren_depth += 1;
+                out.push(Tok::LParen);
+                idx += 1;
+            }
+            ')' => {
+                paren_depth -= 1;
+                out.push(Tok::RParen);
+                idx += 1;
+            }
+            '{' => {
+                out.push(Tok::LBrace);
+                idx += 1;
+            }
+            '}' => {
+                out.push(Tok::RBrace);
+                idx += 1;
+            }
+            '+' => {
+                out.push(Tok::Plus);
+                idx += 1;
+            }
+            '-' if chars.get(idx + 1) == Some(&'>') => {
+                out.push(Tok::Arrow);
+                idx += 2;
+            }
+            '-' => {
+                out.push(Tok::Minus);
+                idx += 1;
+            }
+            '*' => {
+                out.push(Tok::Star);
+                idx += 1;
+            }
+            '/' => {
+                out.push(Tok::Slash);
+                idx += 1;
+            }
+            '^' => {
+                out.push(Tok::Caret);
+                idx += 1;
+            }
+            ',' => {
+                out.push(Tok::Comma);
+                idx += 1;
+            }
+            ':' => {
+                out.push(Tok::Colon);
+                idx += 1;
+            }
+            '=' => {
+                out.push(Tok::Eq);
+                idx += 1;
+            }
+            '.' => {
+                out.push(Tok::Dot);
+                idx += 1;
+            }
+            '"' => {
+                idx += 1;
+                let mut buf = String::new();
+                while idx < chars.len() && chars[idx] != '"' {
+                    buf.push(chars[idx]);
+                    idx += 1;
+                }
+                anyhow::ensure!(idx < chars.len(), "unterminated string");
+                idx += 1;
+                out.push(Tok::Str(buf));
+            }
+            chr if chr.is_ascii_digit() => {
+                let mut buf = String::new();
+                while idx < chars.len() && chars[idx].is_ascii_digit() {
+                    buf.push(chars[idx]);
+                    idx += 1;
+                }
+                out.push(Tok::Int(buf.parse()?));
+            }
+            chr if chr.is_alphabetic() || chr == '_' => {
+                let mut buf = String::new();
+                while idx < chars.len() && (chars[idx].is_alphanumeric() || chars[idx] == '_') {
+                    buf.push(chars[idx]);
+                    idx += 1;
+                }
+                out.push(Tok::Ident(buf));
+            }
+            other => anyhow::bail!("unexpected character {other:?}"),
+        }
+    }
+
+    out.push(Tok::Eof);
+    Ok(out)
+}
