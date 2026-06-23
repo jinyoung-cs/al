@@ -87,6 +87,36 @@ fn dispatch_on_declared_sum() {
 }
 
 #[test]
+fn lists_and_builtins() {
+    assert_eq!(run("len [1, 2, 3]"), "3");
+    assert_eq!(run("head [9, 8, 7]"), "9");
+    assert_eq!(run("tail [9, 8, 7]"), "[8, 7]");
+    assert_eq!(run("cons(0, [1, 2])"), "[0, 1, 2]");
+    assert_eq!(run("[1, 2] + [3, 4]"), "[1, 2, 3, 4]");
+    assert_eq!(run("empty []"), "True");
+    assert_eq!(run("empty [1]"), "False");
+}
+
+#[test]
+fn negation_and_modulo() {
+    assert_eq!(run("-5 + 3"), "-2");
+    assert_eq!(run("-2 ^ 2"), "-4"); // unary minus binds looser than `^`, as in math
+    assert_eq!(run("17 % 5"), "2");
+}
+
+#[test]
+fn string_concat() {
+    assert_eq!(run(r#""ab" + "cd""#), "\"abcd\"");
+}
+
+#[test]
+fn structural_equality() {
+    assert_eq!(run("[1, 2, 3] == [1, 2, 3]"), "True");
+    assert_eq!(run("[1, 2] == [1, 2, 3]"), "False");
+    assert_eq!(run(r#""x" == "x""#), "True");
+}
+
+#[test]
 fn record_display() {
     assert_eq!(run("(x = 1, y = 2)"), "(x = 1, y = 2)");
     assert_eq!(run("1, 2"), "(1, 2)");

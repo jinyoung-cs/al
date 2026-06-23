@@ -19,7 +19,11 @@ pub enum Value {
     Ctor(String),
     /// A sum type: the set of variant tags it admits, e.g. `True | False`.
     Sum(Vec<String>),
+    /// `[a, b, c]` — an ordered, homogeneous-by-convention list.
+    List(Rc<Vec<Value>>),
     Closure(Rc<Vec<Arm>>, Env),
+    /// A builtin function implemented in Rust.
+    Native(&'static str, fn(Value) -> anyhow::Result<Value>),
     Unit,
 }
 
@@ -44,7 +48,7 @@ impl Env {
         }
     }
 
-    fn set(&self, name: String, value: Value) {
+    pub fn set(&self, name: String, value: Value) {
         self.scope.vars.borrow_mut().insert(name, value);
     }
 
@@ -96,6 +100,17 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
                 .collect::<anyhow::Result<_>>()?;
             Ok(Value::Sum(tags))
         }
+        Expr::List(items) => {
+            let values = items
+                .iter()
+                .map(|item| eval(item, env))
+                .collect::<anyhow::Result<_>>()?;
+            Ok(Value::List(Rc::new(values)))
+        }
+        Expr::Neg(inner) => match eval(inner, env)? {
+            Value::Int(value) => Ok(Value::Int(-value)),
+            other => anyhow::bail!("cannot negate {other:?}"),
+        },
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
         Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
         Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
@@ -109,6 +124,23 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
 }
 
 fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
+    // `==` is structural over every value kind.
+    if matches!(op, BinOp::Eq) {
+        return Ok(boolean(value_eq(&lhs, &rhs)));
+    }
+    // `+` concatenates strings and lists.
+    if matches!(op, BinOp::Add) {
+        match (&lhs, &rhs) {
+            (Value::Str(left), Value::Str(right)) => return Ok(Value::Str(format!("{left}{right}"))),
+            (Value::List(left), Value::List(right)) => {
+                let mut joined = (**left).clone();
+                joined.extend((**right).iter().cloned());
+                return Ok(Value::List(Rc::new(joined)));
+            }
+            _ => {}
+        }
+    }
+
     let (Value::Int(left), Value::Int(right)) = (&lhs, &rhs) else {
         anyhow::bail!("arithmetic on non-integers: {lhs:?} {op:?} {rhs:?}");
     };
@@ -121,14 +153,45 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
             anyhow::ensure!(right != 0, "division by zero");
             Value::Int(left / right)
         }
+        BinOp::Mod => {
+            anyhow::ensure!(right != 0, "modulo by zero");
+            Value::Int(left.rem_euclid(right))
+        }
         BinOp::Pow => {
             anyhow::ensure!(right >= 0, "negative exponent {right}");
             Value::Int(left.pow(right as u32))
         }
-        BinOp::Eq => boolean(left == right),
         BinOp::Lt => boolean(left < right),
         BinOp::Gt => boolean(left > right),
+        BinOp::Eq => unreachable!("handled above"),
     })
+}
+
+/// Structural equality across value kinds; differing kinds compare unequal.
+fn value_eq(lhs: &Value, rhs: &Value) -> bool {
+    match (lhs, rhs) {
+        (Value::Int(left), Value::Int(right)) => left == right,
+        (Value::Str(left), Value::Str(right)) => left == right,
+        (Value::Unit, Value::Unit) => true,
+        (Value::Ctor(left), Value::Ctor(right)) => left == right,
+        (Value::Tagged(left, lp), Value::Tagged(right, rp)) => left == right && value_eq(lp, rp),
+        // A nullary tag and its applied-Unit form are the same value.
+        (Value::Ctor(tag), Value::Tagged(other, payload))
+        | (Value::Tagged(other, payload), Value::Ctor(tag)) => {
+            tag == other && matches!(**payload, Value::Unit)
+        }
+        (Value::List(left), Value::List(right)) => {
+            left.len() == right.len()
+                && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
+        }
+        (Value::Record(left), Value::Record(right)) => {
+            left.len() == right.len()
+                && left.iter().zip(right.iter()).all(|((ln, lv), (rn, rv))| {
+                    ln == rn && value_eq(lv, rv)
+                })
+        }
+        _ => false,
+    }
 }
 
 /// Comparisons yield the nullary sum constructors `True` / `False`, so they
@@ -151,6 +214,7 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
 
 fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
     match head {
+        Value::Native(_, func) => func(arg),
         Value::Ctor(tag) => Ok(Value::Tagged(tag, Box::new(arg))),
         Value::Closure(arms, captured) => {
             for arm in arms.iter() {
@@ -196,8 +260,22 @@ impl std::fmt::Display for Value {
             Value::Unit => write!(formatter, "()"),
             Value::Ctor(tag) => write!(formatter, "{tag}"),
             Value::Sum(tags) => write!(formatter, "{}", tags.join(" | ")),
-            Value::Tagged(tag, payload) => write!(formatter, "{tag} {payload}"),
+            Value::Tagged(tag, payload) => match **payload {
+                Value::Unit => write!(formatter, "{tag}"),
+                _ => write!(formatter, "{tag} {payload}"),
+            },
             Value::Closure(..) => write!(formatter, "<fn>"),
+            Value::Native(name, _) => write!(formatter, "<native {name}>"),
+            Value::List(items) => {
+                write!(formatter, "[")?;
+                for (idx, value) in items.iter().enumerate() {
+                    if idx > 0 {
+                        write!(formatter, ", ")?;
+                    }
+                    write!(formatter, "{value}")?;
+                }
+                write!(formatter, "]")
+            }
             Value::Record(members) => {
                 write!(formatter, "(")?;
                 for (idx, (label, value)) in members.iter().enumerate() {

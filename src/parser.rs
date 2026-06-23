@@ -255,6 +255,7 @@ impl Parser {
             let op = match self.peek() {
                 Tok::Star => BinOp::Mul,
                 Tok::Slash => BinOp::Div,
+                Tok::Percent => BinOp::Mod,
                 _ => break,
             };
             self.pos += 1;
@@ -265,6 +266,9 @@ impl Parser {
     }
 
     fn pow(&mut self) -> anyhow::Result<Expr> {
+        if self.eat(&Tok::Minus) {
+            return Ok(Expr::Neg(Box::new(self.pow()?)));
+        }
         let base = self.postfix()?;
         if self.eat(&Tok::Caret) {
             let exp = self.pow()?; // right-associative
@@ -293,7 +297,12 @@ impl Parser {
     fn starts_atom(&self) -> bool {
         matches!(
             self.peek(),
-            Tok::Int(_) | Tok::Str(_) | Tok::Ident(_) | Tok::LParen | Tok::LBrace
+            Tok::Int(_)
+                | Tok::Str(_)
+                | Tok::Ident(_)
+                | Tok::LParen
+                | Tok::LBrace
+                | Tok::LBracket
         )
     }
 
@@ -319,6 +328,20 @@ impl Parser {
                 }
                 self.expect(&Tok::RBrace)?;
                 Ok(Expr::Block(stmts))
+            }
+            Tok::LBracket => {
+                let mut items = Vec::new();
+                self.skip_seps();
+                if !matches!(self.peek(), Tok::RBracket) {
+                    items.push(self.compare()?);
+                    while self.eat(&Tok::Comma) {
+                        self.skip_seps();
+                        items.push(self.compare()?);
+                    }
+                }
+                self.skip_seps();
+                self.expect(&Tok::RBracket)?;
+                Ok(Expr::List(items))
             }
             other => anyhow::bail!("unexpected token {other:?}"),
         }

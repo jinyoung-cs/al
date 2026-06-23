@@ -16,7 +16,10 @@ circle_area = (Circle 5).area
 square_area = (Square 4).area
 
 // comparison yields True/False tags — conditionals are just match
-fact = n -> (n < 1).(t: True -> 1, f: False -> n * fact (n - 1))
+fact = n -> (n > 1).(
+  True -> n * fact(n - 1),
+  False -> 1
+)
 fact_5 = fact 5
 
 // multi-line expression block — statements separated by newlines,

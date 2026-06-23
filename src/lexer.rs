@@ -9,6 +9,7 @@ pub enum Tok {
     Minus,
     Star,
     Slash,
+    Percent,
     Caret,
     Pipe,
     Comma,
@@ -23,6 +24,8 @@ pub enum Tok {
     RParen,
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
     Sep,
     Eof,
 }
@@ -64,6 +67,16 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
                 out.push(Tok::RParen);
                 idx += 1;
             }
+            '[' => {
+                paren_depth += 1;
+                out.push(Tok::LBracket);
+                idx += 1;
+            }
+            ']' => {
+                paren_depth -= 1;
+                out.push(Tok::RBracket);
+                idx += 1;
+            }
             '{' => {
                 out.push(Tok::LBrace);
                 idx += 1;
@@ -90,6 +103,10 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
             }
             '/' => {
                 out.push(Tok::Slash);
+                idx += 1;
+            }
+            '%' => {
+                out.push(Tok::Percent);
                 idx += 1;
             }
             '^' => {

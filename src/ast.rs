@@ -12,6 +12,10 @@ pub enum Expr {
     Record(Vec<Field>),
     /// `A | B | ...` — a sum type former. Variants are types/constructors.
     Sum(Vec<Expr>),
+    /// `[a, b, c]` — an ordered list literal.
+    List(Vec<Expr>),
+    /// `-x` — arithmetic negation.
+    Neg(Box<Expr>),
     /// `param -> body`. Param pattern is the lhs; multiple arms => match.
     Lambda(Vec<Arm>),
     /// `f x` — application. Receiver then argument.
@@ -30,6 +34,7 @@ pub enum BinOp {
     Sub,
     Mul,
     Div,
+    Mod,
     Pow,
     Eq,
     Lt,
