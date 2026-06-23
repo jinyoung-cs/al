@@ -4,8 +4,8 @@
 
 Shape = Circle | Rectangle | Triangle
 
-area = s -> s.(
-  r: Circle    -> 3 * r * r,
+area = shape -> shape.(
+  radius: Circle  -> 3 * radius * radius,
   rect: Rectangle -> rect.w * rect.h,
   tri: Triangle   -> tri.base * tri.height / 2
 )
@@ -19,5 +19,7 @@ shapes = [
 areas = map(area)(shapes)
 total = sum_list(areas)
 
-result = areas: areas, total: total
-result
+(
+  areas: areas,
+  total: total
+)

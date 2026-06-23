@@ -161,6 +161,31 @@ fn example_programs_run() {
 }
 
 #[test]
+fn field_shorthand() {
+    // a lone variable labels itself: `x, y` == `x: x, y: y`
+    assert_eq!(run("x = 1\ny = 2\n(x, y)"), "(x: 1, y: 2)");
+    // mixed with explicit fields
+    assert_eq!(run("a = 5\n(a, b: 9)"), "(a: 5, b: 9)");
+}
+
+#[test]
+fn module_is_a_record() {
+    // a block returning a shorthand record is a module; the private helper is
+    // simply absent from the exported record. Mutual reference works because
+    // the block is a scope.
+    let src = "\
+m = {
+  helper = n: Int -> n + 1
+  double = n: Int -> helper(n) * 2
+  quad   = n: Int -> double(double(n))
+  double, quad
+}
+m.quad(3)";
+    // double(3) = (3+1)*2 = 8; quad(3) = double(8) = (8+1)*2 = 18
+    assert_eq!(run(src), "18");
+}
+
+#[test]
 fn record_display() {
     assert_eq!(run("(x: 1, y: 2)"), "(x: 1, y: 2)");
     assert_eq!(run("1, 2"), "(1, 2)");

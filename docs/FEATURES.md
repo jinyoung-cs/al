@@ -1,0 +1,158 @@
+# al — feature backlog
+
+Planned features beyond the current untyped value fragment. Not yet built;
+this is the design queue. Ordering is rough priority, not commitment.
+
+## Guiding law: symbols vs keywords
+
+**The algebra is symbolic; the engineering is keywords.**
+
+- Symbolic (the math of the language): `| , -> + - * / % ^ : = .` — types,
+  values, binding, projection. The fundamentals.
+- Keyword (software-engineering scaffolding): visibility, modules, `async`,
+  `const`, effects. Anything that is *tooling around* code rather than the
+  value/type calculus itself.
+
+Rule of thumb: if it would appear in a math paper about the type system, it's
+a symbol. If it exists to organize or qualify code, it's a keyword.
+
+## Types (deferred, then mandatory-annotation)
+
+Runtime stays **dynamic** for now. When types land, the first cut is
+**mandatory annotations** — no inference engine. `n: Int -> n + 1`. The
+annotation slots already parse and are currently discarded. Inference
+(Hindley-Milner over rows + existentials) is a later, large effort.
+
+## Visibility
+
+Keyword modifiers on bindings / record members: `pub`, `prv` (private), and
+room for more (`pub(module)`-equivalents — TBD, keep it small).
+
+```
+Point = (
+  pub  x: Int,
+  pub  y: Int,
+  prv  cached_norm: Int,
+)
+```
+
+Visibility is a property of a *member*, which means it belongs to records (see
+Modules). Default visibility (pub or prv) — undecided.
+
+## Modules / namespaces — RESOLVED, no special case
+
+**A module is a record. There is no `module` keyword.** A module is built by a
+block that returns a record of its bindings; `.` projection (already in the
+language) is member access. Three pieces, all already present or one small
+shorthand:
+
+1. **Block scope gives mutual reference.** A block (`{ ... }`) is a scope, so a
+   binding can call its siblings — what record fields (independent expressions)
+   cannot do.
+2. **Field shorthand** (DONE): a lone variable in a record labels itself —
+   `double` desugars to `double: double` (like Rust's field init shorthand).
+   This kills the re-export wart. Works in any record literal, not just
+   modules — orthogonal, not special-cased.
+3. **Visibility is structural — two levels, no keyword.** Public = "in the
+   returned record." Private = "not in it." The export list *is* the public
+   surface.
+
+```
+math = {
+  helper = n: Int -> n + 1          // private — not exported
+  double = n: Int -> helper(n) * 2
+  quad   = n: Int -> double(double(n))
+  double, quad                       // public surface (shorthand)
+}
+math.double(10)   // 20
+math.quad(3)      // 18
+// math.helper → unbound; never exported
+```
+
+A single-export block returns that value bare (`{ ...; double }` is `double`,
+not a one-field record) — a one-symbol module collapses to its symbol.
+
+Why only two visibility levels: `pub(crate)`-style intermediate levels need a
+containment hierarchy (crate/package/file) to attach to. al has none yet — a
+module is a value, not a tree node. Add a third level only when compilation
+units exist. Read-vs-write visibility is a *separate axis* that rides with
+mutation (`.=`), not a third point on this scale. ML and Go both ship binary
+visibility; it is sufficient.
+
+Open: file = module mapping, import/open syntax, type members in records
+(needs the type layer first).
+
+## const & async — design day one, build later
+
+Both are **effects**, and effects are the cure for function coloring.
+
+### The coloring problem (Nystrom)
+
+When `async` (or `const`) is a *fixed* part of a signature, it infects callers:
+async can only be called by async; const fn can only call const fn. The world
+splits in two ("red/blue functions"). Writing `map` once that works in both
+worlds becomes impossible — you need `map` and `async_map`.
+
+### The cure: effect polymorphism
+
+Color is **not** a fixed attribute. A function's color is the **union of the
+effects of the operations in its body**, inferred. A higher-order function
+inherits its argument's color:
+
+```
+map(f)   // async iff f is async; const iff f is const. Written ONCE.
+```
+
+- `const` = the **bottom**: empty effect set, pure, compile-time evaluable. A
+  pure function is usable in *every* context.
+- `async` = adds a `suspend` effect. `io` = adds an `io` effect. etc.
+
+Effects are a **set/lattice, not a scale.** `const` is not "less async" — it is
+"no effects." A function may be `async` and `io` but not `const`. There is no
+single color axis; there is a set of effect flags, and a signature carries
+their union.
+
+### al-native notation
+
+Effects ride on the arrow, composing like the rest of the algebra:
+
+```
+A -> B               // pure  (no effects)
+A -> B ! {async}     // may suspend
+A -> B ! {async, io} // suspends and does IO
+A -> B ! {}          // explicitly pure == const-eligible
+```
+
+The `!` and effect set are the only new syntax; the arrow is unchanged.
+Effects compose along `->` and are inferred for un-annotated bodies, so a
+single definition is async/sync/const-polymorphic when its body permits.
+
+### Prior art to steal from
+
+- **Koka** — algebraic effects + effect inference; the reference design.
+- **Rust keyword generics** (`?async`, maybe-const) — the same goal bolted onto
+  a fixed-color language; shows the retrofit pain al avoids by designing it in.
+- **Algebraic effect handlers** (Eff, OCaml 5) — if effects become first-class
+  enough to *handle*, not just track.
+
+## Smaller / unsorted
+
+- I/O beyond `print` (read, file access) — needs the `io` effect above.
+- String operations (split, slice, length) as builtins or prelude.
+- Float literals — blocked on resolving the `.` operator overload (decimal vs
+  projection vs reverse-apply).
+- `.=` mutation (`x .= increment`) — the `op=` rule applied to `.`.
+- Existential unpacking — eliminate `exists a, …`.
+- Sum-type enforcement — make `Shape = Circle | Square` actually constrain
+  construction/match (gateway to the type layer).
+- **Lists: primitive `[]` vs ADT.** `[a, b, c]` is currently a built-in
+  primitive (added pragmatically so the prelude's map/filter/fold had a
+  collection). The cohesive, al-native alternative is a recursive sum —
+  `List(a) = Nil | Cons(a, List(a))` — with `[...]` as sugar. Decide whether
+  lists stay primitive or become an ADT once sum types are enforced. The
+  algebra argues for ADT; pragmatism argued for the primitive.
+- Match is type-dispatch (DONE, dynamic form): an arm annotation `n: Circle`
+  dispatches on a tagged value's constructor (binding its payload); against a
+  primitive the annotation is an ignored type hint that always matches. This
+  unifies typed params (`n: Int -> ...`) and tag-match arms (`r: Circle ->
+  ...`) into one construct. When types land, the annotation becomes enforced.

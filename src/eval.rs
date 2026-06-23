@@ -233,20 +233,28 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
     }
 }
 
-/// Binds an arm's pattern against `arg`. Returns the call scope if the arm
-/// matches: a tagged arm checks the constructor (binding the payload when the
-/// arm names one); a bare arm is a catch-all binding the whole value.
+/// Binds an arm's pattern against `arg`, returning the call scope on a match.
+///
+/// An annotation (`tag`) is type-dispatch: against a tagged value it checks the
+/// constructor and binds the payload; against a primitive it is a (currently
+/// ignored) type annotation that always matches and binds the whole value. A
+/// bare binder is a catch-all; a tag-only arm matches a nullary constructor.
 fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
     let scope = captured.child();
     let bound = match (&arm.tag, &arm.bind, arg) {
-        // `n: Circle -> ...` — match the tag, bind its payload.
+        // `n: Circle -> ...` — match the constructor, bind its payload.
         (Some(tag), Some(_), Value::Tagged(actual, payload)) if tag == actual => {
             (**payload).clone()
         }
-        // `True -> ...` — nullary tag, no payload to bind.
+        (Some(tag), Some(_), Value::Ctor(actual)) if tag == actual => Value::Unit,
+        // `n: Int -> ...` against a primitive — annotation ignored (dynamic).
+        (Some(_), Some(_), value) if !is_tagged(value) => value.clone(),
+        // tag mismatch on a tagged value.
+        (Some(_), Some(_), _) => return None,
+        // `True -> ...` — nullary tag pattern, no binder.
         (Some(tag), None, Value::Ctor(actual)) if tag == actual => Value::Unit,
         (Some(tag), None, Value::Tagged(actual, _)) if tag == actual => Value::Unit,
-        (Some(_), _, _) => return None,
+        (Some(_), None, _) => return None,
         // `n -> ...` — catch-all.
         (None, _, value) => value.clone(),
     };
@@ -254,6 +262,12 @@ fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
         scope.set(name.clone(), bound);
     }
     Some(scope)
+}
+
+/// Whether a value carries a constructor tag (so an arm annotation dispatches
+/// on it rather than being an ignored type hint).
+fn is_tagged(value: &Value) -> bool {
+    matches!(value, Value::Tagged(..) | Value::Ctor(_))
 }
 
 impl std::fmt::Display for Value {

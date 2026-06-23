@@ -161,6 +161,17 @@ impl Parser {
         if let [Field { label: None, .. }] = fields.as_slice() {
             return Ok(fields.into_iter().next().unwrap().value);
         }
+        // Field shorthand: in a multi-field record, a lone variable `foo`
+        // labels itself — `foo` becomes `foo: foo`.
+        let fields = fields
+            .into_iter()
+            .map(|field| match field {
+                Field { label: None, value: Expr::Var(name) } => {
+                    Field { label: Some(name.clone()), value: Expr::Var(name) }
+                }
+                other => other,
+            })
+            .collect();
         Ok(Expr::Record(fields))
     }
 
