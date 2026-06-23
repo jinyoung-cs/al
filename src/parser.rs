@@ -165,13 +165,14 @@ impl Parser {
     }
 
     /// One comma-segment: a match arm `pat -> body`, a labeled field
-    /// `label = value`, or a bare value.
+    /// `label: value`, or a bare value. Arm forms (which need `->`) are tried
+    /// first, so `base: 8` falls through to a field.
     fn segment(&mut self) -> anyhow::Result<Segment> {
         if let Some(arm) = self.try_arm()? {
             return Ok(Segment::Arm(arm));
         }
         if let Tok::Ident(name) = self.peek().clone()
-            && matches!(self.toks.get(self.pos + 1), Some(Tok::Eq))
+            && matches!(self.toks.get(self.pos + 1), Some(Tok::Colon))
         {
             self.pos += 2;
             let value = self.arm_body()?;

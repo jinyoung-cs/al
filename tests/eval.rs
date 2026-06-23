@@ -34,7 +34,7 @@ fn curried_application() {
 
 #[test]
 fn record_projection() {
-    assert_eq!(run("p = x = 3, y = 4\np.x ^ 2 + p.y ^ 2"), "25");
+    assert_eq!(run("p = x: 3, y: 4\np.x ^ 2 + p.y ^ 2"), "25");
 }
 
 #[test]
@@ -162,6 +162,6 @@ fn example_programs_run() {
 
 #[test]
 fn record_display() {
-    assert_eq!(run("(x = 1, y = 2)"), "(x = 1, y = 2)");
+    assert_eq!(run("(x: 1, y: 2)"), "(x: 1, y: 2)");
     assert_eq!(run("1, 2"), "(1, 2)");
 }

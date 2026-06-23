@@ -287,7 +287,7 @@ impl std::fmt::Display for Value {
                         write!(formatter, ", ")?;
                     }
                     match label {
-                        Some(name) => write!(formatter, "{name} = {value}")?,
+                        Some(name) => write!(formatter, "{name}: {value}")?,
                         None => write!(formatter, "{value}")?,
                     }
                 }

@@ -39,8 +39,8 @@ x = 1
 add = a -> b -> a + b          // curried; every function is unary
 sum = add 6 4
 
-// records — a set of labeled members; project by label
-point = x = 3, y = 4
+// records — a set of labeled members; fields use `:`, project by label
+point = x: 3, y: 4
 dist_sq = point.x ^ 2 + point.y ^ 2
 
 // reverse-apply pipe: `data . fn`

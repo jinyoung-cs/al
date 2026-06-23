@@ -3,7 +3,7 @@ add = a -> b -> a + b
 sum = add 6 4
 
 // records + projection
-point = x = 3, y = 4
+point = x: 3, y: 4
 dist_sq = point.x ^ 2 + point.y ^ 2
 
 // reverse-apply pipe
@@ -40,9 +40,9 @@ report = {
     base * factor
   }
 
-  label = total = base, scaled = scaled
+  label = total: base, scaled: scaled
   label
 }
 
-result = sum = sum, dist = dist_sq, piped = piped, fact = fact_5, stats = stats, report = report
+result = sum: sum, dist: dist_sq, piped: piped, fact: fact_5, stats: stats, report: report
 result

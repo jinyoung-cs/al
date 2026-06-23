@@ -9,7 +9,8 @@ A | B       // sum       |A| + |B|
 A , B       // product   |A| * |B|
 A -> B      // function  |B| ^ |A|
 
-// labeling: `label : Type = value`. `:` gives a type, `=` gives a value.
+// labeling: `label : Type = value`. `:` labels (type slot / record field),
+// `=` binds a name in scope. record fields always use `:`, never `=`.
 x: Int = 1          // full
 y: Int              // type-only
 z = 1               // value-only, inferred
@@ -27,7 +28,7 @@ Point = x: Int, y: Int      // x: Int, y: Int are distinct branded members
 
 // brand is a one-way subtype: `x: Int` is-a Int; an Int is not an `x: Int`.
 
-point: Point = x = 1, y = 2
+point: Point = x: 1, y: 2
 pair:  Pair  = 1, "hi"
 point.x                     // project by label
 pair.String                 // project by type (unique member)
