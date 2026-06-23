@@ -15,8 +15,31 @@ area = r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2
 circle_area = (Circle 5).area
 square_area = (Square 4).area
 
-// block scope
-scoped = { tmp = sum * 2; tmp + 1 }
+// comparison yields True/False tags — conditionals are just match
+fact = n -> (n < 1).(t: True -> 1, f: False -> n * fact (n - 1))
+fact_5 = fact 5
 
-result = x = sum, dist_sq = dist_sq, piped = piped, circle = circle_area, square = square_area, scoped = scoped
+// multi-line expression block — statements separated by newlines,
+// last expression is the block's value
+stats = {
+  doubled = sum * 2
+  shifted = doubled + dist_sq
+  halved = shifted / 2
+  halved
+}
+
+// blocks nest and close over the enclosing scope
+report = {
+  base = circle_area + square_area
+
+  scaled = {
+    factor = 3
+    base * factor
+  }
+
+  label = total = base, scaled = scaled
+  label
+}
+
+result = sum = sum, dist = dist_sq, piped = piped, fact = fact_5, stats = stats, report = report
 result
