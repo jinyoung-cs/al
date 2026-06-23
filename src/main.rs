@@ -21,17 +21,37 @@ fn main() -> anyhow::Result<()> {
 
 fn run_file(path: &str) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
-    let base = std::path::Path::new(path)
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let env = root_env()?.with_base(base);
+    let env = root_env()?;
+    env.set_root(project_root(path));
     let value = eval::eval_source(&src, &env)?;
     if !matches!(value, eval::Value::Unit) {
         println!("{value}");
     }
     Ok(())
+}
+
+/// The project root is the nearest ancestor of `path` containing `seed.al`;
+/// absent a marker, it falls back to the file's own directory.
+fn project_root(path: &str) -> std::path::PathBuf {
+    let start = std::path::Path::new(path)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let mut dir = std::fs::canonicalize(&start).unwrap_or(start);
+    loop {
+        if dir.join("seed.al").is_file() {
+            return dir;
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    std::path::Path::new(path)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
 /// REPL that buffers lines until brackets balance, so multi-line definitions

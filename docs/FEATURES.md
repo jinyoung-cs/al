@@ -79,24 +79,34 @@ units exist. Read-vs-write visibility is a *separate axis* that rides with
 mutation (`.=`), not a third point on this scale. ML and Go both ship binary
 visibility; it is sufficient.
 
-### Imports / multifile (DONE)
+### Multifile — the filesystem IS the namespace (DONE)
 
-`import "path"` evaluates another `.al` file and returns its module record.
-Paths resolve relative to the importing file's directory. Modules are cached
-(evaluated once per canonical path), so diamond imports are consistent. An
-imported module evaluates against the root scope, so it sees builtins + the
-prelude.
+No `import` statement. The project is one ambient record rooted at the
+directory containing **`seed.al`** (the project marker, itself written in al).
+Names resolve scope-chain first, then against the root tree:
+
+- `<root>/std/` (a directory) → a lazy `Dir` namespace value
+- `<root>/std/math.al` (a file) → its module record, evaluated once and cached
+
+`.` projection walks both, so `std.math.gcd` is: ambient `std` (dir) → `.math`
+(file/module) → `.gcd` (record field). No import, no boilerplate.
 
 ```
-math = import "std/math.al"
-math.gcd(48)(36)        // 12
+std.math.gcd(48)(36)        // 12 — std/ resolved from the project root
 ```
 
-`import` is a keyword (engineering scaffolding), consistent with the
-symbol/keyword law.
+`seed.al` defines the root and holds project config as an al record
+(`name`, `version`, `prelude`). The root is found by walking ancestors for
+`seed.al`; absent a marker, the entry file's own directory is the root.
 
-Open: type members in records (needs the type layer first); a search path /
-package resolution beyond relative files.
+Footgun (accepted): a bare PascalCase `Foo` resolves to `<root>/Foo.al` if it
+exists, *before* falling back to a bare constructor — filesystem contents can
+shadow constructors. Natural consequence of "filesystem is the namespace";
+PascalCase filenames are unusual, so it rarely bites.
+
+Open: a folder's own bindings (a `mod.al`-style self file); type members in
+records (needs the type layer); package resolution beyond the local tree;
+honoring `seed.al`'s `prelude` list to auto-bind named namespaces unqualified.
 
 ### Loops as functions — `for` is `each` (DONE)
 

@@ -144,7 +144,7 @@ fn block_arm_inside_match() {
 }
 
 #[test]
-fn imports_std_modules() {
+fn ambient_std_resolution() {
     let root = env!("CARGO_MANIFEST_DIR");
     let path = format!("{root}/examples/use_std.al");
     let output = Command::new(env!("CARGO_BIN_EXE_al"))

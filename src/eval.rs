@@ -26,6 +26,9 @@ pub enum Value {
     Closure(Rc<Vec<Arm>>, Env),
     /// A builtin function implemented in Rust.
     Native(&'static str, NativeFn),
+    /// A lazy namespace backed by a directory — `.`-projection resolves a child
+    /// `.al` file (a module) or subdirectory (another `Dir`).
+    Dir(Rc<std::path::PathBuf>),
     Unit,
 }
 
@@ -36,15 +39,15 @@ pub type NativeFn = fn(Value) -> anyhow::Result<Value>;
 pub struct Env {
     scope: Rc<Scope>,
     ctx: Rc<Ctx>,
-    /// Directory imports resolve against — the importing file's parent.
-    base: Rc<std::path::PathBuf>,
 }
 
-/// Shared across an interpreter run: the root scope (imported modules evaluate
-/// as its children, so they see builtins + prelude) and the module cache.
+/// Shared across a run: the root scope (modules evaluate as its children, so
+/// they see builtins + prelude), the project root directory (the one holding
+/// `seed.al`), and the evaluated-module cache.
 #[derive(Debug)]
 struct Ctx {
-    root: Rc<Scope>,
+    root_scope: Rc<Scope>,
+    root_dir: std::cell::RefCell<std::path::PathBuf>,
     modules: std::cell::RefCell<HashMap<std::path::PathBuf, Value>>,
 }
 
@@ -58,10 +61,11 @@ impl Default for Env {
     fn default() -> Env {
         let scope = Rc::new(Scope::default());
         let ctx = Rc::new(Ctx {
-            root: Rc::clone(&scope),
+            root_scope: Rc::clone(&scope),
+            root_dir: std::cell::RefCell::new(std::path::PathBuf::from(".")),
             modules: std::cell::RefCell::new(HashMap::new()),
         });
-        Env { scope, ctx, base: Rc::new(std::path::PathBuf::from(".")) }
+        Env { scope, ctx }
     }
 }
 
@@ -70,24 +74,24 @@ impl Env {
         Env {
             scope: Rc::new(Scope { vars: Default::default(), parent: Some(Rc::clone(&self.scope)) }),
             ctx: Rc::clone(&self.ctx),
-            base: Rc::clone(&self.base),
         }
     }
 
-    /// A fresh scope parented at the root (not the current scope), with its own
-    /// import base — the evaluation environment for an imported module.
-    fn module_env(&self, base: std::path::PathBuf) -> Env {
+    /// A fresh scope parented at the root — the environment a module evaluates
+    /// in, so it sees builtins and the prelude but not the importer's locals.
+    fn module_env(&self) -> Env {
         Env {
-            scope: Rc::new(Scope { vars: Default::default(), parent: Some(Rc::clone(&self.ctx.root)) }),
+            scope: Rc::new(Scope {
+                vars: Default::default(),
+                parent: Some(Rc::clone(&self.ctx.root_scope)),
+            }),
             ctx: Rc::clone(&self.ctx),
-            base: Rc::new(base),
         }
     }
 
-    /// Set the directory that this env's relative imports resolve against.
-    pub fn with_base(mut self, base: std::path::PathBuf) -> Env {
-        self.base = Rc::new(base);
-        self
+    /// Set the project root — the directory ambient names resolve against.
+    pub fn set_root(&self, dir: std::path::PathBuf) {
+        *self.ctx.root_dir.borrow_mut() = dir;
     }
 
     pub fn set(&self, name: String, value: Value) {
@@ -104,6 +108,42 @@ impl Env {
         }
         None
     }
+
+    /// Resolve a name against the project root tree — a sibling `<root>/name.al`
+    /// module or `<root>/name/` directory namespace. The ambient fallback when
+    /// the scope chain has no binding.
+    fn resolve_ambient(&self, name: &str) -> Option<Value> {
+        resolve_child(&self.ctx.root_dir.borrow(), name, self)
+    }
+}
+
+/// Resolve `name` as a child of directory `dir`: a `name.al` file evaluates to
+/// its module value (cached by canonical path); a `name/` subdirectory becomes
+/// a lazy `Dir`. Returns None if neither exists.
+fn resolve_child(dir: &std::path::Path, name: &str, env: &Env) -> Option<Value> {
+    let file = dir.join(format!("{name}.al"));
+    if file.is_file() {
+        return Some(load_module(&file, env).unwrap_or(Value::Unit));
+    }
+    let subdir = dir.join(name);
+    if subdir.is_dir() {
+        return Some(Value::Dir(Rc::new(subdir)));
+    }
+    None
+}
+
+/// Evaluate a `.al` file as a module against the root scope, caching by
+/// canonical path so repeated resolution returns the same value.
+fn load_module(path: &std::path::Path, env: &Env) -> anyhow::Result<Value> {
+    let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(cached) = env.ctx.modules.borrow().get(&key) {
+        return Ok(cached.clone());
+    }
+    let src = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+    let module = eval_source(&src, &env.module_env())
+        .with_context(|| format!("module {}", path.display()))?;
+    env.ctx.modules.borrow_mut().insert(key, module.clone());
+    Ok(module)
 }
 
 pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<Value> {
@@ -115,42 +155,29 @@ pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<Value> {
 }
 
 /// Lex, parse, and evaluate source in `env`. The entry point for running a
-/// program and the mechanism behind `import`.
+/// program and for loading a module.
 pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<Value> {
     let toks = crate::lexer::lex(src)?;
     let stmts = crate::parser::parse(toks)?;
     eval_program(&stmts, env)
 }
 
-/// Resolve `import "path"`: read the file relative to the importer's directory,
-/// evaluate it as a module (cached), and return its exported value.
-fn eval_import(path: &str, env: &Env) -> anyhow::Result<Value> {
-    let resolved = env.base.join(path);
-    let key = std::fs::canonicalize(&resolved).unwrap_or_else(|_| resolved.clone());
-    if let Some(cached) = env.ctx.modules.borrow().get(&key) {
-        return Ok(cached.clone());
-    }
-    let src = std::fs::read_to_string(&resolved)
-        .with_context(|| format!("import {}", resolved.display()))?;
-    let base = key.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let module = eval_source(&src, &env.module_env(base))
-        .with_context(|| format!("evaluating module {}", resolved.display()))?;
-    env.ctx.modules.borrow_mut().insert(key, module.clone());
-    Ok(module)
-}
-
 fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
     match expr {
         Expr::Unit => Ok(Value::Unit),
-        Expr::Import(path) => eval_import(path, env),
         Expr::Int(value) => Ok(Value::Int(*value)),
         Expr::Str(value) => Ok(Value::Str(value.clone())),
+        // Scope chain first, then the project root tree (ambient module names).
         Expr::Var(name) => env
             .get(name)
+            .or_else(|| env.resolve_ambient(name))
             .ok_or_else(|| anyhow::anyhow!("unbound variable {name}")),
-        // A PascalCase name resolves to its binding (a declared type) if one
-        // exists, else stands for its own bare constructor.
-        Expr::Tag(name) => Ok(env.get(name).unwrap_or_else(|| Value::Ctor(name.clone()))),
+        // A PascalCase name resolves to a binding, then an ambient module, else
+        // stands for its own bare constructor.
+        Expr::Tag(name) => Ok(env
+            .get(name)
+            .or_else(|| env.resolve_ambient(name))
+            .unwrap_or_else(|| Value::Ctor(name.clone()))),
         Expr::Bin(op, lhs, rhs) => eval_bin(*op, eval(lhs, env)?, eval(rhs, env)?),
         Expr::Record(fields) => {
             let members = fields
@@ -269,14 +296,26 @@ fn boolean(cond: bool) -> Value {
     Value::Tagged(if cond { "True" } else { "False" }.into(), Box::new(Value::Unit))
 }
 
-/// `recv . rhs` — project if `rhs` names a member of a record; otherwise
-/// reverse-apply (`recv` becomes the argument to `rhs`).
+/// `recv . rhs` — project a record member or a directory child by name;
+/// otherwise reverse-apply (`recv` becomes the argument to `rhs`).
 fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
     let receiver = eval(recv, env)?;
-    if let (Value::Record(members), Expr::Var(label) | Expr::Tag(label)) = (&receiver, rhs)
-        && let Some((_, value)) = members.iter().find(|(name, _)| name.as_deref() == Some(label))
-    {
-        return Ok(value.clone());
+    if let Expr::Var(label) | Expr::Tag(label) = rhs {
+        match &receiver {
+            Value::Record(members) => {
+                if let Some((_, value)) =
+                    members.iter().find(|(name, _)| name.as_deref() == Some(label))
+                {
+                    return Ok(value.clone());
+                }
+            }
+            // `dir.child` resolves a `.al` module or subdirectory.
+            Value::Dir(path) => {
+                return resolve_child(path, label, env)
+                    .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()));
+            }
+            _ => {}
+        }
     }
     apply(eval(rhs, env)?, receiver)
 }
@@ -349,6 +388,7 @@ impl std::fmt::Display for Value {
             },
             Value::Closure(..) => write!(formatter, "<fn>"),
             Value::Native(name, _) => write!(formatter, "<native {name}>"),
+            Value::Dir(path) => write!(formatter, "<dir {}>", path.display()),
             Value::List(items) => {
                 write!(formatter, "[")?;
                 for (idx, value) in items.iter().enumerate() {

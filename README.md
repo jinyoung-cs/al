@@ -71,6 +71,10 @@ written in al.
 
 Builtins (in Rust): `len`, `head`, `tail`, `cons`, `empty`, `print`, `show`.
 
+Multifile: the filesystem is the namespace. A project is rooted at `seed.al`;
+`std.math.gcd` resolves `std/` → `math.al` → `gcd` through `.` projection, no
+import statement. Modules and directories are plain records.
+
 ## Not yet
 
 No type checking (sum declarations are inert documentation at runtime), no
@@ -80,12 +84,15 @@ the value fragment proves out.
 ## Layout
 
 ```
+seed.al          project marker + config (an al record); defines the root
 src/lexer.rs     tokenizer (bracket-aware newline handling)
 src/ast.rs       expression tree
 src/parser.rs    recursive descent; precedence in the module header
-src/eval.rs      tree-walking evaluator, lexically scoped
+src/eval.rs      tree-walking evaluator; ambient filesystem namespace
 src/builtins.rs  native functions
-src/prelude.al   standard library, in al
-docs/            CONCEPTS.md (the type theory), EXAMPLE.md (syntax)
-examples/        tour.al, fizzbuzz.al, shapes.al
+src/prelude.al   prelude, in al (map/filter/fold/Bool ops)
+std/             standard library (math.al, list.al), in al
+docs/            CONCEPTS, EXAMPLE, FEATURES, STYLE, HIGHLIGHTING
+editors/         tree-sitter grammar + Zed extension
+examples/        tour, fizzbuzz, shapes, use_std
 ```

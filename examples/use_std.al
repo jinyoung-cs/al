@@ -1,12 +1,12 @@
-math = import "../std/math.al"
-list = import "../std/list.al"
+// Ambient resolution: std is a sibling directory of seed.al, so `std.math`
+// and `std.list` resolve through the filesystem with no import statement.
 
-g = math.gcd(48)(36)
-m = math.max(3)(9)
-p = math.pow(2)(10)
-firsts = list.take(3)([10, 20, 30, 40, 50])
-rest = list.drop(2)([10, 20, 30, 40, 50])
-has_even = list.any(math.even)([1, 3, 5, 6])
+g = std.math.gcd(48)(36)
+m = std.math.max(3)(9)
+p = std.math.pow(2)(10)
+firsts = std.list.take(3)([10, 20, 30, 40, 50])
+rest = std.list.drop(2)([10, 20, 30, 40, 50])
+has_even = std.list.any(std.math.even)([1, 3, 5, 6])
 
 result = gcd: g, max: m, pow: p, take: firsts, drop: rest, any_even: has_even
 result
