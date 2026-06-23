@@ -162,6 +162,21 @@ fn ambient_std_resolution() {
 }
 
 #[test]
+fn multifile_calc_project() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let path = format!("{root}/examples/calc/main.al");
+    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    assert!(
+        output.status.success(),
+        "calc failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    // (3+4)*5=35, (10/2)-3=2, max(20, (2*8)+6)=22
+    assert_eq!(stdout.trim(), "(e1: 35, e2: 2, e3_max20: 22)");
+}
+
+#[test]
 fn example_programs_run() {
     let root = env!("CARGO_MANIFEST_DIR");
     for name in ["tour", "fizzbuzz", "shapes"] {

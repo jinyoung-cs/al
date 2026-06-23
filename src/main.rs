@@ -21,8 +21,9 @@ fn main() -> anyhow::Result<()> {
 
 fn run_file(path: &str) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
-    let env = root_env()?;
+    let mut env = root_env()?;
     env.set_root(project_root(path));
+    env.set_dir(entry_dir(path));
     let value = eval::eval_source(&src, &env)?;
     if !matches!(value, eval::Value::Unit) {
         println!("{value}");
@@ -30,28 +31,29 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The project root is the nearest ancestor of `path` containing `seed.al`;
-/// absent a marker, it falls back to the file's own directory.
-fn project_root(path: &str) -> std::path::PathBuf {
-    let start = std::path::Path::new(path)
+/// The canonical directory containing the entry file.
+fn entry_dir(path: &str) -> std::path::PathBuf {
+    let parent = std::path::Path::new(path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let mut dir = std::fs::canonicalize(&start).unwrap_or(start);
+    std::fs::canonicalize(&parent).unwrap_or(parent)
+}
+
+/// The project root is the nearest ancestor of the entry file containing
+/// `seed.al`; absent a marker, the entry file's own directory.
+fn project_root(path: &str) -> std::path::PathBuf {
+    let entry = entry_dir(path);
+    let mut dir = entry.clone();
     loop {
         if dir.join("seed.al").is_file() {
             return dir;
         }
         if !dir.pop() {
-            break;
+            return entry;
         }
     }
-    std::path::Path::new(path)
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
 /// REPL that buffers lines until brackets balance, so multi-line definitions

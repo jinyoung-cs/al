@@ -39,6 +39,10 @@ pub type NativeFn = fn(Value) -> anyhow::Result<Value>;
 pub struct Env {
     scope: Rc<Scope>,
     ctx: Rc<Ctx>,
+    /// Directory of the file currently evaluating. Ambient names resolve from
+    /// here outward to the project root — the directory analogue of the
+    /// lexical scope chain.
+    dir: Rc<std::path::PathBuf>,
 }
 
 /// Shared across a run: the root scope (modules evaluate as its children, so
@@ -65,7 +69,7 @@ impl Default for Env {
             root_dir: std::cell::RefCell::new(std::path::PathBuf::from(".")),
             modules: std::cell::RefCell::new(HashMap::new()),
         });
-        Env { scope, ctx }
+        Env { scope, ctx, dir: Rc::new(std::path::PathBuf::from(".")) }
     }
 }
 
@@ -74,24 +78,33 @@ impl Env {
         Env {
             scope: Rc::new(Scope { vars: Default::default(), parent: Some(Rc::clone(&self.scope)) }),
             ctx: Rc::clone(&self.ctx),
+            dir: Rc::clone(&self.dir),
         }
     }
 
-    /// A fresh scope parented at the root — the environment a module evaluates
-    /// in, so it sees builtins and the prelude but not the importer's locals.
-    fn module_env(&self) -> Env {
+    /// A fresh scope parented at the root, evaluating in directory `dir` — the
+    /// environment a module evaluates in: it sees builtins and the prelude but
+    /// not the importer's locals, and resolves ambients from its own directory.
+    fn module_env(&self, dir: std::path::PathBuf) -> Env {
         Env {
             scope: Rc::new(Scope {
                 vars: Default::default(),
                 parent: Some(Rc::clone(&self.ctx.root_scope)),
             }),
             ctx: Rc::clone(&self.ctx),
+            dir: Rc::new(dir),
         }
     }
 
-    /// Set the project root — the directory ambient names resolve against.
-    pub fn set_root(&self, dir: std::path::PathBuf) {
-        *self.ctx.root_dir.borrow_mut() = dir;
+    /// Set the project root (the namespace ceiling for ambient resolution).
+    pub fn set_root(&mut self, root: std::path::PathBuf) {
+        *self.ctx.root_dir.borrow_mut() = root;
+    }
+
+    /// Set the directory the current file resolves ambients from (its own
+    /// directory — the start of the directory chain).
+    pub fn set_dir(&mut self, dir: std::path::PathBuf) {
+        self.dir = Rc::new(dir);
     }
 
     pub fn set(&self, name: String, value: Value) {
@@ -109,11 +122,24 @@ impl Env {
         None
     }
 
-    /// Resolve a name against the project root tree — a sibling `<root>/name.al`
-    /// module or `<root>/name/` directory namespace. The ambient fallback when
-    /// the scope chain has no binding.
+    /// Resolve a name against the directory chain: the current file's directory
+    /// first, then each ancestor up to the project root — the directory
+    /// analogue of walking the lexical scope chain.
     fn resolve_ambient(&self, name: &str) -> Option<Value> {
-        resolve_child(&self.ctx.root_dir.borrow(), name, self)
+        let root = self.ctx.root_dir.borrow().clone();
+        let mut dir: &std::path::Path = &self.dir;
+        loop {
+            if let Some(value) = resolve_child(dir, name, self) {
+                return Some(value);
+            }
+            if dir == root {
+                return None;
+            }
+            match dir.parent() {
+                Some(parent) => dir = parent,
+                None => return None,
+            }
+        }
     }
 }
 
@@ -140,7 +166,8 @@ fn load_module(path: &std::path::Path, env: &Env) -> anyhow::Result<Value> {
         return Ok(cached.clone());
     }
     let src = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
-    let module = eval_source(&src, &env.module_env())
+    let dir = key.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let module = eval_source(&src, &env.module_env(dir))
         .with_context(|| format!("module {}", path.display()))?;
     env.ctx.modules.borrow_mut().insert(key, module.clone());
     Ok(module)

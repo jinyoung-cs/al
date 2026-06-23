@@ -30,6 +30,9 @@
 ; Variable references (catch-all for identifier)
 (identifier) @variable
 
+; Brackets
+["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+
 ; Operators
 ["+" "-" "*" "/" "%" "^"] @operator
 ["==" "<" ">"] @operator
@@ -38,7 +41,7 @@
 ["="] @operator
 [":"] @operator
 ["."] @operator
-[","] @operator
+[","] @punctuation.delimiter
 
 ; Reserved keywords (currently lex as identifiers)
 ((identifier) @keyword

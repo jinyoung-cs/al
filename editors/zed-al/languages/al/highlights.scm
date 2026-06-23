@@ -30,6 +30,9 @@
 ; Variable references
 (identifier) @variable
 
+; Brackets — colored distinctly (Zed pairs/rainbows @punctuation.bracket)
+["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+
 ; Operators
 ["+" "-" "*" "/" "%" "^"] @operator
 ["==" "<" ">"] @operator
@@ -38,7 +41,7 @@
 ["="] @operator
 [":"] @operator
 ["."] @operator
-[","] @operator
+[","] @punctuation.delimiter
 
 ; Reserved keywords (lex as identifiers currently)
 ((identifier) @keyword
