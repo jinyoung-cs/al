@@ -17,6 +17,8 @@ pub enum Value {
     Tagged(String, Box<Value>),
     /// A bare constructor awaiting its payload, e.g. `Circle`.
     Ctor(String),
+    /// A sum type: the set of variant tags it admits, e.g. `True | False`.
+    Sum(Vec<String>),
     Closure(Rc<Vec<Arm>>, Env),
     Unit,
 }
@@ -73,7 +75,9 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         Expr::Var(name) => env
             .get(name)
             .ok_or_else(|| anyhow::anyhow!("unbound variable {name}")),
-        Expr::Tag(name) => Ok(Value::Ctor(name.clone())),
+        // A PascalCase name resolves to its binding (a declared type) if one
+        // exists, else stands for its own bare constructor.
+        Expr::Tag(name) => Ok(env.get(name).unwrap_or_else(|| Value::Ctor(name.clone()))),
         Expr::Bin(op, lhs, rhs) => eval_bin(*op, eval(lhs, env)?, eval(rhs, env)?),
         Expr::Record(fields) => {
             let members = fields
@@ -81,6 +85,16 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
                 .map(|field| Ok((field.label.clone(), eval(&field.value, env)?)))
                 .collect::<anyhow::Result<_>>()?;
             Ok(Value::Record(members))
+        }
+        Expr::Sum(variants) => {
+            let tags = variants
+                .iter()
+                .map(|variant| match variant {
+                    Expr::Tag(name) => Ok(name.clone()),
+                    other => anyhow::bail!("sum variant must be a constructor, found {other:?}"),
+                })
+                .collect::<anyhow::Result<_>>()?;
+            Ok(Value::Sum(tags))
         }
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
         Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
@@ -151,14 +165,22 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
     }
 }
 
-/// Binds an arm's pattern against `arg`. Returns the call scope if the arm's
-/// tag (if any) matches; the bound name sees the payload, not the wrapper.
+/// Binds an arm's pattern against `arg`. Returns the call scope if the arm
+/// matches: a tagged arm checks the constructor (binding the payload when the
+/// arm names one); a bare arm is a catch-all binding the whole value.
 fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
     let scope = captured.child();
-    let bound = match (&arm.tag, arg) {
-        (Some(tag), Value::Tagged(actual, payload)) if tag == actual => (**payload).clone(),
-        (Some(_), _) => return None,
-        (None, value) => value.clone(),
+    let bound = match (&arm.tag, &arm.bind, arg) {
+        // `n: Circle -> ...` — match the tag, bind its payload.
+        (Some(tag), Some(_), Value::Tagged(actual, payload)) if tag == actual => {
+            (**payload).clone()
+        }
+        // `True -> ...` — nullary tag, no payload to bind.
+        (Some(tag), None, Value::Ctor(actual)) if tag == actual => Value::Unit,
+        (Some(tag), None, Value::Tagged(actual, _)) if tag == actual => Value::Unit,
+        (Some(_), _, _) => return None,
+        // `n -> ...` — catch-all.
+        (None, _, value) => value.clone(),
     };
     if let Some(name) = &arm.bind {
         scope.set(name.clone(), bound);
@@ -173,6 +195,7 @@ impl std::fmt::Display for Value {
             Value::Str(value) => write!(formatter, "{value:?}"),
             Value::Unit => write!(formatter, "()"),
             Value::Ctor(tag) => write!(formatter, "{tag}"),
+            Value::Sum(tags) => write!(formatter, "{}", tags.join(" | ")),
             Value::Tagged(tag, payload) => write!(formatter, "{tag} {payload}"),
             Value::Closure(..) => write!(formatter, "<fn>"),
             Value::Record(members) => {

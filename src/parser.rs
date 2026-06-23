@@ -73,10 +73,24 @@ impl Parser {
                 self.skip_type();
             }
             self.expect(&Tok::Eq)?;
-            let value = self.comma()?;
+            let value = self.sum()?;
             return Ok(Expr::Bind(name, Box::new(value)));
         }
-        self.comma()
+        self.sum()
+    }
+
+    /// `A | B | ...` — sum former, looser than `,` so each variant may itself
+    /// be a product. A lone term passes through unwrapped.
+    fn sum(&mut self) -> anyhow::Result<Expr> {
+        let first = self.comma()?;
+        if !matches!(self.peek(), Tok::Pipe) {
+            return Ok(first);
+        }
+        let mut variants = vec![first];
+        while self.eat(&Tok::Pipe) {
+            variants.push(self.comma()?);
+        }
+        Ok(Expr::Sum(variants))
     }
 
     /// Detects `Ident (: type)? =` at the cursor; returns the binder name.
@@ -174,7 +188,15 @@ impl Parser {
         if matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow)) {
             self.pos += 2;
             let body = self.arm_body()?;
-            return Ok(Some(Arm { bind: Some(name), tag: None, body: Box::new(body) }));
+            // PascalCase head => bare nullary-tag arm (`True -> ...`); otherwise
+            // a catch-all binder arm (`n -> ...`).
+            let arm = match name.chars().next() {
+                Some(first) if first.is_uppercase() => {
+                    Arm { bind: None, tag: Some(name), body: Box::new(body) }
+                }
+                _ => Arm { bind: Some(name), tag: None, body: Box::new(body) },
+            };
+            return Ok(Some(arm));
         }
         if matches!(self.toks.get(self.pos + 1), Some(Tok::Colon))
             && let Some(Tok::Ident(tag)) = self.toks.get(self.pos + 2).cloned()
@@ -284,7 +306,7 @@ impl Parser {
                 _ => Expr::Var(name),
             }),
             Tok::LParen => {
-                let inner = self.comma()?;
+                let inner = self.sum()?;
                 self.expect(&Tok::RParen)?;
                 Ok(inner)
             }

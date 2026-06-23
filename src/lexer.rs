@@ -10,6 +10,7 @@ pub enum Tok {
     Star,
     Slash,
     Caret,
+    Pipe,
     Comma,
     Colon,
     Eq,
@@ -93,6 +94,10 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
             }
             '^' => {
                 out.push(Tok::Caret);
+                idx += 1;
+            }
+            '|' => {
+                out.push(Tok::Pipe);
                 idx += 1;
             }
             ',' => {

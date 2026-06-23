@@ -64,8 +64,26 @@ fn comparison_yields_bool_tags() {
 
 #[test]
 fn recursive_factorial() {
-    let src = "fact = n -> (n < 1).(t: True -> 1, f: False -> n * fact (n - 1))\nfact 5";
+    let src = "fact = n -> (n < 1).(True -> 1, False -> n * fact (n - 1))\nfact 5";
     assert_eq!(run(src), "120");
+}
+
+#[test]
+fn bare_tag_arms() {
+    assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
+    assert_eq!(run("(1 > 2).(True -> 10, False -> 20)"), "20");
+}
+
+#[test]
+fn sum_type_declaration() {
+    assert_eq!(run("Bool = True | False\nBool"), "True | False");
+    assert_eq!(run("Shape = Circle | Square | Triangle\nShape"), "Circle | Square | Triangle");
+}
+
+#[test]
+fn dispatch_on_declared_sum() {
+    let src = "Bool = True | False\nf = b -> b.(True -> 1, False -> 0)\nf (5 > 2)";
+    assert_eq!(run(src), "1");
 }
 
 #[test]

@@ -10,6 +10,8 @@ pub enum Expr {
     Bin(BinOp, Box<Expr>, Box<Expr>),
     /// `a , b , ...` — a record. Members carry an optional label.
     Record(Vec<Field>),
+    /// `A | B | ...` — a sum type former. Variants are types/constructors.
+    Sum(Vec<Expr>),
     /// `param -> body`. Param pattern is the lhs; multiple arms => match.
     Lambda(Vec<Arm>),
     /// `f x` — application. Receiver then argument.
