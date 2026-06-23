@@ -23,9 +23,12 @@ pub enum Value {
     List(Rc<Vec<Value>>),
     Closure(Rc<Vec<Arm>>, Env),
     /// A builtin function implemented in Rust.
-    Native(&'static str, fn(Value) -> anyhow::Result<Value>),
+    Native(&'static str, NativeFn),
     Unit,
 }
+
+/// A native builtin: unary, taking one (possibly product) argument.
+pub type NativeFn = fn(Value) -> anyhow::Result<Value>;
 
 #[derive(Clone, Debug, Default)]
 pub struct Env {

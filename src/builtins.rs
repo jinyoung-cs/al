@@ -4,11 +4,12 @@
 use std::rc::Rc;
 
 use crate::eval::Env;
+use crate::eval::NativeFn;
 use crate::eval::Value;
 
 /// Install every builtin into `env`.
 pub fn install(env: &Env) {
-    let natives: &[(&'static str, fn(Value) -> anyhow::Result<Value>)] = &[
+    let natives: &[(&'static str, NativeFn)] = &[
         ("len", len),
         ("head", head),
         ("tail", tail),

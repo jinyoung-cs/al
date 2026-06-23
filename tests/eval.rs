@@ -144,6 +144,23 @@ fn block_arm_inside_match() {
 }
 
 #[test]
+fn example_programs_run() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    for name in ["tour", "fizzbuzz", "shapes"] {
+        let path = format!("{root}/examples/{name}.al");
+        let output = Command::new(env!("CARGO_BIN_EXE_al"))
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{name}.al failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
 fn record_display() {
     assert_eq!(run("(x = 1, y = 2)"), "(x = 1, y = 2)");
     assert_eq!(run("1, 2"), "(1, 2)");
