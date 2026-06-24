@@ -54,7 +54,15 @@ struct Ctx {
     root_scope: Rc<Scope>,
     root_dir: std::cell::RefCell<std::path::PathBuf>,
     modules: std::cell::RefCell<HashMap<std::path::PathBuf, Value>>,
+    /// Current call-nesting depth — guards against unbounded recursion turning
+    /// into a process-killing stack overflow.
+    depth: std::cell::Cell<usize>,
 }
+
+/// Maximum call depth before bailing with a recursion error instead of
+/// overflowing the native stack. Sized to stay within the interpreter thread's
+/// 256 MB stack (see `STACK_SIZE` in main).
+const MAX_DEPTH: usize = 100_000;
 
 #[derive(Debug, Default)]
 struct Scope {
@@ -69,6 +77,7 @@ impl Default for Env {
             root_scope: Rc::clone(&scope),
             root_dir: std::cell::RefCell::new(std::path::PathBuf::from(".")),
             modules: std::cell::RefCell::new(HashMap::new()),
+            depth: std::cell::Cell::new(0),
         });
         Env { scope, ctx, dir: Rc::new(std::path::PathBuf::from(".")) }
     }
@@ -261,7 +270,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         }
         Expr::Neg(inner) => match eval(inner, env)? {
             Value::Int(value) => Ok(Value::Int(-value)),
-            other => anyhow::bail!("cannot negate {other:?}"),
+            other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
         Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
@@ -294,7 +303,7 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
     }
 
     let (Value::Int(left), Value::Int(right)) = (&lhs, &rhs) else {
-        anyhow::bail!("arithmetic on non-integers: {lhs:?} {op:?} {rhs:?}");
+        anyhow::bail!("cannot do arithmetic on {lhs} and {rhs} — both must be Int");
     };
     let (left, right) = (*left, *right);
     Ok(match op {
@@ -385,11 +394,19 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
                 let Some(scope) = bind_arm(arm, &arg, &captured) else {
                     continue;
                 };
-                return eval(&arm.body, &scope);
+                let depth = scope.ctx.depth.get() + 1;
+                anyhow::ensure!(
+                    depth <= MAX_DEPTH,
+                    "call depth exceeded {MAX_DEPTH} — likely unbounded recursion"
+                );
+                scope.ctx.depth.set(depth);
+                let result = eval(&arm.body, &scope);
+                scope.ctx.depth.set(depth - 1);
+                return result;
             }
-            anyhow::bail!("no match arm for {arg:?}")
+            anyhow::bail!("no matching case for argument {arg}")
         }
-        other => anyhow::bail!("cannot apply non-function {other:?}"),
+        other => anyhow::bail!("cannot call {other} — not a function"),
     }
 }
 

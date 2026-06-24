@@ -30,6 +30,40 @@ pub enum Tok {
     Eof,
 }
 
+impl std::fmt::Display for Tok {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Tok::Int(value) => return write!(formatter, "integer `{value}`"),
+            Tok::Str(value) => return write!(formatter, "string {value:?}"),
+            Tok::Ident(name) => return write!(formatter, "`{name}`"),
+            Tok::Plus => "`+`",
+            Tok::Minus => "`-`",
+            Tok::Star => "`*`",
+            Tok::Slash => "`/`",
+            Tok::Percent => "`%`",
+            Tok::Caret => "`^`",
+            Tok::Pipe => "`|`",
+            Tok::Comma => "`,`",
+            Tok::Colon => "`:`",
+            Tok::Eq => "`=`",
+            Tok::EqEq => "`==`",
+            Tok::Lt => "`<`",
+            Tok::Gt => "`>`",
+            Tok::Arrow => "`->`",
+            Tok::Dot => "`.`",
+            Tok::LParen => "`(`",
+            Tok::RParen => "`)`",
+            Tok::LBrace => "`{`",
+            Tok::RBrace => "`}`",
+            Tok::LBracket => "`[`",
+            Tok::RBracket => "`]`",
+            Tok::Sep => "end of statement",
+            Tok::Eof => "end of input",
+        };
+        formatter.write_str(text)
+    }
+}
+
 pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
     let chars: Vec<char> = src.chars().collect();
     let mut out: Vec<Tok> = Vec::new();

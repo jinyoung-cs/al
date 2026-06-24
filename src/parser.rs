@@ -46,7 +46,7 @@ impl Parser {
     }
 
     fn expect(&mut self, tok: &Tok) -> anyhow::Result<()> {
-        anyhow::ensure!(self.eat(tok), "expected {tok:?}, found {:?}", self.peek());
+        anyhow::ensure!(self.eat(tok), "expected {tok}, found {}", self.peek());
         Ok(())
     }
 
@@ -412,7 +412,7 @@ impl Parser {
                 self.expect(&Tok::RBracket)?;
                 Ok(Expr::List(items))
             }
-            other => anyhow::bail!("unexpected token {other:?}"),
+            other => anyhow::bail!("unexpected {other}"),
         }
     }
 }

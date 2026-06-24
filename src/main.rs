@@ -12,7 +12,20 @@ use anyhow::Context as _;
 
 const PRELUDE: &str = include_str!("prelude.al");
 
+/// Stack size for the interpreter thread. The tree-walker recurses in Rust per
+/// al-level call, so a generous native stack lets legitimate deep recursion run
+/// up to the MAX_DEPTH guard rather than overflowing first.
+const STACK_SIZE: usize = 1024 * 1024 * 1024;
+
 fn main() -> anyhow::Result<()> {
+    std::thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(run)?
+        .join()
+        .map_err(|_| anyhow::anyhow!("interpreter thread panicked"))?
+}
+
+fn run() -> anyhow::Result<()> {
     match std::env::args().nth(1) {
         Some(path) => run_file(&path),
         None => repl(),

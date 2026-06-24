@@ -34,6 +34,37 @@ fn run_in_project(tag: &str, src: &str) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
+/// Run a snippet expected to fail; returns stderr. Asserts a clean non-zero
+/// exit (an error, not a crash/signal).
+fn run_err(src: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snippet.al");
+    std::fs::write(&path, src).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    assert!(!output.status.success(), "expected failure, but it succeeded");
+    assert_eq!(output.status.code(), Some(1), "expected clean exit 1, not a crash");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn errors_are_clean_and_readable() {
+    // unbounded recursion is caught, not a stack-overflow crash
+    let err = run_err("loop = (n) -> loop(n + 1)\nloop(0)");
+    assert!(err.contains("call depth exceeded"), "got: {err}");
+
+    // type errors name the offending values and expected type
+    let err = run_err("1 + \"hi\"");
+    assert!(err.contains("must be Int"), "got: {err}");
+
+    // parse errors use human token names, not enum debug
+    let err = run_err("f(1, 2");
+    assert!(err.contains("end of input"), "got: {err}");
+
+    // unbound name
+    let err = run_err("nope(3)");
+    assert!(err.contains("unbound variable nope"), "got: {err}");
+}
+
 #[test]
 fn arithmetic_precedence() {
     assert_eq!(run("1 + 2 * 3 ^ 2"), "19");
