@@ -96,12 +96,14 @@ impl Parser {
     fn statement(&mut self) -> anyhow::Result<Expr> {
         if let Some(name) = self.binding_ahead() {
             self.pos += 1; // name
-            if self.eat(&Tok::Colon) {
-                self.skip_type();
-            }
+            let annotation = if self.eat(&Tok::Colon) {
+                Some(Box::new(self.sum()?))
+            } else {
+                None
+            };
             self.expect(&Tok::Eq)?;
             let value = self.sum()?;
-            return Ok(Expr::Bind(name, Box::new(value)));
+            return Ok(Expr::Bind(name, annotation, Box::new(value)));
         }
         self.sum()
     }
@@ -143,19 +145,6 @@ impl Parser {
             return None;
         }
         Some(name.clone())
-    }
-
-    fn skip_type(&mut self) {
-        let mut depth = 0i32;
-        loop {
-            match self.peek() {
-                Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
-                Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
-                Tok::Eq | Tok::Sep | Tok::Eof if depth == 0 => break,
-                _ => {}
-            }
-            self.pos += 1;
-        }
     }
 
     /// `,`-separated segments. All-arms → Lambda; otherwise → Record (or the

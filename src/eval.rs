@@ -328,7 +328,7 @@ pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
     let mut last = Value::Unit;
     for stmt in stmts {
         match stmt {
-            Expr::Bind(name, value_expr) => {
+            Expr::Bind(name, _annotation, value_expr) => {
                 // Distinct names accumulate in one frame, so sibling bindings
                 // see each other (mutual recursion) via the shared scope a
                 // closure captures. Rebinding a name already in this frame
@@ -411,7 +411,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         Expr::Try(inner) => eval_try(eval(inner, env)?),
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
-        Expr::Bind(name, value) => {
+        Expr::Bind(name, _annotation, value) => {
             let value = eval(value, env)?;
             env.set(name.clone(), value);
             Ok(Value::Unit)

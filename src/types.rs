@@ -1,0 +1,336 @@
+//! A gradual, bidirectional type checker for al.
+//!
+//! Gradual: an `Unknown` type is compatible with everything, so untyped code
+//! type-checks and only concrete contradictions (`1 + "hi"`, `x: Int = "s"`)
+//! are reported. The checker is a separate pass (`al check`); it never blocks
+//! the dynamic runtime. Inference is local — annotations are the source of
+//! concrete types; everything else flows from literals and operators.
+
+use crate::ast::BinOp;
+use crate::ast::Expr;
+
+/// A gradual type. `Unknown` is the dynamic type — compatible with anything.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Type {
+    Unknown,
+    Int,
+    Str,
+    Bool,
+    Unit,
+    List(Box<Type>),
+    /// A function from one (possibly product) argument to a result. Not yet
+    /// inferred (lambdas are gradual) but part of the type vocabulary.
+    #[allow(dead_code, reason = "constructed once lambda inference lands")]
+    Fn(Box<Type>, Box<Type>),
+    /// A record: labeled members (order-independent) and positional members.
+    Record(Vec<(Option<String>, Type)>),
+    /// A nominal/declared type referenced by name — sums, brands, user types.
+    Named(String),
+}
+
+impl std::fmt::Display for Type {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Type::Unknown => formatter.write_str("?"),
+            Type::Int => formatter.write_str("Int"),
+            Type::Str => formatter.write_str("Str"),
+            Type::Bool => formatter.write_str("Bool"),
+            Type::Unit => formatter.write_str("Unit"),
+            Type::List(inner) => write!(formatter, "List({inner})"),
+            Type::Fn(arg, ret) => write!(formatter, "{arg} -> {ret}"),
+            Type::Named(name) => formatter.write_str(name),
+            Type::Record(members) => {
+                formatter.write_str("(")?;
+                for (idx, (label, ty)) in members.iter().enumerate() {
+                    if idx > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    match label {
+                        Some(name) => write!(formatter, "{name}: {ty}")?,
+                        None => write!(formatter, "{ty}")?,
+                    }
+                }
+                formatter.write_str(")")
+            }
+        }
+    }
+}
+
+/// Gradual compatibility — the consistency relation. `Unknown` is compatible
+/// with anything (that is what makes the system gradual); otherwise equality is
+/// structural for composites and nominal for `Named`.
+pub fn compatible(left: &Type, right: &Type) -> bool {
+    match (left, right) {
+        (Type::Unknown, _) | (_, Type::Unknown) => true,
+        // A Named type is nominal but, without a declaration table, its
+        // underlying representation is unknown — so it stays gradually
+        // compatible (a brand like `Circle = Int` may be used arithmetically).
+        // Two *different* Named types are still incompatible (handled below).
+        (Type::Named(a), Type::Named(b)) => a == b,
+        (Type::Named(_), _) | (_, Type::Named(_)) => true,
+        (Type::Int, Type::Int)
+        | (Type::Str, Type::Str)
+        | (Type::Bool, Type::Bool)
+        | (Type::Unit, Type::Unit) => true,
+        (Type::List(a), Type::List(b)) => compatible(a, b),
+        (Type::Fn(a1, r1), Type::Fn(a2, r2)) => compatible(a1, a2) && compatible(r1, r2),
+        (Type::Record(a), Type::Record(b)) => records_compatible(a, b),
+        _ => false,
+    }
+}
+
+type Member = (Option<String>, Type);
+
+/// Records compatible as sets: same arity, labeled members matched by label
+/// (order-independent), positional members matched in order.
+fn records_compatible(left: &[Member], right: &[Member]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let positional = |members: &[Member]| -> Vec<Type> {
+        members.iter().filter(|(label, _)| label.is_none()).map(|(_, ty)| ty.clone()).collect()
+    };
+    let left_pos = positional(left);
+    let right_pos = positional(right);
+    if left_pos.len() != right_pos.len()
+        || !left_pos.iter().zip(&right_pos).all(|(a, b)| compatible(a, b))
+    {
+        return false;
+    }
+    left.iter().filter(|(label, _)| label.is_some()).all(|(label, ty)| {
+        right
+            .iter()
+            .find(|(other, _)| other == label)
+            .is_some_and(|(_, other_ty)| compatible(ty, other_ty))
+    })
+}
+
+/// An accumulated type error, with a human-readable message. (No spans yet —
+/// the lexer doesn't carry positions; messages name the offending types.)
+#[derive(Debug)]
+pub struct TypeError(pub String);
+
+/// Check a program, returning all type errors found (empty = clean).
+pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
+    let mut checker = Checker { scope: Vec::new(), errors: Vec::new() };
+    checker.push_frame();
+    for stmt in stmts {
+        checker.check_stmt(stmt);
+    }
+    checker.errors
+}
+
+struct Checker {
+    /// A stack of scope frames mapping names to their inferred types.
+    scope: Vec<std::collections::HashMap<String, Type>>,
+    errors: Vec<TypeError>,
+}
+
+impl Checker {
+    fn push_frame(&mut self) {
+        self.scope.push(std::collections::HashMap::new());
+    }
+
+    fn pop_frame(&mut self) {
+        self.scope.pop();
+    }
+
+    fn bind(&mut self, name: &str, ty: Type) {
+        if let Some(frame) = self.scope.last_mut() {
+            frame.insert(name.to_string(), ty);
+        }
+    }
+
+    fn lookup(&self, name: &str) -> Option<Type> {
+        self.scope.iter().rev().find_map(|frame| frame.get(name).cloned())
+    }
+
+    fn error(&mut self, message: String) {
+        self.errors.push(TypeError(message));
+    }
+
+    fn check_stmt(&mut self, stmt: &Expr) {
+        match stmt {
+            Expr::Bind(name, annotation, value) => {
+                let inferred = self.infer(value);
+                if let Some(annotation) = annotation {
+                    let declared = self.type_of_annotation(annotation);
+                    if !compatible(&declared, &inferred) {
+                        self.error(format!(
+                            "binding `{name}`: declared {declared} but value is {inferred}"
+                        ));
+                    }
+                    self.bind(name, declared);
+                } else {
+                    self.bind(name, inferred);
+                }
+            }
+            other => {
+                self.infer(other);
+            }
+        }
+    }
+
+    /// Infer a (gradual) type for an expression, recording any errors found.
+    fn infer(&mut self, expr: &Expr) -> Type {
+        match expr {
+            Expr::Int(_) => Type::Int,
+            Expr::Str(_) => Type::Str,
+            Expr::Unit => Type::Unit,
+            Expr::Var(name) => self.lookup(name).unwrap_or(Type::Unknown),
+            // A constructor or type name is opaque without a declaration table.
+            Expr::Tag(_) => Type::Unknown,
+            Expr::Neg(inner) => {
+                let ty = self.infer(inner);
+                self.require(&ty, &Type::Int, "negation operand");
+                Type::Int
+            }
+            Expr::Bin(op, lhs, rhs) => self.infer_bin(*op, lhs, rhs),
+            Expr::List(items) => {
+                let mut element = Type::Unknown;
+                for item in items {
+                    let ty = self.infer(item);
+                    if element == Type::Unknown {
+                        element = ty;
+                    } else if !compatible(&element, &ty) {
+                        self.error(format!("list elements differ: {element} vs {ty}"));
+                    }
+                }
+                Type::List(Box::new(element))
+            }
+            Expr::Record(fields) => Type::Record(
+                fields
+                    .iter()
+                    .map(|field| (field.label.clone(), self.infer(&field.value)))
+                    .collect(),
+            ),
+            // Blocks introduce a scope; the value is the last statement.
+            Expr::Block(stmts) => {
+                self.push_frame();
+                let mut last = Type::Unit;
+                for stmt in stmts {
+                    match stmt {
+                        Expr::Bind(..) => self.check_stmt(stmt),
+                        other => last = self.infer(other),
+                    }
+                }
+                self.pop_frame();
+                last
+            }
+            // The remaining forms (lambdas, application, projection, sums, ?)
+            // are gradually typed as Unknown for now — they don't yet produce
+            // concrete types or errors. Still recurse so nested errors surface.
+            Expr::Lambda(arms) => {
+                for arm in arms {
+                    self.push_frame();
+                    for param in &arm.params {
+                        if let Some(bind) = &param.bind {
+                            let ty = param
+                                .tag
+                                .as_deref()
+                                .map(primitive_type)
+                                .unwrap_or(Type::Unknown);
+                            self.bind(bind, ty);
+                        }
+                    }
+                    self.infer(&arm.body);
+                    self.pop_frame();
+                }
+                Type::Unknown
+            }
+            Expr::Apply(head, arg) => {
+                self.infer(head);
+                self.infer(arg);
+                Type::Unknown
+            }
+            Expr::Dot(recv, rhs) => {
+                self.infer(recv);
+                self.infer(rhs);
+                Type::Unknown
+            }
+            Expr::Try(inner) => {
+                self.infer(inner);
+                Type::Unknown
+            }
+            Expr::Sum(_) => Type::Unknown,
+            Expr::Bind(..) => {
+                self.check_stmt(expr);
+                Type::Unit
+            }
+        }
+    }
+
+    fn infer_bin(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Type {
+        let left = self.infer(lhs);
+        let right = self.infer(rhs);
+        match op {
+            // `+` is overloaded: Int+Int, Str+Str, List+List.
+            BinOp::Add => {
+                if compatible(&left, &right)
+                    && matches!(left, Type::Int | Type::Str | Type::List(_) | Type::Unknown)
+                {
+                    if left == Type::Unknown { right } else { left }
+                } else {
+                    self.error(format!("cannot + {left} and {right}"));
+                    Type::Unknown
+                }
+            }
+            BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
+                self.require(&left, &Type::Int, "arithmetic operand");
+                self.require(&right, &Type::Int, "arithmetic operand");
+                Type::Int
+            }
+            BinOp::Lt | BinOp::Gt => {
+                self.require(&left, &Type::Int, "comparison operand");
+                self.require(&right, &Type::Int, "comparison operand");
+                Type::Bool
+            }
+            // `==` is structural over any matching kinds.
+            BinOp::Eq => {
+                if !compatible(&left, &right) {
+                    self.error(format!("cannot compare {left} and {right} — different types"));
+                }
+                Type::Bool
+            }
+        }
+    }
+
+    /// Record an error if `actual` is not compatible with `expected`.
+    fn require(&mut self, actual: &Type, expected: &Type, context: &str) {
+        if !compatible(actual, expected) {
+            self.error(format!("{context}: expected {expected}, found {actual}"));
+        }
+    }
+
+    /// Interpret a type annotation expression as a `Type`. Unknown annotations
+    /// (anything not a recognized primitive/constructor shape) degrade to
+    /// `Unknown` rather than erroring — gradual by default.
+    fn type_of_annotation(&self, expr: &Expr) -> Type {
+        match expr {
+            Expr::Tag(name) => primitive_type(name),
+            // `A | B | ...` — a sum; without a name we treat it as Unknown for
+            // now (nominal sums are named at their binding site).
+            Expr::Sum(_) => Type::Unknown,
+            // `a, b` product annotation.
+            Expr::Record(fields) => Type::Record(
+                fields
+                    .iter()
+                    .map(|field| (field.label.clone(), self.type_of_annotation(&field.value)))
+                    .collect(),
+            ),
+            _ => Type::Unknown,
+        }
+    }
+}
+
+/// Map a PascalCase annotation name to a primitive type, or a nominal `Named`.
+fn primitive_type(name: &str) -> Type {
+    match name {
+        "Int" => Type::Int,
+        "Str" => Type::Str,
+        "Bool" => Type::Bool,
+        "Char" => Type::Str,
+        "Unit" => Type::Unit,
+        other => Type::Named(other.to_string()),
+    }
+}

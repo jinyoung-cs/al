@@ -5,6 +5,7 @@ mod builtins;
 mod eval;
 mod lexer;
 mod parser;
+mod types;
 
 use std::io::Write as _;
 
@@ -29,8 +30,13 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run() -> anyhow::Result<()> {
-    match std::env::args().nth(1) {
-        Some(path) => run_file(&path),
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some("check") => match args.next() {
+            Some(path) => check_file(&path),
+            None => anyhow::bail!("usage: al check <file.al>"),
+        },
+        Some(path) => run_file(path),
         None => repl(),
     }
 }
@@ -46,6 +52,22 @@ fn run_file(path: &str) -> anyhow::Result<()> {
         println!("{value}");
     }
     Ok(())
+}
+
+/// Type-check a file (gradual): report errors and exit non-zero if any. Parse
+/// errors are reported the same way. The dynamic runtime is never invoked.
+fn check_file(path: &str) -> anyhow::Result<()> {
+    let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
+    let stmts = parser::parse(lexer::lex(&src)?)?;
+    let errors = types::check_program(&stmts);
+    if errors.is_empty() {
+        println!("{path}: no type errors");
+        return Ok(());
+    }
+    for types::TypeError(message) in &errors {
+        eprintln!("type error: {message}");
+    }
+    anyhow::bail!("{} type error(s)", errors.len());
 }
 
 /// The canonical directory containing the entry file.

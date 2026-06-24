@@ -46,6 +46,38 @@ fn run_err(src: &str) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
+/// Type-check a snippet via `al check`. Returns (passed, stderr).
+fn check(src: &str) -> (bool, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snippet.al");
+    std::fs::write(&path, src).unwrap();
+    let output =
+        Command::new(env!("CARGO_BIN_EXE_al")).arg("check").arg(&path).output().unwrap();
+    (output.status.success(), String::from_utf8(output.stderr).unwrap())
+}
+
+#[test]
+fn checker_catches_contradictions() {
+    let (ok, err) = check("x: Int = \"hi\"");
+    assert!(!ok && err.contains("declared Int but value is Str"), "got: {err}");
+
+    let (ok, err) = check("z = \"a\" * 3");
+    assert!(!ok && err.contains("expected Int"), "got: {err}");
+
+    let (ok, err) = check("b = 1 + \"x\"");
+    assert!(!ok && err.contains("cannot +"), "got: {err}");
+}
+
+#[test]
+fn checker_is_gradual() {
+    // typed-correct code passes
+    assert!(check("x: Int = 5\ny = x + 1").0);
+    // untyped code passes (Unknown absorbs everything)
+    assert!(check("f = (a, b) -> a + b\nf(1, 2)").0);
+    // a branded constructor used arithmetically is not rejected
+    assert!(check("area = r: Circle -> 3 * r").0);
+}
+
 #[test]
 fn errors_are_clean_and_readable() {
     // unbounded recursion is caught, not a stack-overflow crash

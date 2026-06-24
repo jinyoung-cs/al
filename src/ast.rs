@@ -27,8 +27,10 @@ pub enum Expr {
     /// `expr?` — unwrap Ok/Some, or short-circuit the enclosing function with
     /// the Err/None.
     Try(Box<Expr>),
-    /// `label = value` and `label: Type = value`; type is parsed, ignored.
-    Bind(String, Box<Expr>),
+    /// `label = value` or `label: Type = value`. The optional annotation is a
+    /// type expression (types are expressions in al); the runtime ignores it,
+    /// the checker uses it.
+    Bind(String, Option<Box<Expr>>, Box<Expr>),
     /// `{ e1; e2; ... }` — last expression is the value.
     Block(Vec<Expr>),
 }
