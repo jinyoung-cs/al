@@ -36,9 +36,9 @@ claim that they're "just sugar over no inference" was wrong:
 - **Implicit trait/dictionary selection** is type-directed: to pick the `Ord`
   for `min(a, b)` the checker must unify the dictionary's type parameter with
   `a`/`b`'s type. That is local inference.
-- **Effect polymorphism** (`map` async-iff-its-argument-is) is row
-  polymorphism over effects: the body's effect is *deduced* from the
-  argument's annotation and propagated. That is effect inference.
+- **Effects** are *not* inferred (see Capture groups): a capability is captured
+  explicitly in a `[...]` group and visible in the signature. No row inference,
+  no bubbling — coloring is accepted as the price of avoiding global inference.
 - **Existential elimination** and **HKT kind-checking** need
   skolemization / a kind-checking pass — not free.
 
@@ -305,8 +305,9 @@ Like Rust's `let x = 1; let x = x + 2;`.
   is `for`. Both pure.
 - The enemy is **monads**, not purity — Haskell's pain was monadic effect
   encoding (return-type wrappers, `do`-notation, transformer stacks), not
-  immutability itself. al avoids it by tracking effects on the *arrow* (see
-  below), not by wrapping return types.
+  immutability itself. al avoids it with explicit **capture groups** (see
+  below) — an effect is a captured capability, not a return-type wrapper — and
+  eager block order for sequencing, so no `>>=`.
 
 Genuinely stateful algorithms (shared mutable state) are deferred to the
 `state` algebraic effect, not a mutable cell or loop. Only add it when a real
@@ -319,58 +320,64 @@ closures never see, giving capture-by-value. `eval_program` returns the
 resulting env; the REPL threads it for binding persistence, and prelude
 bindings are promoted into the shared root scope so modules see them.
 
-## const & async — design day one, build later
+## Capture groups — explicit capture, effects, laziness (design; build later)
 
-Both are **effects**, and effects are the cure for function coloring.
-
-### The coloring problem (Nystrom)
-
-When `async` (or `const`) is a *fixed* part of a signature, it infects callers:
-async can only be called by async; const fn can only call const fn. The world
-splits in two ("red/blue functions"). Writing `map` once that works in both
-worlds becomes impossible — you need `map` and `async_map`.
-
-### The cure: effect polymorphism
-
-Color is **not** a fixed attribute. A function's color is the **union of the
-effects of the operations in its body**, inferred. A higher-order function
-inherits its argument's color:
+One construct `[...]` in front of a lambda's params lists what the closure
+**closes over**. It unifies three things that are all "the environment a
+closure carries":
 
 ```
-map(f)   // async iff f is async; const iff f is const. Written ONCE.
+plain  = [x](n: Int) -> x + n: Int        // capture a value explicitly
+effect = [io](n: Int) -> { io.print(n) }  // capture a capability (an effect)
+lazy   = [x, y]() -> x + y                // capture + defer — a thunk, forced when called
 ```
 
-- `const` = the **bottom**: empty effect set, pure, compile-time evaluable. A
-  pure function is usable in *every* context.
-- `async` = adds a `suspend` effect. `io` = adds an `io` effect. etc.
+A capability like `io` is just a captured value (a record of effectful
+functions); an effect *is* a capture. A thunk is a nullary lambda whose `[...]`
+snapshots what it will need when forced. Same mechanism, three uses.
 
-Effects are a **set/lattice, not a scale.** `const` is not "less async" — it is
-"no effects." A function may be `async` and `io` but not `const`. There is no
-single color axis; there is a set of effect flags, and a signature carries
-their union.
+### The rule — optional, but all-or-nothing when present
 
-### al-native notation
-
-Effects ride on the arrow, composing like the rest of the algebra:
+Capture stays **implicit by default** (capture-by-value, as built). `[...]` is
+**not required**. But *if* a closure writes a `[...]` group, it must list
+**every** capture explicitly — no mixing implicit and explicit. This ratchets
+one way on purpose: strict-when-present can later relax to a lint-only or
+inferred mode; a lenient default could never tighten without breaking code.
 
 ```
-A -> B               // pure  (no effects)
-A -> B ! {async}     // may suspend
-A -> B ! {async, io} // suspends and does IO
-A -> B ! {}          // explicitly pure == const-eligible
+f = (n: Int) -> x + n: Int       // fine — implicit capture of x
+f = [x](n: Int) -> x + n: Int    // fine — explicit, complete
+f = [](n: Int) -> x + n: Int     // ERROR — declared a group, omitted x
 ```
 
-The `!` and effect set are the only new syntax; the arrow is unchanged.
-Effects compose along `->` and are inferred for un-annotated bodies, so a
-single definition is async/sync/const-polymorphic when its body permits.
+### Effects: explicit, not inferred
 
-### Prior art to steal from
+al does **not** infer-and-bubble effects (that would be the cross-function
+inference al rejects for types). An effect is a capability you capture and
+pass; it is **visible in the signature** because it sits in the `[...]` group.
+The cost is coloring — a caller that wants `io` must itself capture `[io]` to
+thread it — accepted deliberately as the price of legibility over inference.
 
-- **Koka** — algebraic effects + effect inference; the reference design.
-- **Rust keyword generics** (`?async`, maybe-const) — the same goal bolted onto
-  a fixed-color language; shows the retrofit pain al avoids by designing it in.
-- **Algebraic effect handlers** (Eff, OCaml 5) — if effects become first-class
-  enough to *handle*, not just track.
+```
+log_all = [io](xs: List(t)) -> { xs.for([io](x) -> io.print(x)) }: Unit
+```
+
+### Laziness: opt-in thunks, never pervasive
+
+Pervasive laziness (Haskell/Nix) divorces *when* code runs from *where* it is
+written — hard to read, hard to debug. al stays **eager**; laziness is an
+explicit thunk `[caps]() -> body`, forced by calling it. Sequencing of effects
+is just block order (`{ a; b; c }` runs top-to-bottom) — no `>>=`, no monad,
+because eager evaluation already orders the effects.
+
+### Prior art
+
+- **Koka / OCaml 5 effect handlers** — for *handling* effects at the edges
+  (installing a mock `io` in a test); a capability handle is the natural
+  injection point. Rows-on-the-arrow inference (Koka-style) is deliberately
+  *not* adopted — it needs the global inference al avoids.
+- **Rust closures** `move |x| ...` — explicit capture; `[x]` is the same idea,
+  reused for effects and thunks.
 
 ## Smaller / unsorted
 
