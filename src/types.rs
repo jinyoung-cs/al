@@ -8,6 +8,7 @@
 
 use crate::ast::BinOp;
 use crate::ast::Expr;
+use crate::ast::Param;
 
 /// A gradual type. `Unknown` is the dynamic type — compatible with anything.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,28 +82,24 @@ pub fn compatible(left: &Type, right: &Type) -> bool {
 
 type Member = (Option<String>, Type);
 
-/// Records compatible as sets: same arity, labeled members matched by label
-/// (order-independent), positional members matched in order.
+/// Records compatible as sets when both sides are fully labeled (match by
+/// label, order-independent); otherwise positionally (same arity, pairwise
+/// compatible). The positional fallback keeps gradual checks lenient when one
+/// side is a positional parameter list and the other carries shorthand labels.
 fn records_compatible(left: &[Member], right: &[Member]) -> bool {
     if left.len() != right.len() {
         return false;
     }
-    let positional = |members: &[Member]| -> Vec<Type> {
-        members.iter().filter(|(label, _)| label.is_none()).map(|(_, ty)| ty.clone()).collect()
-    };
-    let left_pos = positional(left);
-    let right_pos = positional(right);
-    if left_pos.len() != right_pos.len()
-        || !left_pos.iter().zip(&right_pos).all(|(a, b)| compatible(a, b))
-    {
-        return false;
+    let all_labeled = |members: &[Member]| members.iter().all(|(label, _)| label.is_some());
+    if all_labeled(left) && all_labeled(right) {
+        return left.iter().all(|(label, ty)| {
+            right
+                .iter()
+                .find(|(other, _)| other == label)
+                .is_some_and(|(_, other_ty)| compatible(ty, other_ty))
+        });
     }
-    left.iter().filter(|(label, _)| label.is_some()).all(|(label, ty)| {
-        right
-            .iter()
-            .find(|(other, _)| other == label)
-            .is_some_and(|(_, other_ty)| compatible(ty, other_ty))
-    })
+    left.iter().zip(right).all(|((_, a), (_, b))| compatible(a, b))
 }
 
 /// An accumulated type error, with a human-readable message. (No spans yet —
@@ -267,32 +264,37 @@ impl Checker {
             // are gradually typed as Unknown for now — they don't yet produce
             // concrete types or errors. Still recurse so nested errors surface.
             Expr::Lambda(arms) => {
+                let mut result = Type::Unknown;
                 for arm in arms {
                     self.push_frame();
-                    for param in &arm.params {
-                        if let Some(bind) = &param.bind {
-                            let ty = param
-                                .tag
-                                .as_deref()
-                                .map(primitive_type)
-                                .unwrap_or(Type::Unknown);
-                            self.bind(bind, ty);
-                        }
-                    }
-                    self.infer(&arm.body);
+                    let param_ty = self.bind_params(&arm.params);
+                    let body_ty = self.infer(&arm.body);
                     self.pop_frame();
+                    // A single-arm lambda is a function with a known shape. A
+                    // multi-arm lambda is a sum eliminator (match) — its arms
+                    // accept different variants, so it stays gradual.
+                    if arms.len() == 1 {
+                        result = Type::Fn(Box::new(param_ty), Box::new(body_ty));
+                    }
                 }
-                Type::Unknown
+                result
             }
             Expr::Apply(head, arg) => {
-                self.infer(arg);
+                let arg_ty = self.infer(arg);
                 // Applying a constructor (`Circle(5)`) yields its sum type.
-                match head.as_ref() {
-                    Expr::Tag(tag) => self.tag_type(tag),
-                    _ => {
-                        self.infer(head);
-                        Type::Unknown
+                if let Expr::Tag(tag) = head.as_ref() {
+                    return self.tag_type(tag);
+                }
+                match self.infer(head) {
+                    Type::Fn(param, ret) => {
+                        if !compatible(&param, &arg_ty) {
+                            self.error(format!(
+                                "argument type {arg_ty} does not match parameter type {param}"
+                            ));
+                        }
+                        *ret
                     }
+                    _ => Type::Unknown,
                 }
             }
             Expr::Dot(recv, rhs) => {
@@ -309,6 +311,24 @@ impl Checker {
                 self.check_stmt(expr);
                 Type::Unit
             }
+        }
+    }
+
+    /// Bind a lambda arm's parameters into the current frame and return the
+    /// parameter type: a lone param's type, or a positional product for several.
+    fn bind_params(&mut self, params: &[Param]) -> Type {
+        let param_type = |param: &Param| {
+            param.tag.as_deref().map(primitive_type).unwrap_or(Type::Unknown)
+        };
+        for param in params {
+            if let Some(bind) = &param.bind {
+                self.bind(bind, param_type(param));
+            }
+        }
+        match params {
+            [] => Type::Unit,
+            [single] => param_type(single),
+            many => Type::Record(many.iter().map(|p| (None, param_type(p))).collect()),
         }
     }
 

@@ -83,6 +83,18 @@ fn checker_resolves_sum_constructors() {
 }
 
 #[test]
+fn checker_function_types() {
+    // a single-param lambda has a known function type; arg is checked
+    let (ok, err) = check("inc = (n: Int) -> n + 1\ninc(\"hi\")");
+    assert!(!ok && err.contains("does not match parameter"), "got: {err}");
+    // correct call passes
+    assert!(check("inc = (n: Int) -> n + 1\ninc(5)").0);
+    // the return type flows to the binding annotation
+    let (ok, _) = check("inc = (n: Int) -> n + 1\nx: Str = inc(5)");
+    assert!(!ok);
+}
+
+#[test]
 fn checker_is_gradual() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);
