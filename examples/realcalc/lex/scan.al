@@ -21,8 +21,8 @@ symbol = (c: Str) -> c.(
 
 // consume a run of digit chars from the front, returning (value, remaining).
 take_number = (chars: List, acc: Int) -> {
-  chars.empty ? (value: acc, rest: chars)
-  not(is_digit(chars.first)) ? (value: acc, rest: chars)
+  chars.empty ? (value = acc, rest = chars)
+  not(is_digit(chars.first)) ? (value = acc, rest = chars)
   chars.rest.take_number(acc * 10 + read(chars.first))
 }
 

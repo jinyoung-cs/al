@@ -36,6 +36,10 @@ pub enum Expr {
     Bind(String, Option<Box<Expr>>, Box<Expr>),
     /// `{ e1; e2; ... }` — last expression is the value.
     Block(Vec<Expr>),
+    /// `value : Type` — type ascription. Asserts the value has the given type;
+    /// the runtime ignores it, the checker verifies it. `:` means "has type"
+    /// uniformly (binding, field, scalar, param), `=` means "binds/has value".
+    Ascribe(Box<Expr>, Box<Expr>),
 }
 
 #[derive(Clone, Copy, Debug)]

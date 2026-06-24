@@ -215,8 +215,13 @@ impl Parser {
         {
             return Ok(Segment::Arm(arm));
         }
+        // A labeled record field uses `=`: `label = value` (the value may carry
+        // its own `: Type` ascription, e.g. `x = 5: Int`). Labels are
+        // lowercase — a PascalCase `Name = ...` is not a field (it disambiguates
+        // a type in annotation position from a record field).
         if let Tok::Ident(name) = self.peek().clone()
-            && matches!(self.toks.get(self.pos + 1), Some(Tok::Colon))
+            && name.chars().next().is_some_and(|c| c.is_lowercase() || c == '_')
+            && matches!(self.toks.get(self.pos + 1), Some(Tok::Eq))
         {
             self.pos += 2;
             let value = self.arm_body()?;
@@ -343,8 +348,20 @@ impl Parser {
     fn arm_body(&mut self) -> anyhow::Result<Expr> {
         match self.try_arm()? {
             Some(arm) => Ok(Expr::Lambda(vec![arm])),
-            None => self.compare(),
+            None => self.ascribe(),
         }
+    }
+
+    /// `value : Type` — trailing type ascription, the loosest expression form.
+    /// `:` means "has type" uniformly. A lone `x : Int` (no value side, e.g. a
+    /// record-type field) parses as ascribing the var to its type.
+    fn ascribe(&mut self) -> anyhow::Result<Expr> {
+        let value = self.compare()?;
+        if self.eat(&Tok::Colon) {
+            let ty = self.compare()?;
+            return Ok(Expr::Ascribe(Box::new(value), Box::new(ty)));
+        }
+        Ok(value)
     }
 
     fn compare(&mut self) -> anyhow::Result<Expr> {

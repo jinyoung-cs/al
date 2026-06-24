@@ -364,6 +364,8 @@ pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<(Value, Env)> {
 
 fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
     match expr {
+        // Type ascription is checker-only — the runtime evaluates the value.
+        Expr::Ascribe(value, _ty) => eval(value, env),
         Expr::Unit => Ok(Value::Unit),
         Expr::Int(value) => Ok(Value::Int(*value)),
         Expr::Str(value) => Ok(Value::Str(value.clone())),
@@ -873,7 +875,7 @@ impl std::fmt::Display for Value {
                         write!(formatter, ", ")?;
                     }
                     match label {
-                        Some(name) => write!(formatter, "{name}: {value}")?,
+                        Some(name) => write!(formatter, "{name} = {value}")?,
                         None => write!(formatter, "{value}")?,
                     }
                 }

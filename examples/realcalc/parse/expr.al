@@ -8,11 +8,11 @@
 
 // a factor: a number, or a parenthesized expression.
 factor = (toks: List) -> toks.first.(
-  n: Num -> (value: n, rest: toks.rest),
+  n: Num -> (value = n, rest = toks.rest),
   Open   -> {
     inner = toks.rest.expr
     // inner.rest should start with Close; drop it.
-    (value: inner.value, rest: inner.rest.rest)
+    (value = inner.value, rest = inner.rest.rest)
   }
 )
 
@@ -23,13 +23,13 @@ term = (toks: List) -> {
 }
 
 more_term = (acc: Int, toks: List) -> {
-  toks.empty ? (value: acc, rest: toks)
+  toks.empty ? (value = acc, rest = toks)
   toks.first.(
     Times -> {
       right = toks.rest.factor
       more_term(acc * right.value, right.rest)
     },
-    other -> (value: acc, rest: toks)
+    other -> (value = acc, rest = toks)
   )
 }
 
@@ -40,13 +40,13 @@ expr = (toks: List) -> {
 }
 
 more_expr = (acc: Int, toks: List) -> {
-  toks.empty ? (value: acc, rest: toks)
+  toks.empty ? (value = acc, rest = toks)
   toks.first.(
     Plus -> {
       right = toks.rest.term
       more_expr(acc + right.value, right.rest)
     },
-    other -> (value: acc, rest: toks)
+    other -> (value = acc, rest = toks)
   )
 }
 

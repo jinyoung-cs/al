@@ -67,16 +67,27 @@ should flag violations; the parser accepts them regardless.
   ```
   Not trailing `)))` stacked at the end of the last line.
 
-## Records
+## `:` is "has type", `=` is "has value" — one law
 
-- **Fields use `:`, never `=`.** `Point(x: 1, y: 2)`. The `:` reads "label has
-  value" and mirrors the type form `x: Int`. `=` is reserved for *binding* a
-  name in scope, so a binding of a record never doubles the operator:
+- **`=` binds/fills a value** — bindings *and* record fields: `n = 5`,
+  `pt = (x = 5, y = 6)`.
+- **`:` ascribes a type to a value** — trailing, anywhere a value appears:
+  `n = 5: Int`, `pt = (x = 5: Int, y = 6: Int)`, `parse(s): Result`.
+- These never overlap. A record field is `label = value`; its type is the
+  value's own ascription. A binding is `name = value`; pin its type with
+  `name = value: Type` (trailing) — the prefix form `name: Type = value` is
+  legal but discouraged.
+- **Spacing:** ascription is tight after the value — `5: Int`, not `5 : Int`
+  (reads as a type suffix).
 
-  ```
-  origin = (x: 0, y: 0)        // good: one `=` (binding), `:` for fields
-  origin = (x = 0, y = 0)      // banned: `=` overloaded, reads as nested binds
-  ```
+```
+origin = (x = 0, y = 0)             // record value — fields use =
+origin = (x = 0: Int, y = 0: Int)   // fields with inline types
+n = compute(): Int                  // pin a scalar's type, trailing
+```
+
+A record *type* is the same shape with `:`-only fields (no value):
+`(x: Int, y: Int)`.
 
 ## Blocks
 

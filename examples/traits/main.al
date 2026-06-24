@@ -6,16 +6,16 @@
 
 // ── trait Show: value -> Str ─────────────────────────────────────────
 // One impl per type — each a record holding the operation.
-int_show  = (show: (n) -> "Int(" + show(n) + ")")
-bool_show = (show: (b) -> b.(True -> "yes", False -> "no"))
+int_show  = (show = (n) -> "Int(" + show(n) + ")")
+bool_show = (show = (b) -> b.(True -> "yes", False -> "no"))
 
 // generic over a Show dictionary: pass the dict, then the value.
 display = (dict: Record, x: A) -> dict.show(x)
 
 // ── trait Ord: compare two values ────────────────────────────────────
 int_ord = (
-  lt: (a, b) -> a < b,
-  eq: (a, b) -> a == b
+  lt = (a, b) -> a < b,
+  eq = (a, b) -> a == b
 )
 
 // generic min over any Ord dictionary.
@@ -26,5 +26,4 @@ shown_int  = display(int_show, 42)
 shown_bool = display(bool_show, 1 < 2)
 smaller    = min_by(int_ord, 9, 4)
 
-result = shown_int: shown_int, shown_bool: shown_bool, smaller: smaller
-result
+(shown_int, shown_bool, smaller)

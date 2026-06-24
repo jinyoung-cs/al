@@ -247,6 +247,16 @@ impl Checker {
     /// Infer a (gradual) type for an expression, recording any errors found.
     fn infer(&mut self, expr: &Expr) -> Type {
         match expr {
+            // `value : Type` — verify the value is compatible, return the
+            // declared type (ascription pins the type going forward).
+            Expr::Ascribe(value, ty) => {
+                let declared = self.type_of_annotation(ty);
+                let actual = self.infer(value);
+                if !compatible(&declared, &actual) {
+                    self.error(format!("ascription: value is {actual} but annotated {declared}"));
+                }
+                declared
+            }
             Expr::Int(_) => Type::Int,
             Expr::Str(_) => Type::Str,
             Expr::Unit => Type::Unit,

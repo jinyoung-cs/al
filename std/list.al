@@ -63,7 +63,7 @@ zip = (xs: List, ys: List) -> xs.empty.(
   True  -> [],
   False -> ys.empty.(
     True  -> [],
-    False -> prepend((a: xs.first, b: ys.first), xs.rest.zip(ys.rest))
+    False -> prepend((a = xs.first, b = ys.first), xs.rest.zip(ys.rest))
   )
 )
 

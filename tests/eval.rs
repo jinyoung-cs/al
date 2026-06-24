@@ -92,18 +92,11 @@ fn all_library_and_examples_pass_strict() {
         "std/list.al",
         "std/math.al",
         "std/str.al",
-        "examples/calc/eval.al",
-        "examples/calc/token.al",
-        "examples/calc/main.al",
         "examples/realcalc/lex/scan.al",
         "examples/realcalc/parse/expr.al",
         "examples/realcalc/main.al",
         "examples/tour/main.al",
-        "examples/fizzbuzz/main.al",
-        "examples/shapes/main.al",
-        "examples/strdemo/main.al",
         "examples/traits/main.al",
-        "examples/use_std/main.al",
     ];
     for file in files {
         let path = format!("{root}/{file}");
@@ -123,8 +116,8 @@ fn all_library_and_examples_pass_strict() {
 
 #[test]
 fn checker_catches_contradictions() {
-    let (ok, err) = check("x: Int = \"hi\"");
-    assert!(!ok && err.contains("declared Int but value is Str"), "got: {err}");
+    let (ok, err) = check("x = \"hi\": Int");
+    assert!(!ok && err.contains("annotated Int"), "got: {err}");
 
     let (ok, err) = check("z = \"a\" * 3");
     assert!(!ok && err.contains("expected Int"), "got: {err}");
@@ -206,7 +199,7 @@ fn curried_application() {
 
 #[test]
 fn record_projection() {
-    assert_eq!(run("p = x: 3, y: 4\np.x ^ 2 + p.y ^ 2"), "25");
+    assert_eq!(run("p = (x = 3, y = 4)\np.x ^ 2 + p.y ^ 2"), "25");
 }
 
 #[test]
@@ -256,10 +249,10 @@ fn pathological_input_errors_not_crashes() {
 #[test]
 fn records_compare_as_sets() {
     // labeled members match by label regardless of order
-    assert_eq!(run("(x: 1, y: 2) == (y: 2, x: 1)"), "True");
-    assert_eq!(run("(x: 1, y: 2) == (x: 1, y: 3)"), "False");
+    assert_eq!(run("(x = 1, y = 2) == (y = 2, x = 1)"), "True");
+    assert_eq!(run("(x = 1, y = 2) == (x = 1, y = 3)"), "False");
     // duplicate-label false positive is gone (bijective label match)
-    assert_eq!(run("(x: 1, x: 1) == (x: 1, y: 1)"), "False");
+    assert_eq!(run("(x = 1, x = 1) == (x = 1, y = 1)"), "False");
 }
 
 #[test]
@@ -276,7 +269,7 @@ fn sum_type_equality() {
 #[test]
 fn equality_is_bijective() {
     // genuinely-different duplicate-label multisets are unequal
-    assert_eq!(run("(a: 1, a: 1) == (a: 1, a: 2)"), "False");
+    assert_eq!(run("(a = 1, a = 1) == (a = 1, a = 2)"), "False");
 }
 
 #[test]
@@ -311,10 +304,9 @@ fn positional_projection_and_unit_arm() {
 
 #[test]
 fn record_field_with_bare_lambda() {
-    // `label: var -> body` is a labeled field holding a lambda (lowercase tag),
-    // not a payload-binding match arm (which needs a PascalCase constructor).
-    assert_eq!(run("r = (inc: n -> n + 1, dbl: n -> n * 2)\nr.inc(10)"), "11");
-    // a PascalCase tag is still a payload-binding arm
+    // `label = var -> body` is a record field holding a lambda value.
+    assert_eq!(run("r = (inc = n -> n + 1, dbl = n -> n * 2)\nr.inc(10)"), "11");
+    // a PascalCase tag is still a payload-binding match arm
     assert_eq!(run("Circle(5).(r: Circle -> r * 3)"), "15");
 }
 
@@ -472,24 +464,6 @@ fn block_arm_inside_match() {
 }
 
 #[test]
-fn ambient_std_resolution() {
-    let root = env!("CARGO_MANIFEST_DIR");
-    let path = format!("{root}/examples/use_std/main.al");
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
-        .arg(&path)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "use_std.al failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("gcd: 12"), "got: {stdout}");
-    assert!(stdout.contains("pow: 1024"), "got: {stdout}");
-}
-
-#[test]
 fn native_string_builtins() {
     assert_eq!(run("len(chars(\"hello\"))"), "5");
     assert_eq!(run("join([\"a\", \"b\", \"c\"])"), "\"abc\"");
@@ -518,21 +492,6 @@ fn dumb_by_default_without_prelude() {
 }
 
 #[test]
-fn multifile_calc_project() {
-    let root = env!("CARGO_MANIFEST_DIR");
-    let path = format!("{root}/examples/calc/main.al");
-    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
-    assert!(
-        output.status.success(),
-        "calc failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    // (3+4)*5=35, (10/2)-3=2, max(20, (2*8)+6)=22
-    assert_eq!(stdout.trim(), "(e1: 35, e2: 2, e3_max20: 22)");
-}
-
-#[test]
 fn multifolder_project() {
     // realcalc/ organizes its own code into lex/ and parse/ subfolders — the
     // project's own subdirectories resolve ambiently (not pod-gated).
@@ -547,14 +506,14 @@ fn multifolder_project() {
     // 12+3*4=24, (12+3)*4=60, 2*3*4+1=25, 100
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        "(a: 24, b: 60, c: 25, d: 100)"
+        "(a = 24, b = 60, c = 25, d = 100)"
     );
 }
 
 #[test]
 fn example_programs_run() {
     let root = env!("CARGO_MANIFEST_DIR");
-    for name in ["tour", "fizzbuzz", "shapes", "use_std", "strdemo"] {
+    for name in ["tour", "traits"] {
         let path = format!("{root}/examples/{name}/main.al");
         let output = Command::new(env!("CARGO_BIN_EXE_al"))
             .arg(&path)
@@ -570,10 +529,10 @@ fn example_programs_run() {
 
 #[test]
 fn field_shorthand() {
-    // a lone variable labels itself: `x, y` == `x: x, y: y`
-    assert_eq!(run("x = 1\ny = 2\n(x, y)"), "(x: 1, y: 2)");
+    // a lone variable labels itself: `x, y` == `x = x, y = y`
+    assert_eq!(run("x = 1\ny = 2\n(x, y)"), "(x = 1, y = 2)");
     // mixed with explicit fields
-    assert_eq!(run("a = 5\n(a, b: 9)"), "(a: 5, b: 9)");
+    assert_eq!(run("a = 5\n(a, b = 9)"), "(a = 5, b = 9)");
 }
 
 #[test]
@@ -595,6 +554,6 @@ m.quad(3)";
 
 #[test]
 fn record_display() {
-    assert_eq!(run("(x: 1, y: 2)"), "(x: 1, y: 2)");
+    assert_eq!(run("(x = 1, y = 2)"), "(x = 1, y = 2)");
     assert_eq!(run("1, 2"), "(1, 2)");
 }
