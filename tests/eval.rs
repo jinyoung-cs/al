@@ -74,8 +74,11 @@ fn strict_requires_param_types_on_bound_functions() {
     // a bound function must annotate its params under --strict
     let (ok, err) = check_strict("add = (a, b) -> a + b");
     assert!(!ok && err.contains("needs a type annotation"), "got: {err}");
-    // annotated bound function passes
-    assert!(check_strict("add = (a: Int, b: Int) -> a + b").0);
+    // a bound function must also annotate its return type
+    let (ok, err) = check_strict("add = (a: Int, b: Int) -> a + b");
+    assert!(!ok && err.contains("return-type"), "got: {err}");
+    // params + return type passes
+    assert!(check_strict("add = (a: Int, b: Int) -> a + b: Int").0);
     // anonymous lambdas are exempt — only *bound* functions are required
     assert!(check_strict("r = [1, 2, 3].map((x) -> x * 2)").0);
     // and non-strict stays gradual
@@ -85,7 +88,7 @@ fn strict_requires_param_types_on_bound_functions() {
 #[test]
 fn all_library_and_examples_pass_strict() {
     // The whole shipped corpus (std + every example) must keep passing
-    // --strict: every bound function annotates its parameters.
+    // --strict: every bound function annotates its parameters and return type.
     let root = env!("CARGO_MANIFEST_DIR");
     let files = [
         "std/core.al",

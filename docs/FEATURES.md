@@ -19,12 +19,13 @@ a symbol. If it exists to organize or qualify code, it's a keyword.
 ## Types (gradual now; strict opt-in)
 
 Runtime stays **dynamic**. `al check` is a separate gradual pass; `al check
---strict` additionally **requires every parameter of a *bound* function to be
-annotated** (anonymous lambdas are exempt — their types are obvious from
-context, like Rust closures vs `fn` items). Return types are **inferred**, not
-written: a header reads `add = (a: Int, b: Int) -> ...`, and the result type
-falls out of the body. No return-type syntax, no new operator — the readability
-win is param types inline; return types add ceremony without payoff.
+--strict` **requires every bound function to annotate its parameters *and* its
+return type** (via trailing body ascription, `-> body: Ret`). Anonymous lambdas
+are exempt (types obvious from context, like Rust closures vs `fn` items); a
+multi-arm match value (`area = (r: Circle -> …, …)`) has no param list and is
+exempt. Bindings never *need* a left-hand type — the right-hand expression
+fully qualifies itself inline (`x = 5: Int`), so the type lives with the value,
+not the name. Consistency over brevity: al dictates style so users decide less.
 
 **Precise framing — "no global inference" ≠ "no unification".** Mandatory
 annotations dodge full Hindley-Milner *whole-program inference* (you never

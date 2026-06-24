@@ -7,6 +7,24 @@ should flag violations; the parser accepts them regardless.
 
 - Values: `snake_case`. Types and constructors: `PascalCase`.
 
+## Type annotations on bound functions
+
+- **A bound function annotates every parameter and its return type.** `--strict`
+  enforces this; al is a dictator on style — one less decision.
+  ```
+  inc = (n: Int) -> n + 1: Int
+  gcd = (a: Int, b: Int) -> (b == 0).(True -> a, False -> gcd(b, a % b)): Int
+  ```
+  The return type ascribes the body (trailing `: Type`). For a block body it
+  trails the closing brace: `(n: Int) -> { ... }: Ret` — fold the body and it
+  reads like a prototype.
+- **Anonymous lambdas annotate nothing** — `xs.map((x) -> x * 2)`. Their types
+  are obvious from context (Rust closures vs `fn` items).
+- **Match values are not functions** — `area = (r: Circle -> …, s: Square -> …)`
+  has no param list, takes no annotation.
+- Return type of a record is the record *type*: `(value: Int, rest: List)`
+  (`:`-fields, no values). Polymorphic returns use a nominal like `A`.
+
 ## Calls
 
 - **Parenthesize every function call**, even single-argument: `inc(5)`, not

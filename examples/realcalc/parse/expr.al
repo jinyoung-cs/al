@@ -14,13 +14,13 @@ factor = (toks: List) -> toks.first.(
     // inner.rest should start with Close; drop it.
     (value = inner.value, rest = inner.rest.rest)
   }
-)
+): (value: Int, rest: List)
 
 // a term: factors joined by `*`.
 term = (toks: List) -> {
   left = toks.factor
   more_term(left.value, left.rest)
-}
+}: (value: Int, rest: List)
 
 more_term = (acc: Int, toks: List) -> {
   toks.empty ? (value = acc, rest = toks)
@@ -31,13 +31,13 @@ more_term = (acc: Int, toks: List) -> {
     },
     other -> (value = acc, rest = toks)
   )
-}
+}: (value: Int, rest: List)
 
 // an expr: terms joined by `+`.
 expr = (toks: List) -> {
   left = toks.term
   more_expr(left.value, left.rest)
-}
+}: (value: Int, rest: List)
 
 more_expr = (acc: Int, toks: List) -> {
   toks.empty ? (value = acc, rest = toks)
@@ -48,9 +48,9 @@ more_expr = (acc: Int, toks: List) -> {
     },
     other -> (value = acc, rest = toks)
   )
-}
+}: (value: Int, rest: List)
 
 // public entry: token list -> value.
-eval = (toks: List) -> toks.expr.value
+eval = (toks: List) -> toks.expr.value: Int
 
 factor, term, more_term, expr, more_expr, eval

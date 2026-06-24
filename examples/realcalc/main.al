@@ -1,7 +1,7 @@
 // realcalc — a string arithmetic calculator across folders.
 // lex/ scans a string to tokens; parse/ evaluates with precedence.
 
-calc = (src: Str) -> parse.expr.eval(lex.scan.scan(src))
+calc = (src: Str) -> parse.expr.eval(lex.scan.scan(src)): Int
 
 (
   a = calc("12 + 3 * 4"),       // 12 + 12  = 24

@@ -208,7 +208,10 @@ impl Checker {
     fn check_stmt(&mut self, stmt: &Expr) {
         match stmt {
             Expr::Bind(name, annotation, value) => {
-                // Strict: a bound function must annotate every parameter.
+                // Strict: a bound function must annotate every parameter and
+                // its return type. A single-arm lambda whose param list has a
+                // bound name is a *function* (not a bare match); its body must
+                // be ascribed (`-> body: Ret`).
                 if self.strict
                     && let Expr::Lambda(arms) = value.as_ref()
                 {
@@ -223,6 +226,17 @@ impl Checker {
                                 ));
                             }
                         }
+                    }
+                    // Require a return annotation on a real function (single arm
+                    // with at least one bound param). Multi-arm match values and
+                    // nullary/pattern-only arms are exempt.
+                    if let [arm] = arms.as_slice()
+                        && arm.params.iter().any(|p| p.bind.is_some())
+                        && !matches!(arm.body.as_ref(), Expr::Ascribe(..))
+                    {
+                        self.error(format!(
+                            "bound function `{name}`: needs a return-type annotation (`-> body: Type`)"
+                        ));
                     }
                 }
                 let inferred = self.infer(value);

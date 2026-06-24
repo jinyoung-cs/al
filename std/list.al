@@ -9,7 +9,7 @@ for = (xs: List, body: Fn) -> xs.empty.(
     body(xs.first)
     xs.rest.for(body)
   }
-)
+): Unit
 
 each = for      // alias
 
@@ -20,7 +20,7 @@ take = (xs: List, n: Int) -> (n == 0).(
     True  -> [],
     False -> prepend(xs.first, xs.rest.take(n - 1))
   )
-)
+): List
 
 drop = (xs: List, n: Int) -> (n == 0).(
   True  -> xs,
@@ -28,35 +28,35 @@ drop = (xs: List, n: Int) -> (n == 0).(
     True  -> [],
     False -> xs.rest.drop(n - 1)
   )
-)
+): List
 
 // last element.
 last = (xs: List) -> xs.rest.empty.(
   True  -> xs.first,
   False -> xs.rest.last
-)
+): A
 
 any = (xs: List, pred: Fn) -> {
   xs.empty ? False
   pred(xs.first) ? True
   xs.rest.any(pred)
-}
+}: Bool
 
 all = (xs: List, pred: Fn) -> {
   xs.empty ? True
   not(pred(xs.first)) ? False
   xs.rest.all(pred)
-}
+}: Bool
 
 // count elements satisfying a predicate.
 count = (xs: List, pred: Fn) -> xs.fold(0, (acc, x) -> pred(x).(
   True  -> acc + 1,
   False -> acc
-))
+)): Int
 
 // numeric sum / product via fold.
-total = (xs: List) -> xs.fold(0, (acc, x) -> acc + x)
-product = (xs: List) -> xs.fold(1, (acc, x) -> acc * x)
+total = (xs: List) -> xs.fold(0, (acc, x) -> acc + x): Int
+product = (xs: List) -> xs.fold(1, (acc, x) -> acc * x): Int
 
 // zip two lists into a list of pair records, truncating to the shorter.
 zip = (xs: List, ys: List) -> xs.empty.(
@@ -65,6 +65,6 @@ zip = (xs: List, ys: List) -> xs.empty.(
     True  -> [],
     False -> prepend((a = xs.first, b = ys.first), xs.rest.zip(ys.rest))
   )
-)
+): List
 
 for, each, take, drop, last, any, all, count, total, product, zip

@@ -8,7 +8,7 @@ Tok = Num | Plus | Times | Open | Close
 is_digit = (c: Str) -> read(c).(
   n: Int -> True,
   Unit   -> False
-)
+): Bool
 
 // classify a non-digit single char into its token (or Unit to skip).
 symbol = (c: Str) -> c.(
@@ -17,14 +17,14 @@ symbol = (c: Str) -> c.(
   "(" -> Open,
   ")" -> Close,
   _   -> ()
-)
+): A
 
 // consume a run of digit chars from the front, returning (value, remaining).
 take_number = (chars: List, acc: Int) -> {
   chars.empty ? (value = acc, rest = chars)
   not(is_digit(chars.first)) ? (value = acc, rest = chars)
   chars.rest.take_number(acc * 10 + read(chars.first))
-}
+}: (value: Int, rest: List)
 
 // scan a char list into tokens.
 scan_chars = (chars: List) -> {
@@ -36,9 +36,9 @@ scan_chars = (chars: List) -> {
     prepend(Num(parsed.value), parsed.rest.scan_chars)
   }
   prepend(symbol(head), chars.rest.scan_chars)
-}
+}: List
 
 // public entry: string -> token list.
-scan = (src: Str) -> src.chars.scan_chars
+scan = (src: Str) -> src.chars.scan_chars: List
 
 Tok, is_digit, take_number, scan
