@@ -19,7 +19,7 @@ fn run(src: &str) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
-/// Run a snippet from within the project root, so `seed.al` is found and the
+/// Run a snippet from within the project root, so .seed.al is found and the
 /// prelude (std) resolves. `tag` names a unique file to avoid cross-test races.
 fn run_in_project(tag: &str, src: &str) -> String {
     let root = env!("CARGO_MANIFEST_DIR");
@@ -227,7 +227,7 @@ fn std_str_and_list_extras() {
 
 #[test]
 fn dumb_by_default_without_prelude() {
-    // std must be opt-in: a snippet in a tempdir (no seed.al) can't see std.
+    // std must be opt-in: a snippet in a tempdir (no .seed.al) can't see std.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("x.al");
     std::fs::write(&path, "std.math.gcd(4)(6)").unwrap();

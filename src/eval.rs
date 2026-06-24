@@ -48,7 +48,7 @@ pub struct Env {
 
 /// Shared across a run: the root scope (modules evaluate as its children, so
 /// they see builtins + prelude), the project root directory (the one holding
-/// `seed.al`), and the evaluated-module cache.
+/// `.seed.al`), and the evaluated-module cache.
 #[derive(Debug)]
 struct Ctx {
     root_scope: Rc<Scope>,
@@ -117,16 +117,16 @@ impl Env {
         self.dir = Rc::new(dir);
     }
 
-    /// Load `seed.al` from the project root and bind each pod named in its
+    /// Load `.seed.al` from the project root and bind each pod named in its
     /// `prelude` list into the root scope, so it is available — qualified —
     /// in every file. al is dumb by default: a pod resolves only if declared.
     pub fn load_prelude(&self) -> anyhow::Result<()> {
         let root = self.ctx.root_dir.borrow().clone();
-        let marker = root.join("seed.al");
+        let marker = root.join(".seed.al");
         if !marker.is_file() {
             return Ok(());
         }
-        let seed = load_module(&marker, self).context("loading seed.al")?;
+        let seed = load_module(&marker, self).context("loading .seed.al")?;
         let Value::Record(fields) = &seed else {
             return Ok(());
         };

@@ -82,7 +82,7 @@ visibility; it is sufficient.
 ### Multifile — the filesystem IS the namespace (DONE)
 
 No `import` statement. The project is one ambient record rooted at the
-directory containing **`seed.al`** (the project marker, itself written in al).
+directory containing **`.seed.al`** (the project marker, itself written in al).
 Names resolve scope-chain first, then against the root tree:
 
 - `<root>/std/` (a directory) → a lazy `Dir` namespace value
@@ -95,9 +95,9 @@ Names resolve scope-chain first, then against the root tree:
 std.math.gcd(48)(36)        // 12 — std/ resolved from the project root
 ```
 
-`seed.al` defines the root and holds project config as an al record
+`.seed.al` defines the root and holds project config as an al record
 (`name`, `version`, `prelude`). The root is found by walking ancestors for
-`seed.al`; absent a marker, the entry file's own directory is the root.
+`.seed.al`; absent a marker, the entry file's own directory is the root.
 
 Footgun (accepted): a bare PascalCase `Foo` resolves to `<root>/Foo.al` if it
 exists, *before* falling back to a bare constructor — filesystem contents can
@@ -109,11 +109,11 @@ PascalCase filenames are unusual, so it rarely bites.
 al is **dumb by default**. Local project files resolve via the directory chain
 (your own structure), but root-level namespaces — `std` and external **pods**
 (the dependency unit; a seed pod holds modules) — resolve *only* if listed in
-`seed.al`'s `prelude`. A declared pod is bound into the root scope, so it is
+`.seed.al`'s `prelude`. A declared pod is bound into the root scope, so it is
 available — qualified, e.g. `std.math.gcd` — in every file.
 
 ```
-// seed.al
+// .seed.al
 prelude = ["std"]        // pods this project depends on
 ```
 
@@ -121,7 +121,7 @@ Remove `std` from the prelude and `std.*` stops resolving. This keeps
 dependencies explicit (Cargo-like) while local structure stays ambient.
 
 A declared pod is found by walking the project root and its ancestors, so a
-nested project (e.g. `examples/calc/` with its own `seed.al`) shares an
+nested project (e.g. `examples/calc/` with its own `.seed.al`) shares an
 ancestor's pods — the repo's `std/` — without copying. Sibling `.al` *files*
 resolve ambiently at every level including the project root; sibling
 *directories* resolve as pods only below root (so `std` must be prelude-named,

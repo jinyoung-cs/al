@@ -71,7 +71,7 @@ written in al.
 
 Builtins (in Rust): `len`, `head`, `tail`, `cons`, `empty`, `print`, `show`.
 
-Multifile: the filesystem is the namespace. A project is rooted at `seed.al`;
+Multifile: the filesystem is the namespace. A project is rooted at `.seed.al`;
 `std.math.gcd` resolves `std/` → `math.al` → `gcd` through `.` projection, no
 import statement. Modules and directories are plain records.
 
@@ -84,7 +84,7 @@ the value fragment proves out.
 ## Layout
 
 ```
-seed.al          project marker + config (an al record); defines the root
+.seed.al          project marker + config (an al record); defines the root
 src/lexer.rs     tokenizer (bracket-aware newline handling)
 src/ast.rs       expression tree
 src/parser.rs    recursive descent; precedence in the module header

@@ -56,12 +56,12 @@ fn entry_dir(path: &str) -> std::path::PathBuf {
 }
 
 /// The project root is the nearest ancestor of the entry file containing
-/// `seed.al`; absent a marker, the entry file's own directory.
+/// `.seed.al`; absent a marker, the entry file's own directory.
 fn project_root(path: &str) -> std::path::PathBuf {
     let entry = entry_dir(path);
     let mut dir = entry.clone();
     loop {
-        if dir.join("seed.al").is_file() {
+        if dir.join(".seed.al").is_file() {
             return dir;
         }
         if !dir.pop() {
