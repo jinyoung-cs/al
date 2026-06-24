@@ -17,6 +17,9 @@ pub fn install(env: &Env) {
         ("empty", empty),
         ("print", print),
         ("show", show),
+        ("chars", chars),
+        ("join", join),
+        ("int", parse_int),
     ];
     for (name, func) in natives {
         env.set((*name).to_string(), Value::Native(name, *func));
@@ -74,6 +77,36 @@ fn print(arg: Value) -> anyhow::Result<Value> {
 /// Render a value to its `String` form.
 fn show(arg: Value) -> anyhow::Result<Value> {
     Ok(Value::Str(format!("{arg}")))
+}
+
+/// Split a string into a list of single-character strings.
+fn chars(arg: Value) -> anyhow::Result<Value> {
+    let Value::Str(text) = &arg else {
+        anyhow::bail!("chars expects a string, found {arg}");
+    };
+    let out = text.chars().map(|ch| Value::Str(ch.to_string())).collect();
+    Ok(Value::List(Rc::new(out)))
+}
+
+/// Concatenate a list of strings into one.
+fn join(arg: Value) -> anyhow::Result<Value> {
+    let items = as_list(&arg)?;
+    let mut out = String::new();
+    for item in items.iter() {
+        let Value::Str(part) = item else {
+            anyhow::bail!("join expects a list of strings, found {item}");
+        };
+        out.push_str(part);
+    }
+    Ok(Value::Str(out))
+}
+
+/// Parse a string to an integer, or `Unit` if it is not a valid integer.
+fn parse_int(arg: Value) -> anyhow::Result<Value> {
+    let Value::Str(text) = &arg else {
+        anyhow::bail!("int expects a string, found {arg}");
+    };
+    Ok(text.trim().parse::<i64>().map(Value::Int).unwrap_or(Value::Unit))
 }
 
 fn boolean(cond: bool) -> Value {

@@ -24,6 +24,7 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     let mut env = root_env()?;
     env.set_root(project_root(path));
     env.set_dir(entry_dir(path));
+    env.load_prelude()?;
     let value = eval::eval_source(&src, &env)?;
     if !matches!(value, eval::Value::Unit) {
         println!("{value}");

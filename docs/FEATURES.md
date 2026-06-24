@@ -104,9 +104,33 @@ exists, *before* falling back to a bare constructor — filesystem contents can
 shadow constructors. Natural consequence of "filesystem is the namespace";
 PascalCase filenames are unusual, so it rarely bites.
 
+### Prelude = explicit dependency declaration (DONE)
+
+al is **dumb by default**. Local project files resolve via the directory chain
+(your own structure), but root-level namespaces — `std` and external **pods**
+(the dependency unit; a seed pod holds modules) — resolve *only* if listed in
+`seed.al`'s `prelude`. A declared pod is bound into the root scope, so it is
+available — qualified, e.g. `std.math.gcd` — in every file.
+
+```
+// seed.al
+prelude = ["std"]        // pods this project depends on
+```
+
+Remove `std` from the prelude and `std.*` stops resolving. This keeps
+dependencies explicit (Cargo-like) while local structure stays ambient.
+
 Open: a folder's own bindings (a `mod.al`-style self file); type members in
-records (needs the type layer); package resolution beyond the local tree;
-honoring `seed.al`'s `prelude` list to auto-bind named namespaces unqualified.
+records (needs the type layer); real pod fetching/versioning beyond local std.
+
+## Mutation & ownership — purity makes ref/move invisible (RESOLVED)
+
+Move-vs-copy-vs-ref is only observable under *mutable aliasing*. al is pure
+(rebinding + capture-by-value), so there is no mutation to leak through an
+alias — the distinction vanishes. It is an **invisible implementation
+optimization** (small values copied, large values shared by refcount, escape
+analysis where it pays), never surfaced as `&`/`move`/`ref` syntax. The "color
+of a reference" only returns with the `state` effect, which rides with effects.
 
 ### Loops as functions — `for` is `each` (DONE)
 

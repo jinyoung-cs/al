@@ -19,6 +19,21 @@ fn run(src: &str) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
+/// Run a snippet from within the project root, so `seed.al` is found and the
+/// prelude (std) resolves. `tag` names a unique file to avoid cross-test races.
+fn run_in_project(tag: &str, src: &str) -> String {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let path = std::path::Path::new(root).join("target").join(format!("snippet_{tag}.al"));
+    std::fs::write(&path, src).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    assert!(
+        output.status.success(),
+        "al exited non-zero: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
 #[test]
 fn arithmetic_precedence() {
     assert_eq!(run("1 + 2 * 3 ^ 2"), "19");
@@ -162,6 +177,31 @@ fn ambient_std_resolution() {
 }
 
 #[test]
+fn native_string_builtins() {
+    assert_eq!(run("len(chars(\"hello\"))"), "5");
+    assert_eq!(run("join([\"a\", \"b\", \"c\"])"), "\"abc\"");
+    assert_eq!(run("int(\"42\") + 8"), "50");
+}
+
+#[test]
+fn std_str_and_list_extras() {
+    assert_eq!(run_in_project("flip", "std.str.flip(\"abc\")"), "\"cba\"");
+    assert_eq!(run_in_project("rep", "std.str.rep(\"=\")(3)"), "\"===\"");
+    assert_eq!(run_in_project("prod", "std.list.product([1, 2, 3, 4])"), "24");
+    assert_eq!(run_in_project("count", "std.list.count(std.math.even)([1, 2, 3, 4])"), "2");
+}
+
+#[test]
+fn dumb_by_default_without_prelude() {
+    // std must be opt-in: a snippet in a tempdir (no seed.al) can't see std.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.al");
+    std::fs::write(&path, "std.math.gcd(4)(6)").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    assert!(!output.status.success(), "std resolved without a prelude");
+}
+
+#[test]
 fn multifile_calc_project() {
     let root = env!("CARGO_MANIFEST_DIR");
     let path = format!("{root}/examples/calc/main.al");
@@ -179,7 +219,7 @@ fn multifile_calc_project() {
 #[test]
 fn example_programs_run() {
     let root = env!("CARGO_MANIFEST_DIR");
-    for name in ["tour", "fizzbuzz", "shapes"] {
+    for name in ["tour", "fizzbuzz", "shapes", "use_std", "strdemo"] {
         let path = format!("{root}/examples/{name}.al");
         let output = Command::new(env!("CARGO_BIN_EXE_al"))
             .arg(&path)

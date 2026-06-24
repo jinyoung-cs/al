@@ -107,6 +107,34 @@ impl Env {
         self.dir = Rc::new(dir);
     }
 
+    /// Load `seed.al` from the project root and bind each pod named in its
+    /// `prelude` list into the root scope, so it is available — qualified —
+    /// in every file. al is dumb by default: a pod resolves only if declared.
+    pub fn load_prelude(&self) -> anyhow::Result<()> {
+        let root = self.ctx.root_dir.borrow().clone();
+        let marker = root.join("seed.al");
+        if !marker.is_file() {
+            return Ok(());
+        }
+        let seed = load_module(&marker, self).context("loading seed.al")?;
+        let Value::Record(fields) = &seed else {
+            return Ok(());
+        };
+        let Some((_, Value::List(pods))) = fields.iter().find(|(name, _)| name.as_deref() == Some("prelude"))
+        else {
+            return Ok(());
+        };
+        for pod in pods.iter() {
+            let Value::Str(name) = pod else {
+                anyhow::bail!("prelude entries must be strings, found {pod}");
+            };
+            let dir = root.join(name);
+            anyhow::ensure!(dir.is_dir(), "pod {name:?} not found at {}", dir.display());
+            self.ctx.root_scope.vars.borrow_mut().insert(name.clone(), Value::Dir(Rc::new(dir)));
+        }
+        Ok(())
+    }
+
     pub fn set(&self, name: String, value: Value) {
         self.scope.vars.borrow_mut().insert(name, value);
     }
@@ -122,24 +150,24 @@ impl Env {
         None
     }
 
-    /// Resolve a name against the directory chain: the current file's directory
-    /// first, then each ancestor up to the project root — the directory
-    /// analogue of walking the lexical scope chain.
+    /// Resolve a name against the directory chain: the current file's directory,
+    /// then each ancestor *up to but excluding* the project root — the directory
+    /// analogue of the lexical scope chain. Root-level namespaces (std and other
+    /// pods) are deliberately excluded: they resolve only through the prelude, so
+    /// al is dumb by default and dependencies are explicit.
     fn resolve_ambient(&self, name: &str) -> Option<Value> {
         let root = self.ctx.root_dir.borrow().clone();
         let mut dir: &std::path::Path = &self.dir;
-        loop {
+        while dir != root {
             if let Some(value) = resolve_child(dir, name, self) {
                 return Some(value);
             }
-            if dir == root {
-                return None;
-            }
             match dir.parent() {
                 Some(parent) => dir = parent,
-                None => return None,
+                None => break,
             }
         }
+        None
     }
 }
 

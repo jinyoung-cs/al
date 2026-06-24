@@ -41,4 +41,20 @@ all = pred -> xs -> (empty xs).(
     True -> all(pred)(tail xs),
     False -> False))
 
-for, each, take, drop, last, any, all
+// count elements satisfying a predicate.
+count = pred -> xs -> fold(acc -> x -> (pred x).(
+  True -> acc + 1,
+  False -> acc))(0)(xs)
+
+// numeric sum / product / extrema via fold.
+total = xs -> fold(acc -> x -> acc + x)(0)(xs)
+product = xs -> fold(acc -> x -> acc * x)(1)(xs)
+
+// zip two lists into a list of pair records, truncating to the shorter.
+zip = xs -> ys -> (empty xs).(
+  True -> [],
+  False -> (empty ys).(
+    True -> [],
+    False -> cons((a: head xs, b: head ys), zip(tail xs)(tail ys))))
+
+for, each, take, drop, last, any, all, count, total, product, zip
