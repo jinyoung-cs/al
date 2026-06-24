@@ -7,10 +7,8 @@ repository = ""
 authors = []
 languages = ["languages/al"]
 
-# For a dev extension, Zed compiles the tree-sitter grammar from the local
-# source tree. The `path` field (supported in Zed dev/local extensions) points
-# to the grammar directory relative to this extension.toml.
-# If your Zed version requires a `repository` URL, initialize the tree-sitter-al
-# directory as a git repo and use a file:// URL or push to a remote.
+# Zed clones the grammar repo at a pinned commit. tree-sitter-al is its own
+# git repo; the file:// URL uses the Mac-visible path (Zed runs on the host).
 [grammars.al]
-path = "../tree-sitter-al"
+repository = "file:///Users/jchoi3/OrbStack/ubuntu/home/jchoi3/projects/al/editors/tree-sitter-al"
+commit = "82d1bf42d7c15078efe455dcd2322e254176ad46"
