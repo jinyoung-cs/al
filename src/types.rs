@@ -112,8 +112,17 @@ pub struct TypeError(pub String);
 
 /// Check a program, returning all type errors found (empty = clean).
 pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
-    let mut checker = Checker { scope: Vec::new(), errors: Vec::new() };
+    let mut checker = Checker {
+        scope: Vec::new(),
+        variant_of: std::collections::HashMap::new(),
+        errors: Vec::new(),
+    };
     checker.push_frame();
+    // Pre-pass: register `Name = A | B | C` sum declarations so a constructor
+    // resolves to its declared type and same-sum variants are non-gradual.
+    for stmt in stmts {
+        checker.register_sum(stmt);
+    }
     for stmt in stmts {
         checker.check_stmt(stmt);
     }
@@ -123,6 +132,8 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
 struct Checker {
     /// A stack of scope frames mapping names to their inferred types.
     scope: Vec<std::collections::HashMap<String, Type>>,
+    /// Variant-tag -> owning sum type name, from `Shape = Circle | Square`.
+    variant_of: std::collections::HashMap<String, String>,
     errors: Vec<TypeError>,
 }
 
@@ -147,6 +158,41 @@ impl Checker {
 
     fn error(&mut self, message: String) {
         self.errors.push(TypeError(message));
+    }
+
+    /// Record a `Name = A | B | ...` sum declaration, mapping each variant tag
+    /// to the declared type name. A variant declared in two sums is flagged.
+    fn register_sum(&mut self, stmt: &Expr) {
+        let Expr::Bind(name, _, value) = stmt else {
+            return;
+        };
+        let Expr::Sum(variants) = value.as_ref() else {
+            return;
+        };
+        for variant in variants {
+            if let Expr::Tag(tag) = variant {
+                if let Some(existing) = self.variant_of.get(tag) {
+                    if existing != name {
+                        self.error(format!(
+                            "constructor `{tag}` declared in both `{existing}` and `{name}`"
+                        ));
+                    }
+                } else {
+                    self.variant_of.insert(tag.clone(), name.clone());
+                }
+            }
+        }
+    }
+
+    /// The type a constructor tag produces: its declared sum if known, else
+    /// Unknown — an unregistered constructor (e.g. declared in another module
+    /// the single-file checker can't see) stays gradual rather than minting a
+    /// distinct nominal type that would spuriously clash.
+    fn tag_type(&self, tag: &str) -> Type {
+        match self.variant_of.get(tag) {
+            Some(sum) => Type::Named(sum.clone()),
+            None => Type::Unknown,
+        }
     }
 
     fn check_stmt(&mut self, stmt: &Expr) {
@@ -178,8 +224,8 @@ impl Checker {
             Expr::Str(_) => Type::Str,
             Expr::Unit => Type::Unit,
             Expr::Var(name) => self.lookup(name).unwrap_or(Type::Unknown),
-            // A constructor or type name is opaque without a declaration table.
-            Expr::Tag(_) => Type::Unknown,
+            // A bare/nullary constructor resolves to its declared sum type.
+            Expr::Tag(tag) => self.tag_type(tag),
             Expr::Neg(inner) => {
                 let ty = self.infer(inner);
                 self.require(&ty, &Type::Int, "negation operand");
@@ -239,9 +285,15 @@ impl Checker {
                 Type::Unknown
             }
             Expr::Apply(head, arg) => {
-                self.infer(head);
                 self.infer(arg);
-                Type::Unknown
+                // Applying a constructor (`Circle(5)`) yields its sum type.
+                match head.as_ref() {
+                    Expr::Tag(tag) => self.tag_type(tag),
+                    _ => {
+                        self.infer(head);
+                        Type::Unknown
+                    }
+                }
             }
             Expr::Dot(recv, rhs) => {
                 self.infer(recv);

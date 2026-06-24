@@ -69,6 +69,20 @@ fn checker_catches_contradictions() {
 }
 
 #[test]
+fn checker_resolves_sum_constructors() {
+    // a constructor types as its declared sum
+    assert!(check("Shape = Circle | Square\ns: Shape = Circle(5)").0);
+    // assigning a different sum's constructor is rejected
+    let (ok, err) = check("Shape = Circle | Square\nColor = Red | Blue\ns: Shape = Red");
+    assert!(!ok, "got: {err}");
+    // a constructor declared in two sums is flagged
+    let (ok, err) = check("A = Foo | Bar\nB = Foo | Baz");
+    assert!(!ok && err.contains("declared in both"), "got: {err}");
+    // an unregistered constructor (cross-module) stays gradual
+    assert!(check("xs = [Num(1), Add, Num(2)]").0);
+}
+
+#[test]
 fn checker_is_gradual() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);
