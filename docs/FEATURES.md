@@ -130,6 +130,38 @@ never picked up implicitly).
 Open: a folder's own bindings (a `mod.al`-style self file); type members in
 records (needs the type layer); real pod fetching/versioning beyond local std.
 
+## Typeclasses / "traits" = record dictionaries
+
+al needs **no dedicated trait feature**. A trait is a *record of functions* (a
+dictionary); an impl is a *value* of that record for one type; a generic
+function takes the dictionary as an argument. This is precisely what Rust
+traits and Haskell typeclasses desugar to (Wadler & Blott 1989: typeclasses =
+explicit dictionary passing), and it works in al **today** — see
+`examples/traits`:
+
+```
+int_show  = (show: (n) -> "Int(" + show(n) + ")")   // an impl = a record value
+display   = (dict, x) -> dict.show(x)                // generic over the dict
+display(int_show, 42)                                // "Int(42)"
+
+int_ord = (lt: (a, b) -> a < b, eq: (a, b) -> a == b)
+min_by  = (ord, a, b) -> ord.lt(a, b).(True -> a, False -> b)
+min_by(int_ord, 9, 4)                                // 4
+```
+
+So the design map (same collapse as modules=records, generics=functions):
+- **trait** = a record *type* (a product of function signatures)
+- **impl**  = a record *value* for a specific type
+- **bound** = an ordinary argument (the dictionary)
+- **method call** = `.` projection on the dictionary — already how al works
+
+What's missing without the type layer is only the **implicit** selection —
+"find the right `Ord` for this type and pass it automatically." Today the
+dictionary is passed by hand (explicit, like an ML functor). When types land,
+implicit dictionary resolution is sugar layered on top; the runtime model
+above is unchanged. There is no separate trait machinery to design — just
+records + (later) inference-driven selection.
+
 ## Mutation & ownership — purity makes ref/move invisible (RESOLVED)
 
 Move-vs-copy-vs-ref is only observable under *mutable aliasing*. al is pure
