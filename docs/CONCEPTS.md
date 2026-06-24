@@ -92,6 +92,15 @@ my_shape.area
 `,` builds a product when you make data and splits a sum when you handle it —
 sum and product are duals, and `,` sits on both sides of the mirror.
 
+**Caveat — the mirror is one-directional pedagogy, not a free algebra.** Only
+`C^(A+B) = C^A · C^B` (function *from* a sum = product of handlers) holds.
+The other exponent law does **not** transfer: `C -> (A | B)` is *not*
+`(C -> A) , (C -> B)` — a function *into* a sum is a single function that
+returns one branch, not a product. Likewise value `^` is not commutative-ish
+with `->`: `A -> B` and `B -> A` are unrelated types. Use the cardinality
+analogy to *remember* sum/product/function, not to *derive* identities — the
+formal backbone is System Fω, and only the laws stated here apply.
+
 ---
 
 ## Prior art
