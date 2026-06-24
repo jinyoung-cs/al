@@ -1,5 +1,6 @@
-// al prelude — the standard library, written in al itself.
-// Loaded into the root scope before any user program runs.
+// std/core — the always-loaded core of the standard library, in al itself.
+// Bound into the root scope before any program runs (no prelude declaration
+// needed); std/math, std/list, std/str are opt-in via a project's prelude.
 
 // ── Bool ────────────────────────────────────────────────────────────
 // True / False are nullary sum constructors produced by `== < >`.

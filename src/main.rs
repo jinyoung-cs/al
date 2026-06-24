@@ -10,7 +10,10 @@ use std::io::Write as _;
 
 use anyhow::Context as _;
 
-const PRELUDE: &str = include_str!("prelude.al");
+/// The always-loaded core of the standard library (Bool, Result, Option, the
+/// list combinators). Embedded so it's available without a project on disk;
+/// `std/math`, `std/list`, `std/str` are opt-in via the prelude declaration.
+const STD_CORE: &str = include_str!("../std/core.al");
 
 /// Stack size for the interpreter thread. The tree-walker recurses in Rust per
 /// al-level call, so a generous native stack lets legitimate deep recursion run
@@ -139,15 +142,15 @@ fn balanced(src: &str) -> bool {
     depth <= 0 && !in_string
 }
 
-/// Build the base environment: builtins installed, prelude evaluated. Returns
-/// the env threaded through the prelude so its bindings are visible to callers
+/// Build the base environment: builtins installed, std core evaluated. Returns
+/// the env threaded through core so its bindings are visible to callers
 /// (bindings accumulate in threaded frames, not the root scope).
 fn root_env() -> anyhow::Result<eval::Env> {
     let env = eval::Env::default();
     builtins::install(&env);
-    let (_, after_prelude) = eval::eval_source(PRELUDE, &env).context("loading prelude")?;
-    // Lift prelude bindings into the shared root scope so imported modules
+    let (_, after_core) = eval::eval_source(STD_CORE, &env).context("loading std core")?;
+    // Lift core bindings into the shared root scope so imported modules
     // (which parent off root, not the threaded chain) can see them.
-    after_prelude.promote_to_root();
-    Ok(after_prelude)
+    after_core.promote_to_root();
+    Ok(after_core)
 }

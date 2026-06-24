@@ -56,7 +56,7 @@ fact = n -> (n > 1).(
   True -> n * fact(n - 1),
   False -> 1)
 
-// lists + a prelude written in al itself
+// lists + a std core written in al itself
 evens = filter (x -> x % 2 == 0) (range 1 11)
 ```
 
@@ -66,8 +66,8 @@ Integer arithmetic (`+ - * / % ^`), comparison (`== < >`), unary minus,
 records and projection, curried lambdas and application, reverse-apply pipe,
 sum-type declarations (`A | B`), constructors with payloads, match (bare and
 payload-binding arms), block scope, recursion, lists, string/list
-concatenation, and a prelude (`map`/`filter`/`fold`/`range`/`Bool` ops)
-written in al.
+concatenation, `?` propagation, and a std core (`Bool`/`Result`/`Option`,
+`map`/`filter`/`fold`/`range`) written in al.
 
 Builtins (in Rust): `len`, `head`, `tail`, `cons`, `empty`, `print`, `show`.
 
@@ -90,8 +90,8 @@ src/ast.rs       expression tree
 src/parser.rs    recursive descent; precedence in the module header
 src/eval.rs      tree-walking evaluator; ambient filesystem namespace
 src/builtins.rs  native functions
-src/prelude.al   prelude, in al (map/filter/fold/Bool ops)
-std/             standard library (math.al, list.al), in al
+std/             standard library, in al — core.al (always loaded:
+                 Bool/Result/Option, map/filter/fold), math/list/str (opt-in)
 docs/            CONCEPTS, EXAMPLE, FEATURES, STYLE, HIGHLIGHTING
 editors/         tree-sitter grammar + Zed extension
 examples/        one project per dir (tour, fizzbuzz, shapes, calc, …)
