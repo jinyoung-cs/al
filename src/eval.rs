@@ -61,8 +61,30 @@ struct Ctx {
 
 /// Maximum call depth before bailing with a recursion error instead of
 /// overflowing the native stack. Sized to stay within the interpreter thread's
-/// 256 MB stack (see `STACK_SIZE` in main).
+/// 1 GB stack (see `STACK_SIZE` in main).
 const MAX_DEPTH: usize = 100_000;
+
+/// Increments call depth on entry and decrements on drop, so the count is
+/// correct on every exit path — normal return, error, or panic-unwind.
+struct DepthGuard<'a>(&'a Ctx);
+
+impl<'a> DepthGuard<'a> {
+    fn enter(ctx: &'a Ctx) -> anyhow::Result<DepthGuard<'a>> {
+        let depth = ctx.depth.get() + 1;
+        anyhow::ensure!(
+            depth <= MAX_DEPTH,
+            "call depth exceeded {MAX_DEPTH} — likely unbounded recursion"
+        );
+        ctx.depth.set(depth);
+        Ok(DepthGuard(ctx))
+    }
+}
+
+impl Drop for DepthGuard<'_> {
+    fn drop(&mut self) {
+        self.0.depth.set(self.0.depth.get() - 1);
+    }
+}
 
 #[derive(Debug, Default)]
 struct Scope {
@@ -166,20 +188,20 @@ impl Env {
     /// modules) resolve at every level including root; sibling *directories*
     /// (potential pods) resolve only below root, so root-level namespaces like
     /// `std` come exclusively through the prelude — al stays dumb by default.
-    fn resolve_ambient(&self, name: &str) -> Option<Value> {
+    fn resolve_ambient(&self, name: &str) -> anyhow::Result<Option<Value>> {
         let root = self.ctx.root_dir.borrow().clone();
         let mut dir: &std::path::Path = &self.dir;
         loop {
             let at_root = dir == root;
-            if let Some(value) = resolve_child(dir, name, self, !at_root) {
-                return Some(value);
+            if let Some(value) = resolve_child(dir, name, self, !at_root)? {
+                return Ok(Some(value));
             }
             if at_root {
-                return None;
+                return Ok(None);
             }
             match dir.parent() {
                 Some(parent) => dir = parent,
-                None => return None,
+                None => return Ok(None),
             }
         }
     }
@@ -187,22 +209,24 @@ impl Env {
 
 /// Resolve `name` as a child of directory `dir`: a `name.al` file evaluates to
 /// its module value (cached by canonical path); a `name/` subdirectory becomes
-/// a lazy `Dir` when `allow_dir` is set. Returns None if neither matches.
+/// a lazy `Dir` when `allow_dir` is set. `Ok(None)` means "not found here"; a
+/// module that fails to parse/evaluate propagates as `Err` rather than being
+/// swallowed.
 fn resolve_child(
     dir: &std::path::Path,
     name: &str,
     env: &Env,
     allow_dir: bool,
-) -> Option<Value> {
+) -> anyhow::Result<Option<Value>> {
     let file = dir.join(format!("{name}.al"));
     if file.is_file() {
-        return Some(load_module(&file, env).unwrap_or(Value::Unit));
+        return Ok(Some(load_module(&file, env)?));
     }
     let subdir = dir.join(name);
     if allow_dir && subdir.is_dir() {
-        return Some(Value::Dir(Rc::new(subdir)));
+        return Ok(Some(Value::Dir(Rc::new(subdir))));
     }
-    None
+    Ok(None)
 }
 
 /// Find a pod directory named `name`, searching the project root and each
@@ -257,16 +281,18 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         Expr::Int(value) => Ok(Value::Int(*value)),
         Expr::Str(value) => Ok(Value::Str(value.clone())),
         // Scope chain first, then the project root tree (ambient module names).
-        Expr::Var(name) => env
-            .get(name)
-            .or_else(|| env.resolve_ambient(name))
-            .ok_or_else(|| anyhow::anyhow!("unbound variable {name}")),
+        Expr::Var(name) => match env.get(name) {
+            Some(value) => Ok(value),
+            None => env
+                .resolve_ambient(name)?
+                .ok_or_else(|| anyhow::anyhow!("unbound variable {name}")),
+        },
         // A PascalCase name resolves to a binding, then an ambient module, else
         // stands for its own bare constructor.
-        Expr::Tag(name) => Ok(env
-            .get(name)
-            .or_else(|| env.resolve_ambient(name))
-            .unwrap_or_else(|| Value::Ctor(name.clone()))),
+        Expr::Tag(name) => match env.get(name) {
+            Some(value) => Ok(value),
+            None => Ok(env.resolve_ambient(name)?.unwrap_or_else(|| Value::Ctor(name.clone()))),
+        },
         Expr::Bin(op, lhs, rhs) => eval_bin(*op, eval(lhs, env)?, eval(rhs, env)?),
         Expr::Record(fields) => {
             let members = fields
@@ -331,12 +357,12 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
     };
     let (left, right) = (*left, *right);
     Ok(match op {
-        BinOp::Add => Value::Int(left + right),
-        BinOp::Sub => Value::Int(left - right),
-        BinOp::Mul => Value::Int(left * right),
+        BinOp::Add => Value::Int(left.checked_add(right).context("integer overflow in +")?),
+        BinOp::Sub => Value::Int(left.checked_sub(right).context("integer overflow in -")?),
+        BinOp::Mul => Value::Int(left.checked_mul(right).context("integer overflow in *")?),
         BinOp::Div => {
             anyhow::ensure!(right != 0, "division by zero");
-            Value::Int(left / right)
+            Value::Int(left.checked_div(right).context("integer overflow in /")?)
         }
         BinOp::Mod => {
             anyhow::ensure!(right != 0, "modulo by zero");
@@ -344,7 +370,8 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
         }
         BinOp::Pow => {
             anyhow::ensure!(right >= 0, "negative exponent {right}");
-            Value::Int(left.pow(right as u32))
+            let exp = u32::try_from(right).context("exponent too large")?;
+            Value::Int(left.checked_pow(exp).context("integer overflow in ^")?)
         }
         BinOp::Lt => boolean(left < right),
         BinOp::Gt => boolean(left > right),
@@ -369,14 +396,38 @@ fn value_eq(lhs: &Value, rhs: &Value) -> bool {
             left.len() == right.len()
                 && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
         }
-        (Value::Record(left), Value::Record(right)) => {
-            left.len() == right.len()
-                && left.iter().zip(right.iter()).all(|((ln, lv), (rn, rv))| {
-                    ln == rn && value_eq(lv, rv)
-                })
-        }
+        (Value::Record(left), Value::Record(right)) => record_eq(left, right),
         _ => false,
     }
+}
+
+type Member = (Option<String>, Value);
+
+/// Record equality respecting the "product is a set" model: labeled members
+/// match by label regardless of order; unlabeled members match positionally
+/// (an unlabeled product is an ordered tuple).
+fn record_eq(left: &[Member], right: &[Member]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let unlabeled = |members: &[Member]| -> Vec<Value> {
+        members.iter().filter(|(label, _)| label.is_none()).map(|(_, v)| v.clone()).collect()
+    };
+    let left_pos = unlabeled(left);
+    let right_pos = unlabeled(right);
+    if left_pos.len() != right_pos.len()
+        || !left_pos.iter().zip(right_pos.iter()).all(|(a, b)| value_eq(a, b))
+    {
+        return false;
+    }
+    // Labeled members: every left label must have an equal-valued match in right.
+    left.iter().filter_map(|(label, value)| label.as_ref().map(|name| (name, value))).all(
+        |(name, value)| {
+            right.iter().any(|(other, other_value)| {
+                other.as_deref() == Some(name) && value_eq(value, other_value)
+            })
+        },
+    )
 }
 
 /// Comparisons yield the nullary sum constructors `True` / `False`, so they
@@ -391,16 +442,20 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
     let receiver = eval(recv, env)?;
     if let Expr::Var(label) | Expr::Tag(label) = rhs {
         match &receiver {
+            // On a record, `.label` is projection. A missing field errors
+            // rather than silently falling through to reverse-apply — that
+            // fallthrough turned typos into stray function calls. Pipe a record
+            // into a function with explicit application, `f(record)`.
             Value::Record(members) => {
-                if let Some((_, value)) =
-                    members.iter().find(|(name, _)| name.as_deref() == Some(label))
-                {
-                    return Ok(value.clone());
-                }
+                return members
+                    .iter()
+                    .find(|(name, _)| name.as_deref() == Some(label))
+                    .map(|(_, value)| value.clone())
+                    .ok_or_else(|| anyhow::anyhow!("record has no field {label}"));
             }
             // `dir.child` resolves a `.al` module or nested subdirectory.
             Value::Dir(path) => {
-                return resolve_child(path, label, env, true)
+                return resolve_child(path, label, env, true)?
                     .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()));
             }
             _ => {}
@@ -418,15 +473,8 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
                 let Some(scope) = bind_arm(arm, &arg, &captured) else {
                     continue;
                 };
-                let depth = scope.ctx.depth.get() + 1;
-                anyhow::ensure!(
-                    depth <= MAX_DEPTH,
-                    "call depth exceeded {MAX_DEPTH} — likely unbounded recursion"
-                );
-                scope.ctx.depth.set(depth);
-                let result = eval(&arm.body, &scope);
-                scope.ctx.depth.set(depth - 1);
-                return result;
+                let _frame = DepthGuard::enter(&scope.ctx)?;
+                return eval(&arm.body, &scope);
             }
             anyhow::bail!("no matching case for argument {arg}")
         }

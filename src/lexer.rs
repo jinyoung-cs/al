@@ -188,7 +188,20 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
                 idx += 1;
                 let mut buf = String::new();
                 while idx < chars.len() && chars[idx] != '"' {
-                    buf.push(chars[idx]);
+                    if chars[idx] == '\\' && idx + 1 < chars.len() {
+                        idx += 1;
+                        buf.push(match chars[idx] {
+                            'n' => '\n',
+                            't' => '\t',
+                            'r' => '\r',
+                            '\\' => '\\',
+                            '"' => '"',
+                            '0' => '\0',
+                            other => anyhow::bail!("unknown escape `\\{other}`"),
+                        });
+                    } else {
+                        buf.push(chars[idx]);
+                    }
                     idx += 1;
                 }
                 anyhow::ensure!(idx < chars.len(), "unterminated string");
