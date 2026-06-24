@@ -641,8 +641,9 @@ fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
 
 /// Match one parameter against one value, inserting its binding into `scope`.
 /// An annotation (`tag`) is type-dispatch: against a tagged value it checks the
-/// constructor and binds the payload; against a primitive it is a (currently
-/// ignored) type hint that always matches. Returns None on a tag mismatch.
+/// constructor and binds the payload; against a primitive it matches only when
+/// the tag names that primitive's own kind (`Int`, `Str`, …). Returns None on a
+/// mismatch, so a constructor arm like `n: Circle` does not swallow an `Int`.
 fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
     let bound = match (&param.tag, &param.bind, value) {
         // `n: Circle` — match the constructor, bind its payload.
@@ -650,8 +651,11 @@ fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
             (**payload).clone()
         }
         (Some(tag), Some(_), Value::Ctor(actual)) if tag == actual => Value::Unit,
-        // `n: Int` against a primitive — annotation ignored (dynamic).
-        (Some(_), Some(_), value) if !is_tagged(value) => value.clone(),
+        // `n: Int` against a primitive — matches only when the annotation names
+        // the value's own primitive kind, binding the whole value.
+        (Some(tag), Some(_), value) if !is_tagged(value) && primitive_matches(tag, value) => {
+            value.clone()
+        }
         (Some(_), Some(_), _) => return None,
         // `True` — nullary tag pattern, no binder. Matches a bare constructor
         // or a tag carrying Unit (e.g. comparison results), but NOT a tag with
@@ -676,6 +680,20 @@ fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
 /// on it rather than being an ignored type hint).
 fn is_tagged(value: &Value) -> bool {
     matches!(value, Value::Tagged(..) | Value::Ctor(_))
+}
+
+/// Whether a primitive (non-tagged) value satisfies a type annotation `tag`.
+/// `Char` is a single-char `Str`, so both `Str` and `Char` accept a string.
+fn primitive_matches(tag: &str, value: &Value) -> bool {
+    match value {
+        Value::Int(_) => tag == "Int",
+        Value::Str(text) => tag == "Str" || (tag == "Char" && text.chars().count() == 1),
+        Value::Unit => tag == "Unit",
+        Value::List(_) => tag == "List",
+        Value::Record(_) => tag == "Record",
+        Value::Closure(..) | Value::Native(..) => tag == "Fn",
+        _ => false,
+    }
 }
 
 impl std::fmt::Display for Value {

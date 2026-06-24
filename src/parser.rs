@@ -166,6 +166,10 @@ impl Parser {
             segs.push(self.segment()?);
         }
 
+        // All-arms => a match (a product of handler functions). A single arm
+        // alongside other fields is not a match — it's a lambda *value* sitting
+        // in a product, e.g. `filter(x -> x < 5, xs)`. So coerce lone arms to
+        // single-arm-lambda field values when any field is present.
         if segs.iter().all(|seg| matches!(seg, Segment::Arm(_))) {
             let arms = segs
                 .into_iter()
@@ -180,10 +184,10 @@ impl Parser {
         let fields: Vec<Field> = segs
             .into_iter()
             .map(|seg| match seg {
-                Segment::Field(field) => Ok(field),
-                Segment::Arm(_) => anyhow::bail!("cannot mix match arms with record fields"),
+                Segment::Field(field) => field,
+                Segment::Arm(arm) => Field { label: None, value: Expr::Lambda(vec![arm]) },
             })
-            .collect::<anyhow::Result<_>>()?;
+            .collect();
 
         if let [Field { label: None, .. }] = fields.as_slice() {
             return Ok(fields.into_iter().next().unwrap().value);

@@ -103,19 +103,40 @@ fn repl() -> anyhow::Result<()> {
 }
 
 /// True when every opening bracket in `src` has a matching close — the signal
-/// that a REPL entry is complete.
+/// that a REPL entry is complete. Mirrors the lexer's string-escape and
+/// line-comment handling so brackets inside `"..."` or after `//` don't count.
 fn balanced(src: &str) -> bool {
     let mut depth = 0i32;
     let mut in_string = false;
-    for ch in src.chars() {
+    let mut chars = src.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_string {
+            match ch {
+                '\\' => {
+                    chars.next(); // skip the escaped char
+                }
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
         match ch {
-            '"' => in_string = !in_string,
-            '(' | '[' | '{' if !in_string => depth += 1,
-            ')' | ']' | '}' if !in_string => depth -= 1,
+            '"' => in_string = true,
+            '/' if chars.peek() == Some(&'/') => {
+                // line comment: skip to end of line
+                while let Some(&next) = chars.peek() {
+                    if next == '\n' {
+                        break;
+                    }
+                    chars.next();
+                }
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
             _ => {}
         }
     }
-    depth <= 0
+    depth <= 0 && !in_string
 }
 
 /// Build the base environment: builtins installed, prelude evaluated. Returns

@@ -157,6 +157,27 @@ fn equality_is_bijective() {
 }
 
 #[test]
+fn lambda_as_non_last_argument() {
+    // an unparenthesized lambda in a multi-arg call is a value, not a match
+    assert_eq!(run("filter(x -> x < 5, [1, 2, 8, 3])"), "[1, 2, 3]");
+    assert_eq!(run("map(x -> x * 2, [1, 2, 3])"), "[2, 4, 6]");
+    // a genuine multi-arm match (all arms) is still a match
+    assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
+}
+
+#[test]
+fn typed_arm_dispatches_by_kind() {
+    // a constructor annotation does not swallow a primitive
+    assert_eq!(run(r#"f = v -> v.(n: Foo -> "foo", x -> "other")
+f(42)"#), "\"other\"");
+    // a primitive-kind annotation matches its kind
+    assert_eq!(run(r#"f = v -> v.(n: Int -> "int", x -> "other")
+f(42)"#), "\"int\"");
+    assert_eq!(run(r#"f = v -> v.(n: Str -> "str", x -> "other")
+f("hi")"#), "\"str\"");
+}
+
+#[test]
 fn nullary_arm_rejects_payload() {
     // a bare-tag arm matches the nullary constructor, not a payload-carrying one
     assert_eq!(run(r#"Foo(42).(Foo -> "nullary", f: Foo -> "payload")"#), "\"payload\"");
