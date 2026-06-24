@@ -120,6 +120,13 @@ prelude = ["std"]        // pods this project depends on
 Remove `std` from the prelude and `std.*` stops resolving. This keeps
 dependencies explicit (Cargo-like) while local structure stays ambient.
 
+A declared pod is found by walking the project root and its ancestors, so a
+nested project (e.g. `examples/calc/` with its own `seed.al`) shares an
+ancestor's pods — the repo's `std/` — without copying. Sibling `.al` *files*
+resolve ambiently at every level including the project root; sibling
+*directories* resolve as pods only below root (so `std` must be prelude-named,
+never picked up implicitly).
+
 Open: a folder's own bindings (a `mod.al`-style self file); type members in
 records (needs the type layer); real pod fetching/versioning beyond local std.
 

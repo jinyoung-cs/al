@@ -192,7 +192,7 @@ fn block_arm_inside_match() {
 #[test]
 fn ambient_std_resolution() {
     let root = env!("CARGO_MANIFEST_DIR");
-    let path = format!("{root}/examples/use_std.al");
+    let path = format!("{root}/examples/use_std/main.al");
     let output = Command::new(env!("CARGO_BIN_EXE_al"))
         .arg(&path)
         .output()
@@ -254,7 +254,7 @@ fn multifile_calc_project() {
 fn example_programs_run() {
     let root = env!("CARGO_MANIFEST_DIR");
     for name in ["tour", "fizzbuzz", "shapes", "use_std", "strdemo"] {
-        let path = format!("{root}/examples/{name}.al");
+        let path = format!("{root}/examples/{name}/main.al");
         let output = Command::new(env!("CARGO_BIN_EXE_al"))
             .arg(&path)
             .output()

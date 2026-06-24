@@ -26,7 +26,7 @@ admits:
 ## Run
 
 ```sh
-cargo run -- examples/tour.al      # run a file
+cargo run -- examples/tour/main.al # run an example project
 cargo run                          # REPL (multi-line aware)
 cargo test                         # integration suite
 ```
@@ -94,5 +94,5 @@ src/prelude.al   prelude, in al (map/filter/fold/Bool ops)
 std/             standard library (math.al, list.al), in al
 docs/            CONCEPTS, EXAMPLE, FEATURES, STYLE, HIGHLIGHTING
 editors/         tree-sitter grammar + Zed extension
-examples/        tour, fizzbuzz, shapes, use_std
+examples/        one project per dir (tour, fizzbuzz, shapes, calc, …)
 ```

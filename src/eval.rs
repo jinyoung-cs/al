@@ -138,8 +138,8 @@ impl Env {
             let Value::Str(name) = pod else {
                 anyhow::bail!("prelude entries must be strings, found {pod}");
             };
-            let dir = root.join(name);
-            anyhow::ensure!(dir.is_dir(), "pod {name:?} not found at {}", dir.display());
+            let dir = find_pod(&root, name)
+                .ok_or_else(|| anyhow::anyhow!("pod {name:?} not found from {}", root.display()))?;
             self.ctx.root_scope.vars.borrow_mut().insert(name.clone(), Value::Dir(Rc::new(dir)));
         }
         Ok(())
@@ -161,37 +161,61 @@ impl Env {
     }
 
     /// Resolve a name against the directory chain: the current file's directory,
-    /// then each ancestor *up to but excluding* the project root — the directory
-    /// analogue of the lexical scope chain. Root-level namespaces (std and other
-    /// pods) are deliberately excluded: they resolve only through the prelude, so
-    /// al is dumb by default and dependencies are explicit.
+    /// then each ancestor up to and including the project root — the directory
+    /// analogue of the lexical scope chain. Sibling `.al` *files* (your own
+    /// modules) resolve at every level including root; sibling *directories*
+    /// (potential pods) resolve only below root, so root-level namespaces like
+    /// `std` come exclusively through the prelude — al stays dumb by default.
     fn resolve_ambient(&self, name: &str) -> Option<Value> {
         let root = self.ctx.root_dir.borrow().clone();
         let mut dir: &std::path::Path = &self.dir;
-        while dir != root {
-            if let Some(value) = resolve_child(dir, name, self) {
+        loop {
+            let at_root = dir == root;
+            if let Some(value) = resolve_child(dir, name, self, !at_root) {
                 return Some(value);
+            }
+            if at_root {
+                return None;
             }
             match dir.parent() {
                 Some(parent) => dir = parent,
-                None => break,
+                None => return None,
             }
         }
-        None
     }
 }
 
 /// Resolve `name` as a child of directory `dir`: a `name.al` file evaluates to
 /// its module value (cached by canonical path); a `name/` subdirectory becomes
-/// a lazy `Dir`. Returns None if neither exists.
-fn resolve_child(dir: &std::path::Path, name: &str, env: &Env) -> Option<Value> {
+/// a lazy `Dir` when `allow_dir` is set. Returns None if neither matches.
+fn resolve_child(
+    dir: &std::path::Path,
+    name: &str,
+    env: &Env,
+    allow_dir: bool,
+) -> Option<Value> {
     let file = dir.join(format!("{name}.al"));
     if file.is_file() {
         return Some(load_module(&file, env).unwrap_or(Value::Unit));
     }
     let subdir = dir.join(name);
-    if subdir.is_dir() {
+    if allow_dir && subdir.is_dir() {
         return Some(Value::Dir(Rc::new(subdir)));
+    }
+    None
+}
+
+/// Find a pod directory named `name`, searching the project root and each
+/// ancestor — so a nested project shares an ancestor's pods (e.g. a monorepo's
+/// `std/`) without copying them.
+fn find_pod(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let mut dir = Some(root);
+    while let Some(current) = dir {
+        let candidate = current.join(name);
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+        dir = current.parent();
     }
     None
 }
@@ -374,9 +398,9 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
                     return Ok(value.clone());
                 }
             }
-            // `dir.child` resolves a `.al` module or subdirectory.
+            // `dir.child` resolves a `.al` module or nested subdirectory.
             Value::Dir(path) => {
-                return resolve_child(path, label, env)
+                return resolve_child(path, label, env, true)
                     .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()));
             }
             _ => {}
