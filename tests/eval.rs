@@ -145,6 +145,23 @@ fn sum_type_equality() {
     // order-independent
     assert_eq!(run("(True | False) == (False | True)"), "True");
     assert_eq!(run("(A | B) == (A | C)"), "False");
+    // bijective, not subset: a duplicate can't double-match (both directions)
+    assert_eq!(run("(A | A | B) == (A | B | C)"), "False");
+    assert_eq!(run("(A | B | C) == (A | A | B)"), "False");
+}
+
+#[test]
+fn equality_is_bijective() {
+    // genuinely-different duplicate-label multisets are unequal
+    assert_eq!(run("(a: 1, a: 1) == (a: 1, a: 2)"), "False");
+}
+
+#[test]
+fn nullary_arm_rejects_payload() {
+    // a bare-tag arm matches the nullary constructor, not a payload-carrying one
+    assert_eq!(run(r#"Foo(42).(Foo -> "nullary", f: Foo -> "payload")"#), "\"payload\"");
+    // but a Unit-carrying tag (comparison result) still matches the bare arm
+    assert_eq!(run(r#"(1 < 2).(True -> "yes", False -> "no")"#), "\"yes\"");
 }
 
 #[test]

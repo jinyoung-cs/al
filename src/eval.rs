@@ -62,9 +62,11 @@ struct Ctx {
     depth: std::cell::Cell<usize>,
 }
 
-/// Maximum call depth before bailing with a recursion error instead of
+/// Maximum `apply` nesting before bailing with a recursion error instead of
 /// overflowing the native stack. Sized to stay within the interpreter thread's
-/// 1 GB stack (see `STACK_SIZE` in main).
+/// 1 GB stack (see `STACK_SIZE` in main). This counts every function
+/// application, so a recursive al call that also dispatches a match costs ~2
+/// per level — the effective user-recursion depth is roughly half this.
 const MAX_DEPTH: usize = 100_000;
 
 /// Increments call depth on entry and decrements on drop, so the count is
@@ -154,11 +156,17 @@ impl Env {
         }
         let seed = load_module(&marker, self).context("loading .seed.al")?;
         let Value::Record(fields) = &seed else {
-            return Ok(());
+            anyhow::bail!(".seed.al must evaluate to a record (e.g. `name, version, prelude`), got {seed}");
         };
-        let Some((_, Value::List(pods))) = fields.iter().find(|(name, _)| name.as_deref() == Some("prelude"))
-        else {
-            return Ok(());
+        // No `prelude` field is fine (a project with no dependencies); a
+        // present-but-non-list `prelude` is a misconfiguration worth flagging.
+        let prelude = fields.iter().find(|(name, _)| name.as_deref() == Some("prelude"));
+        let pods = match prelude {
+            None => return Ok(()),
+            Some((_, Value::List(pods))) => pods,
+            Some((_, other)) => {
+                anyhow::bail!("`prelude` in .seed.al must be a list of pod names, got {other}")
+            }
         };
         for pod in pods.iter() {
             let Value::Str(name) = pod else {
@@ -432,10 +440,15 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
     }
 
     let (Value::Int(left), Value::Int(right)) = (&lhs, &rhs) else {
-        if matches!(op, BinOp::Add) {
-            anyhow::bail!("cannot + {lhs} and {rhs} — operands must be two Ints, two Strs, or two Lists");
+        match op {
+            BinOp::Add => anyhow::bail!(
+                "cannot + {lhs} and {rhs} — operands must be two Ints, two Strs, or two Lists"
+            ),
+            BinOp::Lt | BinOp::Gt => {
+                anyhow::bail!("cannot compare {lhs} and {rhs} — both must be Int")
+            }
+            _ => anyhow::bail!("cannot do arithmetic on {lhs} and {rhs} — both must be Int"),
         }
-        anyhow::bail!("cannot do arithmetic on {lhs} and {rhs} — both must be Int");
     };
     let (left, right) = (*left, *right);
     Ok(match op {
@@ -479,13 +492,33 @@ fn value_eq(lhs: &Value, rhs: &Value) -> bool {
                 && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
         }
         (Value::Record(left), Value::Record(right)) => record_eq(left, right),
-        // Sum types are equal when they admit the same set of variant tags,
-        // regardless of declaration order.
+        // Sum types are equal when they admit the same multiset of variant
+        // tags, regardless of order.
         (Value::Sum(left), Value::Sum(right)) => {
-            left.len() == right.len() && left.iter().all(|tag| right.contains(tag))
+            bijection(left, right, |a, b| a == b)
         }
         _ => false,
     }
+}
+
+/// True when `left` and `right` have a one-to-one matching under `eq` — a true
+/// bijection, so duplicates can't share a partner. O(n²), fine for small n.
+fn bijection<T>(left: &[T], right: &[T], eq: impl Fn(&T, &T) -> bool) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut used = vec![false; right.len()];
+    for item in left {
+        let Some(idx) = right
+            .iter()
+            .enumerate()
+            .position(|(idx, candidate)| !used[idx] && eq(item, candidate))
+        else {
+            return false;
+        };
+        used[idx] = true;
+    }
+    true
 }
 
 type Member = (Option<String>, Value);
@@ -507,14 +540,11 @@ fn record_eq(left: &[Member], right: &[Member]) -> bool {
     {
         return false;
     }
-    // Labeled members match by label (order-independent). Labels are unique in
-    // a well-formed product, so equal lengths + every left label having a
-    // value-equal match in right, and vice versa, is a sound bijection.
+    // Labeled members match by (label, value) under a true bijection, so
+    // duplicate labels can't share a partner.
     let left_lab = labeled_members(left);
     let right_lab = labeled_members(right);
-    left_lab.len() == right_lab.len()
-        && labels_match(&left_lab, &right_lab)
-        && labels_match(&right_lab, &left_lab)
+    bijection(&left_lab, &right_lab, |(ln, lv), (rn, rv)| ln == rn && value_eq(lv, rv))
 }
 
 fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
@@ -522,12 +552,6 @@ fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
         .iter()
         .filter_map(|(label, value)| label.as_deref().map(|name| (name, value)))
         .collect()
-}
-
-fn labels_match(left: &[(&str, &Value)], right: &[(&str, &Value)]) -> bool {
-    left.iter().all(|(name, value)| {
-        right.iter().any(|(other, other_value)| other == name && value_eq(value, other_value))
-    })
 }
 
 /// Comparisons yield the nullary sum constructors `True` / `False`, so they
@@ -557,6 +581,13 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
             Value::Dir(path) => {
                 return resolve_child(path, label, env, true)?
                     .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()));
+            }
+            // Projecting a field off Unit is the common "bind-only module"
+            // mistake — give a clear message instead of trying to pipe.
+            Value::Unit => {
+                anyhow::bail!(
+                    "cannot read field {label} of () — a module with no trailing expression is Unit; add an export line"
+                );
             }
             _ => {}
         }
@@ -622,9 +653,15 @@ fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
         // `n: Int` against a primitive — annotation ignored (dynamic).
         (Some(_), Some(_), value) if !is_tagged(value) => value.clone(),
         (Some(_), Some(_), _) => return None,
-        // `True` — nullary tag pattern, no binder.
+        // `True` — nullary tag pattern, no binder. Matches a bare constructor
+        // or a tag carrying Unit (e.g. comparison results), but NOT a tag with
+        // a real payload — `Foo` does not match `Foo(42)`.
         (Some(tag), None, Value::Ctor(actual)) if tag == actual => Value::Unit,
-        (Some(tag), None, Value::Tagged(actual, _)) if tag == actual => Value::Unit,
+        (Some(tag), None, Value::Tagged(actual, payload))
+            if tag == actual && matches!(**payload, Value::Unit) =>
+        {
+            Value::Unit
+        }
         (Some(_), None, _) => return None,
         // `n` — catch-all.
         (None, _, value) => value.clone(),
