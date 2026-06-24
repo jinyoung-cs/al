@@ -161,6 +161,80 @@ Open: a folder's own bindings (a `mod.al`-style self file, to avoid the
 doubled `lex.scan.scan`); type members in records (needs the type layer); real
 pod fetching/versioning beyond local std.
 
+## Generics — type variables, containers, bounds (BUILT)
+
+Three levels, kept distinct. A **universal** is a *value* whose type quantifies
+over a type variable; a **type function** is a *type* parameterized by a type;
+a **kind** classifies type functions and stays invisible (inferred from arity,
+never written) until HKT.
+
+```
+// universal value — `t` is a free, implicitly-quantified type variable
+id  = (x: t) -> x: t                 // ∀t. t -> t
+min = (x: t, y: t) -> x: t & t: Ord  // ∀t. (t,t) -> t, where t is Ord
+
+// type functions — Ord and HashMap are siblings, both `Type -> ... -> Type`
+Ord     = (lt: (t, t) -> Bool, eq: (t, t) -> Bool)
+HashMap = (buckets: List(List((k, v))), size: Int)
+```
+
+**Casing carries the distinction:** a lowercase name in *type position* (`t` in
+`(x: t)`) is a fresh type variable; PascalCase is a concrete/nominal type. A
+variable is resolved per call site by **local unification** — `id(5)` checks as
+`Int`, `id("hi")` as `Str`, no whole-program inference. (`src/types.rs`:
+`Type::Var`, `unify`, `apply_subst`.)
+
+**Containers** are type variables applied to a constructor: `List(t)`, and a
+parameter may be annotated with a function type, `(t) -> u`. Element and result
+types flow through the same unification.
+
+### Bounds — `&`, not `where`
+
+A constraint clause trails the function value with `&` (no keyword): `&` reads
+as "and also", conjoining the return-type ascription with one or more
+`var: Trait` constraints.
+
+```
+min = (x: t, y: t) -> x: t & t: Ord            // one bound
+foo = (x: a, y: b) -> x: a & a: Show, b: Show  // independent vars, comma-sep
+```
+
+Same-vs-different type is expressed by **reusing or not reusing** the variable
+name (`(x: t, y: t)` same; `(x: a, y: b)` different) — strictly more expressive
+than `impl Trait` (which can't say "same"), as expressive as Rust's `<T> where`,
+in one form. Cross-variable and return-only constraints (the cases inline-on-a-
+param can't reach) are exactly what the trailing `&` clause is for.
+
+### Traits, impls, coherence (BUILT)
+
+A **trait** is a record *type* (the dictionary shape); an **impl** is a record
+*value* registered by a trailing ascription to the applied trait type; a
+**bound** desugars to an implicit dictionary parameter.
+
+```
+int_ord = (                              // an impl: a value of type Ord(Int)
+  lt = (x: Int, y: Int) -> x < y: Bool,
+  eq = (x: Int, y: Int) -> x == y: Bool
+): Ord(Int)                              // trailing ascription REGISTERS it
+
+min(3, 5)   // never `min(int_ord, 3, 5)` — the impl is found and threaded
+```
+
+The checker registers `(Ord, Int) -> int_ord`; a second impl for the same pair
+is an **overlap (coherence) error**. At a bounded call, the type each bound
+variable resolves to must have a registered impl, else an error names the
+missing `Ord(Int)`. Unresolved variables stay gradual.
+
+**Coherence under structural typing** is the subtle part: al records compare by
+shape, so *any* `(lt: …, eq: …)` record structurally *is* an `Ord(Int)`. The
+trailing `: Ord(Int)` ascription is what promotes a plain record into *the*
+registered impl — restoring nominality exactly at the registration boundary
+without making all records nominal. Still **deferred**: the orphan rule (an impl
+must live in the module owning the trait or the type) needs cross-module
+visibility the single-file checker lacks; the runtime threads the dictionary
+*implicitly* (today the explicit `min(int_ord, 3, 5)` form is what actually
+runs — implicit runtime resolution is the remaining work).
+
 ## Typeclasses / "traits" = record dictionaries
 
 al needs **no dedicated trait feature**. A trait is a *record of functions* (a
