@@ -27,6 +27,9 @@ pub enum Type {
     Record(Vec<(Option<String>, Type)>),
     /// A nominal/declared type referenced by name — sums, brands, user types.
     Named(String),
+    /// A type variable — a lowercase name in type position (`a` in `(x: a)`). A
+    /// fresh, universally-quantified slot, resolved per call site by unification.
+    Var(String),
 }
 
 impl std::fmt::Display for Type {
@@ -39,7 +42,7 @@ impl std::fmt::Display for Type {
             Type::Unit => formatter.write_str("Unit"),
             Type::List(inner) => write!(formatter, "List({inner})"),
             Type::Fn(arg, ret) => write!(formatter, "{arg} -> {ret}"),
-            Type::Named(name) => formatter.write_str(name),
+            Type::Named(name) | Type::Var(name) => formatter.write_str(name),
             Type::Record(members) => {
                 formatter.write_str("(")?;
                 for (idx, (label, ty)) in members.iter().enumerate() {
@@ -63,6 +66,9 @@ impl std::fmt::Display for Type {
 pub fn compatible(left: &Type, right: &Type) -> bool {
     match (left, right) {
         (Type::Unknown, _) | (_, Type::Unknown) => true,
+        // A type variable is an unresolved slot — compatible with anything until
+        // unification pins it. Two distinct vars are still consistent.
+        (Type::Var(_), _) | (_, Type::Var(_)) => true,
         // A Named type is nominal but, without a declaration table, its
         // underlying representation is unknown — so it stays gradually
         // compatible (a brand like `Circle = Int` may be used arithmetically).
@@ -81,6 +87,49 @@ pub fn compatible(left: &Type, right: &Type) -> bool {
 }
 
 type Member = (Option<String>, Type);
+
+/// A variable-to-type substitution, accumulated by unification at a call site.
+type Subst = std::collections::HashMap<String, Type>;
+
+/// Unify `param` (which may contain type variables) against a concrete `arg`,
+/// recording variable bindings in `subst`. Best-effort and gradual: `Unknown`
+/// and unresolvable shapes succeed silently — this drives inference, not errors
+/// (mismatches are reported by `compatible` at the call site).
+fn unify(param: &Type, arg: &Type, subst: &mut Subst) {
+    match (param, arg) {
+        (Type::Var(name), _) => {
+            if !matches!(arg, Type::Var(_) | Type::Unknown) {
+                subst.insert(name.clone(), arg.clone());
+            }
+        }
+        (Type::List(p), Type::List(a)) => unify(p, a, subst),
+        (Type::Fn(pa, pr), Type::Fn(aa, ar)) => {
+            unify(pa, aa, subst);
+            unify(pr, ar, subst);
+        }
+        (Type::Record(ps), Type::Record(as_)) if ps.len() == as_.len() => {
+            for ((_, p), (_, a)) in ps.iter().zip(as_) {
+                unify(p, a, subst);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Replace any type variables in `ty` with their bindings from `subst`.
+fn apply_subst(ty: &Type, subst: &Subst) -> Type {
+    match ty {
+        Type::Var(name) => subst.get(name).cloned().unwrap_or_else(|| ty.clone()),
+        Type::List(inner) => Type::List(Box::new(apply_subst(inner, subst))),
+        Type::Fn(arg, ret) => {
+            Type::Fn(Box::new(apply_subst(arg, subst)), Box::new(apply_subst(ret, subst)))
+        }
+        Type::Record(members) => Type::Record(
+            members.iter().map(|(label, ty)| (label.clone(), apply_subst(ty, subst))).collect(),
+        ),
+        _ => ty.clone(),
+    }
+}
 
 /// Records compatible as sets when both sides are fully labeled (match by
 /// label, order-independent); otherwise positionally (same arity, pairwise
@@ -346,7 +395,12 @@ impl Checker {
                                 "argument type {arg_ty} does not match parameter type {param}"
                             ));
                         }
-                        *ret
+                        // Resolve the function's type variables from this call's
+                        // argument, then substitute into the return — so
+                        // `id(5): Int`, `id("hi"): Str`, locally per call.
+                        let mut subst = Subst::new();
+                        unify(&param, &arg_ty, &mut subst);
+                        apply_subst(&ret, &subst)
                     }
                     _ => Type::Unknown,
                 }
@@ -439,7 +493,9 @@ impl Checker {
     /// `Unknown` rather than erroring — gradual by default.
     fn type_of_annotation(&self, expr: &Expr) -> Type {
         match expr {
-            Expr::Tag(name) => primitive_type(name),
+            // PascalCase `Tag` → primitive/nominal; lowercase `Var` → type
+            // variable. Both route through `primitive_type`, which keys on case.
+            Expr::Tag(name) | Expr::Var(name) => primitive_type(name),
             // `A | B | ...` — a sum; without a name we treat it as Unknown for
             // now (nominal sums are named at their binding site).
             Expr::Sum(_) => Type::Unknown,
@@ -455,7 +511,8 @@ impl Checker {
     }
 }
 
-/// Map a PascalCase annotation name to a primitive type, or a nominal `Named`.
+/// Map an annotation name to a type. PascalCase → primitive or nominal `Named`;
+/// lowercase → a type variable (a fresh slot, per the case convention).
 fn primitive_type(name: &str) -> Type {
     match name {
         "Int" => Type::Int,
@@ -463,6 +520,7 @@ fn primitive_type(name: &str) -> Type {
         "Bool" => Type::Bool,
         "Char" => Type::Str,
         "Unit" => Type::Unit,
+        other if other.starts_with(char::is_lowercase) => Type::Var(other.to_string()),
         other => Type::Named(other.to_string()),
     }
 }

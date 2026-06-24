@@ -156,6 +156,17 @@ fn checker_function_types() {
 }
 
 #[test]
+fn checker_resolves_type_variables() {
+    // a lowercase type var in a signature resolves per call site: id(5) is Int
+    let (ok, err) = check("id = (x: a) -> x: a\nbad = id(5): Str");
+    assert!(!ok && err.contains("Int") && err.contains("Str"), "got: {err}");
+    // and the same identity resolves to Str for a Str argument
+    assert!(check("id = (x: a) -> x: a\nok = id(\"hi\"): Str").0);
+    // the resolved return flows to a binding annotation
+    assert!(check("id = (x: a) -> x: a\nn: Int = id(5)").0);
+}
+
+#[test]
 fn checker_is_gradual() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);
