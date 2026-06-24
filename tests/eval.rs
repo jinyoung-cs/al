@@ -207,13 +207,27 @@ fn checker_generic_containers() {
 fn checker_trait_bounds() {
     // a `& a: Ord` constraint parses and the runtime ignores it
     assert_eq!(run("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)"), "3");
-    // a valid bound type-checks
-    assert!(check("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)").0);
     // a bound on a variable absent from the signature is flagged
     let (ok, err) = check("min = (x: a, y: a) -> x: a & b: Ord\nmin(3, 5)");
     assert!(!ok && err.contains("not in the signature"), "got: {err}");
-    // multiple constraints, comma-separated
-    assert!(check("foo = (x: a, y: b) -> x: a & a: Show, b: Show\nfoo(1, 2)").0);
+    // a bound declaration alone (uncalled) type-checks
+    assert!(check("foo = (x: a, y: b) -> x: a & a: Show, b: Show").0);
+}
+
+#[test]
+fn checker_impl_resolution_and_coherence() {
+    // a bounded call needs a registered impl for the resolved type
+    let with_impl = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
+                     min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)";
+    assert!(check(with_impl).0);
+    // missing impl is an error naming the trait, type, and constraint
+    let (ok, err) = check("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)");
+    assert!(!ok && err.contains("no impl `Ord(Int)`"), "got: {err}");
+    // two impls for the same (trait, type) overlap — the coherence error
+    let dup = "a_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
+               b_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\na_ord";
+    let (ok, err) = check(dup);
+    assert!(!ok && err.contains("overlapping impls"), "got: {err}");
 }
 
 #[test]

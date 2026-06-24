@@ -175,14 +175,18 @@ fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
     let mut checker = Checker {
         scope: Vec::new(),
         variant_of: std::collections::HashMap::new(),
+        impls: std::collections::HashMap::new(),
+        bounds: std::collections::HashMap::new(),
         errors: Vec::new(),
         strict,
     };
     checker.push_frame();
-    // Pre-pass: register `Name = A | B | C` sum declarations so a constructor
-    // resolves to its declared type and same-sum variants are non-gradual.
+    // Pre-pass: register sum declarations (constructor -> sum) and trait impls
+    // (`value: Ord(Int)` -> the canonical Ord-for-Int), so both forward and
+    // backward references resolve and coherence can be enforced.
     for stmt in stmts {
         checker.register_sum(stmt);
+        checker.register_impl(stmt);
     }
     for stmt in stmts {
         checker.check_stmt(stmt);
@@ -197,6 +201,13 @@ struct Checker {
     scope: Vec<std::collections::HashMap<String, Type>>,
     /// Variant-tag -> owning sum type name, from `Shape = Circle | Square`.
     variant_of: std::collections::HashMap<String, String>,
+    /// Registered trait impls: `(trait, type) -> impl binding name`. Populated
+    /// from `value: Trait(Type)` ascriptions; a second entry for the same key is
+    /// an overlap (coherence) error.
+    impls: std::collections::HashMap<(String, String), String>,
+    /// Bounds carried by a bound function name: `fn -> [(var, trait)]`, so a
+    /// call site can require a registered impl for the type the var resolves to.
+    bounds: std::collections::HashMap<String, Vec<(String, String)>>,
     errors: Vec<TypeError>,
 }
 
@@ -261,15 +272,93 @@ impl Checker {
         }
     }
 
+    /// Register a trait impl from `name = value: Trait(Type)`. The trailing
+    /// ascription names the canonical impl for `(Trait, Type)`. A second impl for
+    /// the same pair is an overlap — the coherence error. The orphan rule (an
+    /// impl must live with the trait or the type) needs cross-module visibility
+    /// the single-file checker lacks, so it is not yet enforced here.
+    fn register_impl(&mut self, stmt: &Expr) {
+        let Expr::Bind(name, _, value) = stmt else {
+            return;
+        };
+        let Expr::Ascribe(_, ty) = value.as_ref() else {
+            return;
+        };
+        // `Trait(Type)` — an applied PascalCase head with one type argument.
+        let Expr::Apply(head, arg) = ty.as_ref() else {
+            return;
+        };
+        let (Expr::Tag(trait_name), Some(type_name)) = (head.as_ref(), type_arg_name(arg)) else {
+            return;
+        };
+        let key = (trait_name.clone(), type_name.clone());
+        if let Some(existing) = self.impls.get(&key) {
+            self.error(format!(
+                "overlapping impls for `{trait_name}({type_name})`: `{existing}` and `{name}`"
+            ));
+        } else {
+            self.impls.insert(key, name.clone());
+        }
+    }
+
+    /// For a bounded callee, require a registered impl for the concrete type
+    /// each bound variable resolved to at this call. A variable still unresolved
+    /// (Unknown, or another variable) stays gradual — the bound rides along to
+    /// wherever it is eventually pinned.
+    fn require_impls(&mut self, callee: &str, subst: &Subst) {
+        let Some(bounds) = self.bounds.get(callee).cloned() else {
+            return;
+        };
+        for (var, trait_name) in bounds {
+            let Some(ty) = subst.get(&var) else {
+                continue;
+            };
+            let type_name = match ty {
+                Type::Int => "Int",
+                Type::Str => "Str",
+                Type::Bool => "Bool",
+                Type::Unit => "Unit",
+                Type::Named(name) => name,
+                _ => continue,
+            };
+            if !self
+                .impls
+                .contains_key(&(trait_name.clone(), type_name.to_string()))
+            {
+                self.error(format!(
+                    "no impl `{trait_name}({type_name})` for the call to `{callee}` (required by `{var}: {trait_name}`)"
+                ));
+            }
+        }
+    }
+
     fn check_stmt(&mut self, stmt: &Expr) {
         match stmt {
             Expr::Bind(name, annotation, value) => {
+                // A constrained function `fn & a: Ord` wraps the lambda in a
+                // `Bound`; record its constraints under the binding name so call
+                // sites can require an impl, and see through it for strict checks.
+                let (value, value_bounds) = match value.as_ref() {
+                    Expr::Bound(inner, bounds) => (inner.as_ref(), bounds.as_slice()),
+                    other => (other, &[][..]),
+                };
+                if !value_bounds.is_empty() {
+                    let vars = signature_vars(value);
+                    for (var, trait_name) in value_bounds {
+                        if !vars.contains(var) {
+                            self.error(format!(
+                                "constraint `{var}: {trait_name}` bounds a type variable not in the signature"
+                            ));
+                        }
+                    }
+                    self.bounds.insert(name.clone(), value_bounds.to_vec());
+                }
                 // Strict: a bound function must annotate every parameter and
                 // its return type. A single-arm lambda whose param list has a
                 // bound name is a *function* (not a bare match); its body must
                 // be ascribed (`-> body: Ret`).
                 if self.strict
-                    && let Expr::Lambda(arms) = value.as_ref()
+                    && let Expr::Lambda(arms) = value
                 {
                     for arm in arms {
                         for param in &arm.params {
@@ -409,6 +498,12 @@ impl Checker {
                         // `id(5): Int`, `id("hi"): Str`, locally per call.
                         let mut subst = Subst::new();
                         unify(&param, &arg_ty, &mut subst);
+                        // If the callee is a bounded function, require a
+                        // registered impl for the concrete type each bound
+                        // variable resolved to (`min(3,5)` needs `Ord(Int)`).
+                        if let Expr::Var(callee) = head.as_ref() {
+                            self.require_impls(callee, &subst);
+                        }
                         apply_subst(&ret, &subst)
                     }
                     _ => Type::Unknown,
@@ -563,6 +658,16 @@ impl Checker {
             ),
             _ => Type::Unknown,
         }
+    }
+}
+
+/// The concrete type name of an impl's type argument (`Int` in `Ord(Int)`).
+/// Only a PascalCase tag is a concrete impl target; a lowercase variable
+/// (`Ord(a)`) is a generic shape, not a registerable impl.
+fn type_arg_name(arg: &Expr) -> Option<String> {
+    match arg {
+        Expr::Tag(name) => Some(name.clone()),
+        _ => None,
     }
 }
 
