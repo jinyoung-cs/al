@@ -60,6 +60,11 @@ struct Ctx {
     /// Current call-nesting depth — guards against unbounded recursion turning
     /// into a process-killing stack overflow.
     depth: std::cell::Cell<usize>,
+    /// Tail-variant tags: the last constructor of each declared sum
+    /// (`A | B | ... | Z` registers `Z`). `expr?` early-exits on a tail-tagged
+    /// value and unwraps any other — generalizing Err/None propagation to any
+    /// sum's failure case, structurally.
+    tail_tags: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
 /// Maximum `apply` nesting before bailing with a recursion error instead of
@@ -106,6 +111,7 @@ impl Default for Env {
             modules: std::cell::RefCell::new(HashMap::new()),
             loading: std::cell::RefCell::new(std::collections::HashSet::new()),
             depth: std::cell::Cell::new(0),
+            tail_tags: std::cell::RefCell::new(std::collections::HashSet::new()),
         });
         Env { scope, ctx, dir: Rc::new(std::path::PathBuf::from(".")) }
     }
@@ -383,13 +389,17 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             Ok(Value::Record(members))
         }
         Expr::Sum(variants) => {
-            let tags = variants
+            let tags: Vec<String> = variants
                 .iter()
                 .map(|variant| match variant {
                     Expr::Tag(name) => Ok(name.clone()),
                     other => anyhow::bail!("sum variant must be a constructor, found {other:?}"),
                 })
                 .collect::<anyhow::Result<_>>()?;
+            // The last variant is the sum's "tail" — its `?` exit case.
+            if let Some(tail) = tags.last() {
+                env.ctx.tail_tags.borrow_mut().insert(tail.clone());
+            }
             Ok(Value::Sum(tags))
         }
         Expr::List(items) => {
@@ -408,7 +418,10 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
         Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
         Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
-        Expr::Try(inner) => eval_try(eval(inner, env)?),
+        Expr::Try(inner) => {
+            let value = eval(inner, env)?;
+            eval_try(value, env)
+        }
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, _annotation, value) => {
@@ -614,16 +627,23 @@ thread_local! {
     static PROPAGATING: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
 }
 
-/// `expr?` — unwrap `Ok(v)`/`Some(v)` to `v`; on `Err`/`None`, park the value
-/// and raise the propagation marker for the enclosing closure to catch.
-fn eval_try(value: Value) -> anyhow::Result<Value> {
+/// `expr?` on a sum value: if it occupies the *tail* variant (the last-declared
+/// constructor of its sum), early-exit the enclosing function with the whole
+/// value; otherwise unwrap the head payload. Generalizes Err/None propagation
+/// to any sum's failure case — structurally, by tail position, not by name.
+fn eval_try(value: Value, env: &Env) -> anyhow::Result<Value> {
+    let tag = match &value {
+        Value::Tagged(tag, _) | Value::Ctor(tag) => tag.clone(),
+        other => anyhow::bail!("`?` expects a sum value, found {other}"),
+    };
+    if env.ctx.tail_tags.borrow().contains(&tag) {
+        PROPAGATING.with(|cell| *cell.borrow_mut() = Some(value));
+        anyhow::bail!("__propagate__");
+    }
+    // Non-tail: unwrap the payload (a bare constructor yields Unit).
     match value {
-        Value::Tagged(tag, payload) if tag == "Ok" || tag == "Some" => Ok(*payload),
-        short @ (Value::Tagged(_, _) | Value::Ctor(_)) => {
-            PROPAGATING.with(|cell| *cell.borrow_mut() = Some(short));
-            anyhow::bail!("__propagate__")
-        }
-        other => anyhow::bail!("`?` expects Ok/Err or Some/None, found {other}"),
+        Value::Tagged(_, payload) => Ok(*payload),
+        _ => Ok(Value::Unit),
     }
 }
 

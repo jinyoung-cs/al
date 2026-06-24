@@ -228,6 +228,14 @@ fn try_operator_propagation() {
 }
 
 #[test]
+fn try_is_structural_by_tail_variant() {
+    // ? generalizes to any sum: it exits on the tail (last) variant, unwraps
+    // otherwise. Bool = True | False, so False is the exit case.
+    assert_eq!(run("f = () -> {\n  (1 < 2)?\n  Ok(\"passed\")\n}\nf(())"), "Ok \"passed\"");
+    assert_eq!(run("f = () -> {\n  (1 > 2)?\n  Ok(\"passed\")\n}\nf(())"), "False");
+}
+
+#[test]
 fn positional_projection_and_unit_arm() {
     // .0/.1 project unlabeled record members by index
     assert_eq!(run("pair = (10, 20)\npair.0"), "10");
