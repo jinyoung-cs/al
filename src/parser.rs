@@ -568,7 +568,11 @@ impl Parser {
     fn ascribe(&mut self) -> anyhow::Result<Expr> {
         let value = self.compare()?;
         if self.eat(&Tok::Colon) {
-            let ty = self.compare()?;
+            // The type may be a function type (`(Int) -> Int`) — a function that
+            // returns a function needs this. `type_ann` parses the arrow; a
+            // non-arrow type falls through to the same postfix head `compare`
+            // would have produced.
+            let ty = self.type_ann()?;
             return Ok(Expr::Ascribe(Box::new(value), Box::new(ty)));
         }
         Ok(value)

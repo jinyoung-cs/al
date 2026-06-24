@@ -192,6 +192,14 @@ fn checker_resolves_type_variables() {
 }
 
 #[test]
+fn function_returning_function_annotates_its_return() {
+    // a function that returns a function can ascribe a function-type return
+    let src = "mk = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nmk(3)(4)";
+    assert_eq!(run(src), "7");
+    assert!(check_strict(src).0);
+}
+
+#[test]
 fn checker_generic_containers() {
     // List(a) annotation resolves its element type per call
     let (ok, err) = check("f = (xs: List(a)) -> xs: List(a)\nbad = f([1,2,3]): List(Str)");
