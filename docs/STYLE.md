@@ -27,6 +27,46 @@ should flag violations; the parser accepts them regardless.
   trap — it parses as `f(g)(x)` (two applications), *not* `f(g(x))`. Write
   `f(g(x))` for the inner application.
 
+## Method style (the `.` pipe)
+
+- **Prefer `recv.fn(args)` over `fn(recv, args)`** for functions whose first
+  argument is the "subject". `xs.map(f)`, `xs.fold(0, add)`, `s.size`,
+  `xs.first`. `recv.fn(args)` desugars to `fn(recv, args)` (UFCS); chains read
+  left-to-right: `nums.filter(even).map(double).sum_list`.
+- **Library functions take their subject first** so they pipe: `map = (xs, f)`,
+  `take = (xs, n)`, not the other way round.
+- `recv.fn` with no args is reverse-apply `fn(recv)` (e.g. `xs.reverse`). On a
+  record it is field projection; on a module it is member access.
+
+## Guards — flatten with `?`
+
+- **`cond ? value`** early-exits the enclosing function with `value` when `cond`
+  is True; otherwise continues. Use it for prevalidation instead of nesting
+  matches:
+  ```
+  fizzbuzz = (n) -> {
+    divisible(n, 15) ? "FizzBuzz"
+    divisible(n, 3)  ? "Fizz"
+    divisible(n, 5)  ? "Buzz"
+    show(n)
+  }
+  ```
+- **`expr?`** (no value) unwraps a sum's head or early-exits on its tail variant
+  (`Err`/`None`/`False`) — the Result/Option propagation form.
+- Reach for guards over deeply nested `.(True -> …, False -> …)` matches.
+
+## Closing brackets
+
+- A multi-line `( )` or match closes its `)` at the **opener's** indent, one
+  arm/field per line:
+  ```
+  area = (shape) -> shape.(
+    radius: Circle  -> 3 * radius * radius,
+    rect: Rectangle -> rect.w * rect.h
+  )
+  ```
+  Not trailing `)))` stacked at the end of the last line.
+
 ## Records
 
 - **Fields use `:`, never `=`.** `Point(x: 1, y: 2)`. The `:` reads "label has

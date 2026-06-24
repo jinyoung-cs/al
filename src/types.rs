@@ -306,6 +306,12 @@ impl Checker {
                 self.infer(inner);
                 Type::Unknown
             }
+            Expr::Guard(cond, value) => {
+                let cond_ty = self.infer(cond);
+                self.require(&cond_ty, &Type::Bool, "`?` guard condition");
+                self.infer(value);
+                Type::Unit
+            }
             Expr::Sum(_) => Type::Unknown,
             Expr::Bind(..) => {
                 self.check_stmt(expr);

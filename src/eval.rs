@@ -416,11 +416,58 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
-        Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
+        Expr::Apply(head, arg) => {
+            // UFCS: `recv.f(args)` calls `f(recv, args)` when `recv` is an
+            // ordinary value being piped. When `recv` is a module/record (a
+            // `Dir` or `Record`), `recv.f` is a normal projection and `(args)`
+            // applies to the projected function — module calls keep working.
+            if let Expr::Dot(recv, func) = head.as_ref()
+                && let Expr::Var(name) | Expr::Tag(name) = func.as_ref()
+            {
+                let receiver = eval(recv, env)?;
+                match &receiver {
+                    // Module member: `std.list.take(xs, 3)` — resolve `take`
+                    // inside the module, then apply the original args normally.
+                    Value::Dir(path) => {
+                        let member = resolve_child(path, name, env, true)?.ok_or_else(|| {
+                            anyhow::anyhow!("no module {name} in {}", path.display())
+                        })?;
+                        return apply(member, eval(arg, env)?);
+                    }
+                    // Record field that is a function: project then apply.
+                    Value::Record(_) => {
+                        if let Some(projected) = project_member(&receiver, name) {
+                            return apply(projected, eval(arg, env)?);
+                        }
+                        anyhow::bail!("record has no field {name}");
+                    }
+                    // Ordinary value: UFCS — `f(recv, arg)`.
+                    _ => {
+                        let callee = eval(func, env)?;
+                        return apply(callee, prepend_arg(receiver, eval(arg, env)?));
+                    }
+                }
+            }
+            apply(eval(head, env)?, eval(arg, env)?)
+        }
         Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
         Expr::Try(inner) => {
             let value = eval(inner, env)?;
             eval_try(value, env)
+        }
+        // `cond ? value` — early-exit the enclosing function with `value` when
+        // cond is True; otherwise yield Unit and continue.
+        Expr::Guard(cond, value) => {
+            let is_true = match eval(cond, env)? {
+                Value::Tagged(tag, _) | Value::Ctor(tag) => tag == "True",
+                other => anyhow::bail!("`?` guard expects a Bool condition, found {other}"),
+            };
+            if is_true {
+                let result = eval(value, env)?;
+                PROPAGATING.with(|cell| *cell.borrow_mut() = Some(result));
+                anyhow::bail!("__propagate__");
+            }
+            Ok(Value::Unit)
         }
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
@@ -576,6 +623,29 @@ fn boolean(cond: bool) -> Value {
 
 /// `recv . rhs` — project a record member or a directory child by name;
 /// otherwise reverse-apply (`recv` becomes the argument to `rhs`).
+/// Project record member `name`, for the record-call path of UFCS.
+fn project_member(receiver: &Value, name: &str) -> Option<Value> {
+    match receiver {
+        Value::Record(members) => members
+            .iter()
+            .find(|(label, _)| label.as_deref() == Some(name))
+            .map(|(_, value)| value.clone()),
+        _ => None,
+    }
+}
+
+/// Build a UFCS argument: `recv` followed by the original argument(s). A
+/// product argument is extended; anything else becomes a two-member product.
+fn prepend_arg(receiver: Value, arg: Value) -> Value {
+    match arg {
+        Value::Record(mut members) => {
+            members.insert(0, (None, receiver));
+            Value::Record(members)
+        }
+        other => Value::Record(vec![(None, receiver), (None, other)]),
+    }
+}
+
 fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
     let receiver = eval(recv, env)?;
     // `record.0` / `record.1` — positional projection by index.

@@ -255,9 +255,10 @@ fn record_field_with_bare_lambda() {
 
 #[test]
 fn lambda_as_non_last_argument() {
-    // an unparenthesized lambda in a multi-arg call is a value, not a match
-    assert_eq!(run("filter(x -> x < 5, [1, 2, 8, 3])"), "[1, 2, 3]");
-    assert_eq!(run("map(x -> x * 2, [1, 2, 3])"), "[2, 4, 6]");
+    // an unparenthesized lambda as a non-last argument parses (lambda value,
+    // not a match arm)
+    assert_eq!(run("apply2 = (f, a, b) -> f(a, b)\napply2((x, y) -> x + y, 5, 6)"), "11");
+    assert_eq!(run("use = (f, n) -> f(n)\nuse(x -> x * 2, 21)"), "42");
     // a genuine multi-arm match (all arms) is still a match
     assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
     // a paren-param arm mixed with ident arms still forms a match
@@ -368,12 +369,13 @@ fn structural_equality() {
 
 #[test]
 fn prelude_list_functions() {
+    // collection-first / method style
     assert_eq!(run("range(1, 6)"), "[1, 2, 3, 4, 5]");
-    assert_eq!(run("map((x) -> x * 2, [1, 2, 3])"), "[2, 4, 6]");
-    assert_eq!(run("filter((x) -> x % 2 == 0, range(1, 7))"), "[2, 4, 6]");
-    assert_eq!(run("fold((acc, x) -> acc + x, 0, [1, 2, 3, 4])"), "10");
-    assert_eq!(run("reverse([1, 2, 3])"), "[3, 2, 1]");
-    assert_eq!(run("sum_list(range(1, 11))"), "55");
+    assert_eq!(run("[1, 2, 3].map((x) -> x * 2)"), "[2, 4, 6]");
+    assert_eq!(run("range(1, 7).filter((x) -> x % 2 == 0)"), "[2, 4, 6]");
+    assert_eq!(run("[1, 2, 3, 4].fold(0, (acc, x) -> acc + x)"), "10");
+    assert_eq!(run("[1, 2, 3].reverse"), "[3, 2, 1]");
+    assert_eq!(run("range(1, 11).sum_list"), "55");
 }
 
 #[test]
@@ -426,7 +428,7 @@ fn std_str_and_list_extras() {
     assert_eq!(run_in_project("flip", "std.str.flip(\"abc\")"), "\"cba\"");
     assert_eq!(run_in_project("rep", "std.str.rep(\"=\", 3)"), "\"===\"");
     assert_eq!(run_in_project("prod", "std.list.product([1, 2, 3, 4])"), "24");
-    assert_eq!(run_in_project("count", "std.list.count(std.math.even, [1, 2, 3, 4])"), "2");
+    assert_eq!(run_in_project("count", "std.list.count([1, 2, 3, 4], std.math.even)"), "2");
 }
 
 #[test]

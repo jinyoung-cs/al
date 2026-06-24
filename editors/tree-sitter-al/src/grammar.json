@@ -468,7 +468,7 @@
         "members": [
           {
             "type": "FIELD",
-            "name": "value",
+            "name": "subject",
             "content": {
               "type": "SYMBOL",
               "name": "_expr"
@@ -477,6 +477,22 @@
           {
             "type": "STRING",
             "value": "?"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "FIELD",
+                "name": "value",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_atom"
+                }
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
           }
         ]
       }

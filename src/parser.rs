@@ -16,6 +16,7 @@ use crate::lexer::Tok;
 /// an error instead of overflowing the native stack.
 const MAX_NESTING: usize = 1_000;
 
+
 pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
     let close_of = paren_matches(&toks);
     Parser { toks, pos: 0, close_of, depth: 0 }.program()
@@ -364,7 +365,10 @@ impl Parser {
         Ok(base)
     }
 
-    /// Application (`f x`, `f(x)`) and projection / reverse-apply (`a.b`).
+    /// Application (`f x`, `f(x)`) and projection / reverse-apply (`a.b`); UFCS
+    /// (`recv.f(args)` = `f(recv, args)`) is resolved at eval time. Also `?`:
+    /// `expr?` is a Try (unwrap/propagate a sum); `cond ? value` is a Guard
+    /// (early-exit with `value` when `cond` is True).
     fn postfix(&mut self) -> anyhow::Result<Expr> {
         let mut expr = self.atom()?;
         loop {
@@ -372,7 +376,13 @@ impl Parser {
                 let rhs = self.atom()?;
                 expr = Expr::Dot(Box::new(expr), Box::new(rhs));
             } else if self.eat(&Tok::Question) {
-                expr = Expr::Try(Box::new(expr));
+                // `cond ? value` — guard with a value; `expr?` — bare try.
+                if self.starts_atom() {
+                    let value = self.add_sub()?;
+                    expr = Expr::Guard(Box::new(expr), Box::new(value));
+                } else {
+                    expr = Expr::Try(Box::new(expr));
+                }
             } else if self.starts_atom() {
                 let arg = self.atom()?;
                 expr = Expr::Apply(Box::new(expr), Box::new(arg));

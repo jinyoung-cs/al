@@ -9,6 +9,7 @@ apply = (op, a, b) -> op.(
   Add -> a + b,
   Sub -> a - b,
   Mul -> a * b,
-  Div -> a / b)
+  Div -> a / b
+)
 
 Token, apply

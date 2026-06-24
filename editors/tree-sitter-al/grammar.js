@@ -133,7 +133,12 @@ module.exports = grammar({
     )),
 
     // `expr?` — try/propagate postfix.
-    try_expr: $ => prec.left(9, seq(field('value', $._expr), '?')),
+    // `expr?` (try / propagate) or `cond ? value` (value-carrying guard).
+    try_expr: $ => prec.left(9, seq(
+      field('subject', $._expr),
+      '?',
+      optional(field('value', $._atom)),
+    )),
 
     lambda_expr: $ => prec.right(2, seq(
       field('pattern', choice($._pattern, $.param_list)),

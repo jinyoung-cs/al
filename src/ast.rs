@@ -24,9 +24,12 @@ pub enum Expr {
     Apply(Box<Expr>, Box<Expr>),
     /// `recv . field-or-fn` — project if member exists, else reverse-apply.
     Dot(Box<Expr>, Box<Expr>),
-    /// `expr?` — unwrap Ok/Some, or short-circuit the enclosing function with
-    /// the Err/None.
+    /// `expr?` — unwrap a sum's head, or early-exit the enclosing function with
+    /// the tail variant.
     Try(Box<Expr>),
+    /// `cond ? value` — a value-carrying guard: if `cond` is True, early-exit
+    /// the enclosing function with `value`; otherwise continue (yields Unit).
+    Guard(Box<Expr>, Box<Expr>),
     /// `label = value` or `label: Type = value`. The optional annotation is a
     /// type expression (types are expressions in al); the runtime ignores it,
     /// the checker uses it.

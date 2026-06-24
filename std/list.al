@@ -1,60 +1,70 @@
-// std/list — list helpers building on the prelude (map/filter/fold/range).
+// std/list — list helpers. Collection-first args so they read as methods:
+// `xs.take(3)`, `xs.any(pred)`, `xs.zip(ys)`.
 
-// `for` as a FUNCTION, not a loop: apply body to each element for its effect,
-// return Unit. The functional shape of "for x in xs: body".
-for = (xs, body) -> empty(xs).(
-  True -> (),
+// `for` applies body to each element for its effect, returns Unit — the
+// functional shape of "for x in xs: body".
+for = (xs, body) -> xs.empty.(
+  True  -> (),
   False -> {
-    body(first(xs))
-    for(rest(xs), body)
-  })
+    body(xs.first)
+    xs.rest.for(body)
+  }
+)
 
 each = for      // alias
 
 // take / drop the first n elements.
-take = (n: Int, xs) -> (n == 0).(
-  True -> [],
-  False -> empty(xs).(
-    True -> [],
-    False -> prepend(first(xs), take(n - 1, rest(xs)))))
+take = (xs, n: Int) -> (n == 0).(
+  True  -> [],
+  False -> xs.empty.(
+    True  -> [],
+    False -> prepend(xs.first, xs.rest.take(n - 1))
+  )
+)
 
-drop = (n: Int, xs) -> (n == 0).(
-  True -> xs,
-  False -> empty(xs).(
-    True -> [],
-    False -> drop(n - 1, rest(xs))))
+drop = (xs, n: Int) -> (n == 0).(
+  True  -> xs,
+  False -> xs.empty.(
+    True  -> [],
+    False -> xs.rest.drop(n - 1)
+  )
+)
 
-// last element, and a Bool membership test.
-last = xs -> empty(rest(xs)).(
-  True -> first(xs),
-  False -> last(rest(xs)))
+// last element.
+last = (xs) -> xs.rest.empty.(
+  True  -> xs.first,
+  False -> xs.rest.last
+)
 
-any = (pred, xs) -> empty(xs).(
-  True -> False,
-  False -> pred(first(xs)).(
-    True -> True,
-    False -> any(pred, rest(xs))))
+any = (xs, pred) -> {
+  xs.empty ? False
+  pred(xs.first) ? True
+  xs.rest.any(pred)
+}
 
-all = (pred, xs) -> empty(xs).(
-  True -> True,
-  False -> pred(first(xs)).(
-    True -> all(pred, rest(xs)),
-    False -> False))
+all = (xs, pred) -> {
+  xs.empty ? True
+  not(pred(xs.first)) ? False
+  xs.rest.all(pred)
+}
 
 // count elements satisfying a predicate.
-count = (pred, xs) -> fold((acc, x) -> pred(x).(
-  True -> acc + 1,
-  False -> acc), 0, xs)
+count = (xs, pred) -> xs.fold(0, (acc, x) -> pred(x).(
+  True  -> acc + 1,
+  False -> acc
+))
 
 // numeric sum / product via fold.
-total = xs -> fold((acc, x) -> acc + x, 0, xs)
-product = xs -> fold((acc, x) -> acc * x, 1, xs)
+total = (xs) -> xs.fold(0, (acc, x) -> acc + x)
+product = (xs) -> xs.fold(1, (acc, x) -> acc * x)
 
 // zip two lists into a list of pair records, truncating to the shorter.
-zip = (xs, ys) -> empty(xs).(
-  True -> [],
-  False -> empty(ys).(
-    True -> [],
-    False -> prepend((a: first(xs), b: first(ys)), zip(rest(xs), rest(ys)))))
+zip = (xs, ys) -> xs.empty.(
+  True  -> [],
+  False -> ys.empty.(
+    True  -> [],
+    False -> prepend((a: xs.first, b: ys.first), xs.rest.zip(ys.rest))
+  )
+)
 
 for, each, take, drop, last, any, all, count, total, product, zip
