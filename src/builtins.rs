@@ -116,7 +116,11 @@ fn read_int(arg: Value) -> anyhow::Result<Value> {
     let Value::Str(text) = &arg else {
         anyhow::bail!("read expects a Str, found {arg}");
     };
-    Ok(text.trim().parse::<i64>().map(Value::Int).unwrap_or(Value::Unit))
+    Ok(text
+        .trim()
+        .parse::<i64>()
+        .map(Value::Int)
+        .unwrap_or(Value::Unit))
 }
 
 /// The PascalCase type name of a value, as a constructor — uniform with user
@@ -139,5 +143,8 @@ fn kind(arg: Value) -> anyhow::Result<Value> {
 }
 
 fn boolean(cond: bool) -> Value {
-    Value::Tagged(if cond { "True" } else { "False" }.into(), Box::new(Value::Unit))
+    Value::Tagged(
+        if cond { "True" } else { "False" }.into(),
+        Box::new(Value::Unit),
+    )
 }

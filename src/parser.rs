@@ -16,10 +16,15 @@ use crate::lexer::Tok;
 /// an error instead of overflowing the native stack.
 const MAX_NESTING: usize = 1_000;
 
-
 pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
     let close_of = paren_matches(&toks);
-    Parser { toks, pos: 0, close_of, depth: 0 }.program()
+    Parser {
+        toks,
+        pos: 0,
+        close_of,
+        depth: 0,
+    }
+    .program()
 }
 
 /// Precompute, for each `(` index, the index of its matching `)` — so arm
@@ -175,7 +180,10 @@ impl Parser {
             .into_iter()
             .map(|seg| match seg {
                 Segment::Field(field) => field,
-                Segment::Arm(arm) => Field { label: None, value: Expr::Lambda(vec![arm]) },
+                Segment::Arm(arm) => Field {
+                    label: None,
+                    value: Expr::Lambda(vec![arm]),
+                },
             })
             .collect();
 
@@ -187,9 +195,13 @@ impl Parser {
         let fields = fields
             .into_iter()
             .map(|field| match field {
-                Field { label: None, value: Expr::Var(name) } => {
-                    Field { label: Some(name.clone()), value: Expr::Var(name) }
-                }
+                Field {
+                    label: None,
+                    value: Expr::Var(name),
+                } => Field {
+                    label: Some(name.clone()),
+                    value: Expr::Var(name),
+                },
                 other => other,
             })
             .collect();
@@ -206,7 +218,9 @@ impl Parser {
         // paren form here keeps `((a,b) -> x, c -> y)` a match, consistent with
         // bare-ident arms.
         let paren_arm = matches!(self.peek(), Tok::LParen)
-            && self.matching_paren(self.pos).is_some_and(|end| self.paren_arm_arrow(end));
+            && self
+                .matching_paren(self.pos)
+                .is_some_and(|end| self.paren_arm_arrow(end));
         // A literal-pattern arm: `"+" -> ...` / `0 -> ...`.
         let literal_arm = matches!(self.peek(), Tok::Int(_) | Tok::Str(_))
             && matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow));
@@ -220,14 +234,23 @@ impl Parser {
         // lowercase — a PascalCase `Name = ...` is not a field (it disambiguates
         // a type in annotation position from a record field).
         if let Tok::Ident(name) = self.peek().clone()
-            && name.chars().next().is_some_and(|c| c.is_lowercase() || c == '_')
+            && name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_lowercase() || c == '_')
             && matches!(self.toks.get(self.pos + 1), Some(Tok::Eq))
         {
             self.pos += 2;
             let value = self.arm_body()?;
-            return Ok(Segment::Field(Field { label: Some(name), value }));
+            return Ok(Segment::Field(Field {
+                label: Some(name),
+                value,
+            }));
         }
-        Ok(Segment::Field(Field { label: None, value: self.arm_body()? }))
+        Ok(Segment::Field(Field {
+            label: None,
+            value: self.arm_body()?,
+        }))
     }
 
     /// A lambda arm. Three shapes, all ending in `-> body`:
@@ -253,7 +276,10 @@ impl Parser {
             self.expect(&Tok::RParen)?;
             self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
-            return Ok(Some(Arm { params, body: Box::new(body) }));
+            return Ok(Some(Arm {
+                params,
+                body: Box::new(body),
+            }));
         }
 
         // Literal pattern arm: `"+" -> ...`, `0 -> ...` — match a singleton
@@ -268,8 +294,17 @@ impl Parser {
             };
             self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
-            let param = Param { bind: None, tag: None, lit: Some(lit), type_hint: false };
-            return Ok(Some(Arm { params: vec![param], body: Box::new(body) }));
+            let param = Param {
+                bind: None,
+                tag: None,
+                lit: Some(lit),
+                type_hint: false,
+                ann: None,
+            };
+            return Ok(Some(Arm {
+                params: vec![param],
+                body: Box::new(body),
+            }));
         }
 
         // Single bare parameter: `n ->` or `x: Tag ->`.
@@ -289,7 +324,10 @@ impl Parser {
             let param = self.param()?;
             self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
-            return Ok(Some(Arm { params: vec![param], body: Box::new(body) }));
+            return Ok(Some(Arm {
+                params: vec![param],
+                body: Box::new(body),
+            }));
         }
         Ok(None)
     }
@@ -319,22 +357,82 @@ impl Parser {
             anyhow::bail!("expected parameter name");
         };
         if self.eat(&Tok::Colon) {
-            let Tok::Ident(tag) = self.bump() else {
-                anyhow::bail!("expected type/tag after ':' in parameter");
+            // Parse the full annotation as a type expression (`Int`, `List(a)`,
+            // `Map(k, v)`, `(a) -> b`). `tag` carries the simple-ident head for
+            // runtime dispatch; `ann` carries the whole expression for the checker.
+            // Only a parenthesized hint param may carry a function-type arrow; a
+            // bare dispatch arm (`n: Circle -> body`) must leave `->` to the body.
+            let ann = if type_hint {
+                self.type_ann()?
+            } else {
+                self.postfix()?
             };
-            return Ok(Param { bind: Some(name), tag: Some(tag), lit: None, type_hint });
+            let tag = match &ann {
+                Expr::Tag(name) | Expr::Var(name) => Some(name.clone()),
+                Expr::Apply(head, _) => match head.as_ref() {
+                    Expr::Tag(name) | Expr::Var(name) => Some(name.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            return Ok(Param {
+                bind: Some(name),
+                tag,
+                lit: None,
+                type_hint,
+                ann: Some(Box::new(ann)),
+            });
         }
         // `_` is the wildcard — matches anything, binds nothing.
         if name == "_" {
-            return Ok(Param { bind: None, tag: None, lit: None, type_hint: false });
+            return Ok(Param {
+                bind: None,
+                tag: None,
+                lit: None,
+                type_hint: false,
+                ann: None,
+            });
         }
         // PascalCase, no annotation => a nullary tag pattern (`True ->`).
         match name.chars().next() {
-            Some(first) if first.is_uppercase() => {
-                Ok(Param { bind: None, tag: Some(name), lit: None, type_hint: false })
-            }
-            _ => Ok(Param { bind: Some(name), tag: None, lit: None, type_hint: false }),
+            Some(first) if first.is_uppercase() => Ok(Param {
+                bind: None,
+                tag: Some(name),
+                lit: None,
+                type_hint: false,
+                ann: None,
+            }),
+            _ => Ok(Param {
+                bind: Some(name),
+                tag: None,
+                lit: None,
+                type_hint: false,
+                ann: None,
+            }),
         }
+    }
+
+    /// A type annotation: an applied/atomic type (`Int`, `List(a)`) optionally
+    /// followed by `-> result`, making a function type. The arrow is right
+    /// associative (`(a) -> (b) -> c`). Encoded as a single-arm `Lambda` so the
+    /// checker reads it as `Type::Fn`; the parameter type rides in the arm.
+    fn type_ann(&mut self) -> anyhow::Result<Expr> {
+        let head = self.postfix()?;
+        if !self.eat(&Tok::Arrow) {
+            return Ok(head);
+        }
+        let result = self.type_ann()?;
+        let param = Param {
+            bind: None,
+            tag: None,
+            lit: None,
+            type_hint: true,
+            ann: Some(Box::new(head)),
+        };
+        Ok(Expr::Lambda(vec![Arm {
+            params: vec![param],
+            body: Box::new(result),
+        }]))
     }
 
     /// Index of the `)` matching the `(` at `open` — O(1) via the precomputed
@@ -454,12 +552,7 @@ impl Parser {
     fn starts_atom(&self) -> bool {
         matches!(
             self.peek(),
-            Tok::Int(_)
-                | Tok::Str(_)
-                | Tok::Ident(_)
-                | Tok::LParen
-                | Tok::LBrace
-                | Tok::LBracket
+            Tok::Int(_) | Tok::Str(_) | Tok::Ident(_) | Tok::LParen | Tok::LBrace | Tok::LBracket
         )
     }
 

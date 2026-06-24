@@ -113,14 +113,21 @@ impl Default for Env {
             depth: std::cell::Cell::new(0),
             tail_tags: std::cell::RefCell::new(std::collections::HashSet::new()),
         });
-        Env { scope, ctx, dir: Rc::new(std::path::PathBuf::from(".")) }
+        Env {
+            scope,
+            ctx,
+            dir: Rc::new(std::path::PathBuf::from(".")),
+        }
     }
 }
 
 impl Env {
     fn child(&self) -> Env {
         Env {
-            scope: Rc::new(Scope { vars: Default::default(), parent: Some(Rc::clone(&self.scope)) }),
+            scope: Rc::new(Scope {
+                vars: Default::default(),
+                parent: Some(Rc::clone(&self.scope)),
+            }),
             ctx: Rc::clone(&self.ctx),
             dir: Rc::clone(&self.dir),
         }
@@ -162,11 +169,15 @@ impl Env {
         }
         let seed = load_module(&marker, self).context("loading .seed.al")?;
         let Value::Record(fields) = &seed else {
-            anyhow::bail!(".seed.al must evaluate to a record (e.g. `name, version, prelude`), got {seed}");
+            anyhow::bail!(
+                ".seed.al must evaluate to a record (e.g. `name, version, prelude`), got {seed}"
+            );
         };
         // No `prelude` field is fine (a project with no dependencies); a
         // present-but-non-list `prelude` is a misconfiguration worth flagging.
-        let prelude = fields.iter().find(|(name, _)| name.as_deref() == Some("prelude"));
+        let prelude = fields
+            .iter()
+            .find(|(name, _)| name.as_deref() == Some("prelude"));
         let pods = match prelude {
             None => return Ok(()),
             Some((_, Value::List(pods))) => pods,
@@ -180,7 +191,11 @@ impl Env {
             };
             let dir = find_pod(&root, name)
                 .ok_or_else(|| anyhow::anyhow!("pod {name:?} not found from {}", root.display()))?;
-            self.ctx.root_scope.vars.borrow_mut().insert(name.clone(), Value::Dir(Rc::new(dir)));
+            self.ctx
+                .root_scope
+                .vars
+                .borrow_mut()
+                .insert(name.clone(), Value::Dir(Rc::new(dir)));
         }
         Ok(())
     }
@@ -301,9 +316,15 @@ fn load_module(path: &std::path::Path, env: &Env) -> anyhow::Result<Value> {
         "circular import: {} is already being loaded",
         path.display()
     );
-    let _guard = LoadGuard { ctx: &env.ctx, key: key.clone() };
+    let _guard = LoadGuard {
+        ctx: &env.ctx,
+        key: key.clone(),
+    };
     let src = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
-    let dir = key.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let dir = key
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
     let (module, _) = eval_source(&src, &env.module_env(dir))
         .with_context(|| format!("module {}", path.display()))?;
     env.ctx.modules.borrow_mut().insert(key, module.clone());
@@ -380,7 +401,9 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         // stands for its own bare constructor.
         Expr::Tag(name) => match env.get(name) {
             Some(value) => Ok(value),
-            None => Ok(env.resolve_ambient(name)?.unwrap_or_else(|| Value::Ctor(name.clone()))),
+            None => Ok(env
+                .resolve_ambient(name)?
+                .unwrap_or_else(|| Value::Ctor(name.clone()))),
         },
         Expr::Bin(op, lhs, rhs) => eval_bin(*op, eval(lhs, env)?, eval(rhs, env)?),
         Expr::Record(fields) => {
@@ -412,9 +435,11 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             Ok(Value::List(Rc::new(values)))
         }
         Expr::Neg(inner) => match eval(inner, env)? {
-            Value::Int(value) => {
-                Ok(Value::Int(value.checked_neg().context("integer overflow in negation")?))
-            }
+            Value::Int(value) => Ok(Value::Int(
+                value
+                    .checked_neg()
+                    .context("integer overflow in negation")?,
+            )),
             other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
@@ -492,7 +517,9 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
     // `+` concatenates strings and lists.
     if matches!(op, BinOp::Add) {
         match (&lhs, &rhs) {
-            (Value::Str(left), Value::Str(right)) => return Ok(Value::Str(format!("{left}{right}"))),
+            (Value::Str(left), Value::Str(right)) => {
+                return Ok(Value::Str(format!("{left}{right}")));
+            }
             (Value::List(left), Value::List(right)) => {
                 let mut joined = (**left).clone();
                 joined.extend((**right).iter().cloned());
@@ -551,15 +578,12 @@ fn value_eq(lhs: &Value, rhs: &Value) -> bool {
             tag == other && matches!(**payload, Value::Unit)
         }
         (Value::List(left), Value::List(right)) => {
-            left.len() == right.len()
-                && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
+            left.len() == right.len() && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
         }
         (Value::Record(left), Value::Record(right)) => record_eq(left, right),
         // Sum types are equal when they admit the same multiset of variant
         // tags, regardless of order.
-        (Value::Sum(left), Value::Sum(right)) => {
-            bijection(left, right, |a, b| a == b)
-        }
+        (Value::Sum(left), Value::Sum(right)) => bijection(left, right, |a, b| a == b),
         _ => false,
     }
 }
@@ -594,12 +618,19 @@ fn record_eq(left: &[Member], right: &[Member]) -> bool {
         return false;
     }
     let unlabeled = |members: &[Member]| -> Vec<Value> {
-        members.iter().filter(|(label, _)| label.is_none()).map(|(_, v)| v.clone()).collect()
+        members
+            .iter()
+            .filter(|(label, _)| label.is_none())
+            .map(|(_, v)| v.clone())
+            .collect()
     };
     let left_pos = unlabeled(left);
     let right_pos = unlabeled(right);
     if left_pos.len() != right_pos.len()
-        || !left_pos.iter().zip(right_pos.iter()).all(|(a, b)| value_eq(a, b))
+        || !left_pos
+            .iter()
+            .zip(right_pos.iter())
+            .all(|(a, b)| value_eq(a, b))
     {
         return false;
     }
@@ -607,7 +638,9 @@ fn record_eq(left: &[Member], right: &[Member]) -> bool {
     // duplicate labels can't share a partner.
     let left_lab = labeled_members(left);
     let right_lab = labeled_members(right);
-    bijection(&left_lab, &right_lab, |(ln, lv), (rn, rv)| ln == rn && value_eq(lv, rv))
+    bijection(&left_lab, &right_lab, |(ln, lv), (rn, rv)| {
+        ln == rn && value_eq(lv, rv)
+    })
 }
 
 fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
@@ -620,7 +653,10 @@ fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
 /// Comparisons yield the nullary sum constructors `True` / `False`, so they
 /// compose with match like any other tag.
 fn boolean(cond: bool) -> Value {
-    Value::Tagged(if cond { "True" } else { "False" }.into(), Box::new(Value::Unit))
+    Value::Tagged(
+        if cond { "True" } else { "False" }.into(),
+        Box::new(Value::Unit),
+    )
 }
 
 /// `recv . rhs` — project a record member or a directory child by name;

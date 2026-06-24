@@ -203,7 +203,10 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
                             '\\' => '\\',
                             '"' => '"',
                             '0' => '\0',
-                            other => anyhow::bail!("unknown string escape `\\{}`", other.escape_default()),
+                            other => anyhow::bail!(
+                                "unknown string escape `\\{}`",
+                                other.escape_default()
+                            ),
                         });
                     } else {
                         buf.push(chars[idx]);

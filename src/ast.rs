@@ -70,13 +70,16 @@ pub struct Field {
 ///   function-parameter list (`(n: Int) ->`), where it is a type hint for the
 ///   checker rather than a runtime dispatch guard. A bare arm `n: Circle ->`
 ///   still dispatches at runtime and leaves this false.
-/// At most one of `tag`/`lit` is set.
+/// - `ann` is the full annotation as a type expression (`List(a)`, `(a) -> b`),
+///   set whenever an annotation is present. The checker reads it; `tag` carries
+///   the simple-ident case for runtime dispatch. At most one of `tag`/`lit` is set.
 #[derive(Clone, Debug)]
 pub struct Param {
     pub bind: Option<String>,
     pub tag: Option<String>,
     pub lit: Option<Expr>,
     pub type_hint: bool,
+    pub ann: Option<Box<Expr>>,
 }
 
 /// One lambda case: `params -> body`. One param is a simple/match arm; several

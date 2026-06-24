@@ -97,10 +97,8 @@ type Subst = std::collections::HashMap<String, Type>;
 /// (mismatches are reported by `compatible` at the call site).
 fn unify(param: &Type, arg: &Type, subst: &mut Subst) {
     match (param, arg) {
-        (Type::Var(name), _) => {
-            if !matches!(arg, Type::Var(_) | Type::Unknown) {
-                subst.insert(name.clone(), arg.clone());
-            }
+        (Type::Var(name), _) if !matches!(arg, Type::Var(_) | Type::Unknown) => {
+            subst.insert(name.clone(), arg.clone());
         }
         (Type::List(p), Type::List(a)) => unify(p, a, subst),
         (Type::Fn(pa, pr), Type::Fn(aa, ar)) => {
@@ -121,11 +119,15 @@ fn apply_subst(ty: &Type, subst: &Subst) -> Type {
     match ty {
         Type::Var(name) => subst.get(name).cloned().unwrap_or_else(|| ty.clone()),
         Type::List(inner) => Type::List(Box::new(apply_subst(inner, subst))),
-        Type::Fn(arg, ret) => {
-            Type::Fn(Box::new(apply_subst(arg, subst)), Box::new(apply_subst(ret, subst)))
-        }
+        Type::Fn(arg, ret) => Type::Fn(
+            Box::new(apply_subst(arg, subst)),
+            Box::new(apply_subst(ret, subst)),
+        ),
         Type::Record(members) => Type::Record(
-            members.iter().map(|(label, ty)| (label.clone(), apply_subst(ty, subst))).collect(),
+            members
+                .iter()
+                .map(|(label, ty)| (label.clone(), apply_subst(ty, subst)))
+                .collect(),
         ),
         _ => ty.clone(),
     }
@@ -148,7 +150,9 @@ fn records_compatible(left: &[Member], right: &[Member]) -> bool {
                 .is_some_and(|(_, other_ty)| compatible(ty, other_ty))
         });
     }
-    left.iter().zip(right).all(|((_, a), (_, b))| compatible(a, b))
+    left.iter()
+        .zip(right)
+        .all(|((_, a), (_, b))| compatible(a, b))
 }
 
 /// An accumulated type error, with a human-readable message. (No spans yet —
@@ -212,7 +216,10 @@ impl Checker {
     }
 
     fn lookup(&self, name: &str) -> Option<Type> {
-        self.scope.iter().rev().find_map(|frame| frame.get(name).cloned())
+        self.scope
+            .iter()
+            .rev()
+            .find_map(|frame| frame.get(name).cloned())
     }
 
     fn error(&mut self, message: String) {
@@ -316,7 +323,9 @@ impl Checker {
                 let declared = self.type_of_annotation(ty);
                 let actual = self.infer(value);
                 if !compatible(&declared, &actual) {
-                    self.error(format!("ascription: value is {actual} but annotated {declared}"));
+                    self.error(format!(
+                        "ascription: value is {actual} but annotated {declared}"
+                    ));
                 }
                 declared
             }
@@ -431,18 +440,22 @@ impl Checker {
     /// Bind a lambda arm's parameters into the current frame and return the
     /// parameter type: a lone param's type, or a positional product for several.
     fn bind_params(&mut self, params: &[Param]) -> Type {
-        let param_type = |param: &Param| {
-            param.tag.as_deref().map(primitive_type).unwrap_or(Type::Unknown)
-        };
-        for param in params {
+        let types: Vec<Type> = params
+            .iter()
+            .map(|param| match &param.ann {
+                Some(ann) => self.type_of_annotation(ann),
+                None => Type::Unknown,
+            })
+            .collect();
+        for (param, ty) in params.iter().zip(&types) {
             if let Some(bind) = &param.bind {
-                self.bind(bind, param_type(param));
+                self.bind(bind, ty.clone());
             }
         }
-        match params {
+        match types.as_slice() {
             [] => Type::Unit,
-            [single] => param_type(single),
-            many => Type::Record(many.iter().map(|p| (None, param_type(p))).collect()),
+            [single] => single.clone(),
+            many => Type::Record(many.iter().map(|ty| (None, ty.clone())).collect()),
         }
     }
 
@@ -474,7 +487,9 @@ impl Checker {
             // `==` is structural over any matching kinds.
             BinOp::Eq => {
                 if !compatible(&left, &right) {
-                    self.error(format!("cannot compare {left} and {right} — different types"));
+                    self.error(format!(
+                        "cannot compare {left} and {right} — different types"
+                    ));
                 }
                 Type::Bool
             }
@@ -496,6 +511,32 @@ impl Checker {
             // PascalCase `Tag` → primitive/nominal; lowercase `Var` → type
             // variable. Both route through `primitive_type`, which keys on case.
             Expr::Tag(name) | Expr::Var(name) => primitive_type(name),
+            // Applied type constructor: `List(a)`, `Map(k, v)`. `List` is the
+            // built-in container with a dedicated `Type::List`; others stay
+            // nominal (the element types still recurse for nested annotations).
+            Expr::Apply(head, arg) => match head.as_ref() {
+                Expr::Tag(name) if name == "List" => {
+                    Type::List(Box::new(self.type_of_annotation(arg)))
+                }
+                Expr::Tag(name) => Type::Named(name.clone()),
+                _ => Type::Unknown,
+            },
+            // A function-type annotation `(a) -> b`, parsed as a single-arm
+            // lambda: the arm's param annotation is the argument type, its body
+            // the result type.
+            Expr::Lambda(arms) => match arms.as_slice() {
+                [arm] => {
+                    let arg = match arm.params.as_slice() {
+                        [param] => param
+                            .ann
+                            .as_deref()
+                            .map_or(Type::Unknown, |ann| self.type_of_annotation(ann)),
+                        _ => Type::Unknown,
+                    };
+                    Type::Fn(Box::new(arg), Box::new(self.type_of_annotation(&arm.body)))
+                }
+                _ => Type::Unknown,
+            },
             // `A | B | ...` — a sum; without a name we treat it as Unknown for
             // now (nominal sums are named at their binding site).
             Expr::Sum(_) => Type::Unknown,

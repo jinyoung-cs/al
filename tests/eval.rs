@@ -23,9 +23,14 @@ fn run(src: &str) -> String {
 /// prelude (std) resolves. `tag` names a unique file to avoid cross-test races.
 fn run_in_project(tag: &str, src: &str) -> String {
     let root = env!("CARGO_MANIFEST_DIR");
-    let path = std::path::Path::new(root).join("target").join(format!("snippet_{tag}.al"));
+    let path = std::path::Path::new(root)
+        .join("target")
+        .join(format!("snippet_{tag}.al"));
     std::fs::write(&path, src).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .arg(&path)
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "al exited non-zero: {}",
@@ -40,9 +45,19 @@ fn run_err(src: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("snippet.al");
     std::fs::write(&path, src).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
-    assert!(!output.status.success(), "expected failure, but it succeeded");
-    assert_eq!(output.status.code(), Some(1), "expected clean exit 1, not a crash");
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        !output.status.success(),
+        "expected failure, but it succeeded"
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "expected clean exit 1, not a crash"
+    );
     String::from_utf8(output.stderr).unwrap()
 }
 
@@ -66,7 +81,10 @@ fn check_mode(src: &str, strict: bool) -> (bool, String) {
         cmd.arg("--strict");
     }
     let output = cmd.arg(&path).output().unwrap();
-    (output.status.success(), String::from_utf8(output.stderr).unwrap())
+    (
+        output.status.success(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
 }
 
 #[test]
@@ -147,7 +165,10 @@ fn checker_resolves_sum_constructors() {
 fn checker_function_types() {
     // a single-param lambda has a known function type; arg is checked
     let (ok, err) = check("inc = (n: Int) -> n + 1\ninc(\"hi\")");
-    assert!(!ok && err.contains("does not match parameter"), "got: {err}");
+    assert!(
+        !ok && err.contains("does not match parameter"),
+        "got: {err}"
+    );
     // correct call passes
     assert!(check("inc = (n: Int) -> n + 1\ninc(5)").0);
     // the return type flows to the binding annotation
@@ -159,11 +180,27 @@ fn checker_function_types() {
 fn checker_resolves_type_variables() {
     // a lowercase type var in a signature resolves per call site: id(5) is Int
     let (ok, err) = check("id = (x: a) -> x: a\nbad = id(5): Str");
-    assert!(!ok && err.contains("Int") && err.contains("Str"), "got: {err}");
+    assert!(
+        !ok && err.contains("Int") && err.contains("Str"),
+        "got: {err}"
+    );
     // and the same identity resolves to Str for a Str argument
     assert!(check("id = (x: a) -> x: a\nok = id(\"hi\"): Str").0);
     // the resolved return flows to a binding annotation
     assert!(check("id = (x: a) -> x: a\nn: Int = id(5)").0);
+}
+
+#[test]
+fn checker_generic_containers() {
+    // List(a) annotation resolves its element type per call
+    let (ok, err) = check("f = (xs: List(a)) -> xs: List(a)\nbad = f([1,2,3]): List(Str)");
+    assert!(
+        !ok && err.contains("List(Int)") && err.contains("List(Str)"),
+        "got: {err}"
+    );
+    assert!(check("f = (xs: List(a)) -> xs: List(a)\nok = f([1,2,3]): List(Int)").0);
+    // a function-type parameter annotation parses and runs
+    assert!(check("apply = (f: (a) -> b, x: a) -> f(x): b\napply((n) -> n + 1, 5)").0);
 }
 
 #[test]
@@ -184,7 +221,10 @@ fn errors_are_clean_and_readable() {
 
     // type errors name the offending values and the valid operand types
     let err = run_err("1 + \"hi\"");
-    assert!(err.contains("two Ints") || err.contains("must be Int"), "got: {err}");
+    assert!(
+        err.contains("two Ints") || err.contains("must be Int"),
+        "got: {err}"
+    );
     // pure arithmetic on a non-int still says Int
     let err = run_err("1 * \"hi\"");
     assert!(err.contains("must be Int"), "got: {err}");
@@ -289,9 +329,15 @@ fn equality_is_bijective() {
 #[test]
 fn try_operator_propagation() {
     // ? unwraps Ok/Some
-    assert_eq!(run("f = () -> {\n  x = Ok(5)?\n  Ok(x + 1)\n}\nf(())"), "Ok 6");
+    assert_eq!(
+        run("f = () -> {\n  x = Ok(5)?\n  Ok(x + 1)\n}\nf(())"),
+        "Ok 6"
+    );
     // ? short-circuits Err to the enclosing function
-    assert_eq!(run("f = () -> {\n  x = Err(\"e\")?\n  Ok(x)\n}\nf(())"), "Err \"e\"");
+    assert_eq!(
+        run("f = () -> {\n  x = Err(\"e\")?\n  Ok(x)\n}\nf(())"),
+        "Err \"e\""
+    );
     // ? short-circuits None
     assert_eq!(run("f = () -> {\n  x = None?\n  Some(x)\n}\nf(())"), "None");
     // a real error is not masked by the ? catch
@@ -303,8 +349,14 @@ fn try_operator_propagation() {
 fn try_is_structural_by_tail_variant() {
     // ? generalizes to any sum: it exits on the tail (last) variant, unwraps
     // otherwise. Bool = True | False, so False is the exit case.
-    assert_eq!(run("f = () -> {\n  (1 < 2)?\n  Ok(\"passed\")\n}\nf(())"), "Ok \"passed\"");
-    assert_eq!(run("f = () -> {\n  (1 > 2)?\n  Ok(\"passed\")\n}\nf(())"), "False");
+    assert_eq!(
+        run("f = () -> {\n  (1 < 2)?\n  Ok(\"passed\")\n}\nf(())"),
+        "Ok \"passed\""
+    );
+    assert_eq!(
+        run("f = () -> {\n  (1 > 2)?\n  Ok(\"passed\")\n}\nf(())"),
+        "False"
+    );
 }
 
 #[test]
@@ -319,7 +371,10 @@ fn positional_projection_and_unit_arm() {
 #[test]
 fn record_field_with_bare_lambda() {
     // `label = var -> body` is a record field holding a lambda value.
-    assert_eq!(run("r = (inc = n -> n + 1, dbl = n -> n * 2)\nr.inc(10)"), "11");
+    assert_eq!(
+        run("r = (inc = n -> n + 1, dbl = n -> n * 2)\nr.inc(10)"),
+        "11"
+    );
     // a PascalCase tag is still a payload-binding match arm
     assert_eq!(run("Circle(5).(r: Circle -> r * 3)"), "15");
 }
@@ -328,7 +383,10 @@ fn record_field_with_bare_lambda() {
 fn lambda_as_non_last_argument() {
     // an unparenthesized lambda as a non-last argument parses (lambda value,
     // not a match arm)
-    assert_eq!(run("apply2 = (f, a, b) -> f(a, b)\napply2((x, y) -> x + y, 5, 6)"), "11");
+    assert_eq!(
+        run("apply2 = (f, a, b) -> f(a, b)\napply2((x, y) -> x + y, 5, 6)"),
+        "11"
+    );
     assert_eq!(run("use = (f, n) -> f(n)\nuse(x -> x * 2, 21)"), "42");
     // a genuine multi-arm match (all arms) is still a match
     assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
@@ -339,19 +397,31 @@ fn lambda_as_non_last_argument() {
 #[test]
 fn typed_arm_dispatches_by_kind() {
     // a constructor annotation does not swallow a primitive
-    assert_eq!(run(r#"f = v -> v.(n: Foo -> "foo", x -> "other")
-f(42)"#), "\"other\"");
+    assert_eq!(
+        run(r#"f = v -> v.(n: Foo -> "foo", x -> "other")
+f(42)"#),
+        "\"other\""
+    );
     // a primitive-kind annotation matches its kind
-    assert_eq!(run(r#"f = v -> v.(n: Int -> "int", x -> "other")
-f(42)"#), "\"int\"");
-    assert_eq!(run(r#"f = v -> v.(n: Str -> "str", x -> "other")
-f("hi")"#), "\"str\"");
+    assert_eq!(
+        run(r#"f = v -> v.(n: Int -> "int", x -> "other")
+f(42)"#),
+        "\"int\""
+    );
+    assert_eq!(
+        run(r#"f = v -> v.(n: Str -> "str", x -> "other")
+f("hi")"#),
+        "\"str\""
+    );
 }
 
 #[test]
 fn nullary_arm_rejects_payload() {
     // a bare-tag arm matches the nullary constructor, not a payload-carrying one
-    assert_eq!(run(r#"Foo(42).(Foo -> "nullary", f: Foo -> "payload")"#), "\"payload\"");
+    assert_eq!(
+        run(r#"Foo(42).(Foo -> "nullary", f: Foo -> "payload")"#),
+        "\"payload\""
+    );
     // but a Unit-carrying tag (comparison result) still matches the bare arm
     assert_eq!(run(r#"(1 < 2).(True -> "yes", False -> "no")"#), "\"yes\"");
 }
@@ -410,7 +480,10 @@ fn bare_tag_arms() {
 #[test]
 fn sum_type_declaration() {
     assert_eq!(run("Bool = True | False\nBool"), "True | False");
-    assert_eq!(run("Shape = Circle | Square | Triangle\nShape"), "Circle | Square | Triangle");
+    assert_eq!(
+        run("Shape = Circle | Square | Triangle\nShape"),
+        "Circle | Square | Triangle"
+    );
 }
 
 #[test]
@@ -491,8 +564,14 @@ fn native_string_builtins() {
 fn std_str_and_list_extras() {
     assert_eq!(run_in_project("flip", "std.str.flip(\"abc\")"), "\"cba\"");
     assert_eq!(run_in_project("rep", "std.str.rep(\"=\", 3)"), "\"===\"");
-    assert_eq!(run_in_project("prod", "std.list.product([1, 2, 3, 4])"), "24");
-    assert_eq!(run_in_project("count", "std.list.count([1, 2, 3, 4], std.math.even)"), "2");
+    assert_eq!(
+        run_in_project("prod", "std.list.product([1, 2, 3, 4])"),
+        "24"
+    );
+    assert_eq!(
+        run_in_project("count", "std.list.count([1, 2, 3, 4], std.math.even)"),
+        "2"
+    );
 }
 
 #[test]
@@ -501,7 +580,10 @@ fn dumb_by_default_without_prelude() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("x.al");
     std::fs::write(&path, "std.math.gcd(4)(6)").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .arg(&path)
+        .output()
+        .unwrap();
     assert!(!output.status.success(), "std resolved without a prelude");
 }
 
@@ -511,7 +593,10 @@ fn multifolder_project() {
     // project's own subdirectories resolve ambiently (not pod-gated).
     let root = env!("CARGO_MANIFEST_DIR");
     let path = format!("{root}/examples/realcalc/main.al");
-    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .arg(&path)
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "realcalc failed: {}",
