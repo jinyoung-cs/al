@@ -3,7 +3,7 @@
 
 // `for` applies body to each element for its effect, returns Unit — the
 // functional shape of "for x in xs: body".
-for = (xs, body) -> xs.empty.(
+for = (xs: List, body: Fn) -> xs.empty.(
   True  -> (),
   False -> {
     body(xs.first)
@@ -14,7 +14,7 @@ for = (xs, body) -> xs.empty.(
 each = for      // alias
 
 // take / drop the first n elements.
-take = (xs, n: Int) -> (n == 0).(
+take = (xs: List, n: Int) -> (n == 0).(
   True  -> [],
   False -> xs.empty.(
     True  -> [],
@@ -22,7 +22,7 @@ take = (xs, n: Int) -> (n == 0).(
   )
 )
 
-drop = (xs, n: Int) -> (n == 0).(
+drop = (xs: List, n: Int) -> (n == 0).(
   True  -> xs,
   False -> xs.empty.(
     True  -> [],
@@ -31,35 +31,35 @@ drop = (xs, n: Int) -> (n == 0).(
 )
 
 // last element.
-last = (xs) -> xs.rest.empty.(
+last = (xs: List) -> xs.rest.empty.(
   True  -> xs.first,
   False -> xs.rest.last
 )
 
-any = (xs, pred) -> {
+any = (xs: List, pred: Fn) -> {
   xs.empty ? False
   pred(xs.first) ? True
   xs.rest.any(pred)
 }
 
-all = (xs, pred) -> {
+all = (xs: List, pred: Fn) -> {
   xs.empty ? True
   not(pred(xs.first)) ? False
   xs.rest.all(pred)
 }
 
 // count elements satisfying a predicate.
-count = (xs, pred) -> xs.fold(0, (acc, x) -> pred(x).(
+count = (xs: List, pred: Fn) -> xs.fold(0, (acc, x) -> pred(x).(
   True  -> acc + 1,
   False -> acc
 ))
 
 // numeric sum / product via fold.
-total = (xs) -> xs.fold(0, (acc, x) -> acc + x)
-product = (xs) -> xs.fold(1, (acc, x) -> acc * x)
+total = (xs: List) -> xs.fold(0, (acc, x) -> acc + x)
+product = (xs: List) -> xs.fold(1, (acc, x) -> acc * x)
 
 // zip two lists into a list of pair records, truncating to the shorter.
-zip = (xs, ys) -> xs.empty.(
+zip = (xs: List, ys: List) -> xs.empty.(
   True  -> [],
   False -> ys.empty.(
     True  -> [],

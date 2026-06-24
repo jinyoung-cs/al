@@ -10,7 +10,7 @@ int_show  = (show: (n) -> "Int(" + show(n) + ")")
 bool_show = (show: (b) -> b.(True -> "yes", False -> "no"))
 
 // generic over a Show dictionary: pass the dict, then the value.
-display = (dict, x) -> dict.show(x)
+display = (dict: Record, x: A) -> dict.show(x)
 
 // ── trait Ord: compare two values ────────────────────────────────────
 int_ord = (
@@ -19,7 +19,7 @@ int_ord = (
 )
 
 // generic min over any Ord dictionary.
-min_by = (ord, a, b) -> ord.lt(a, b).(True -> a, False -> b)
+min_by = (ord: Record, a: A, b: A) -> ord.lt(a, b).(True -> a, False -> b)
 
 // ── use them ─────────────────────────────────────────────────────────
 shown_int  = display(int_show, 42)

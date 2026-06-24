@@ -7,7 +7,7 @@
 //           factor = Num | Open expr Close
 
 // a factor: a number, or a parenthesized expression.
-factor = (toks) -> toks.first.(
+factor = (toks: List) -> toks.first.(
   n: Num -> (value: n, rest: toks.rest),
   Open   -> {
     inner = toks.rest.expr
@@ -17,12 +17,12 @@ factor = (toks) -> toks.first.(
 )
 
 // a term: factors joined by `*`.
-term = (toks) -> {
+term = (toks: List) -> {
   left = toks.factor
   more_term(left.value, left.rest)
 }
 
-more_term = (acc, toks) -> {
+more_term = (acc: Int, toks: List) -> {
   toks.empty ? (value: acc, rest: toks)
   toks.first.(
     Times -> {
@@ -34,12 +34,12 @@ more_term = (acc, toks) -> {
 }
 
 // an expr: terms joined by `+`.
-expr = (toks) -> {
+expr = (toks: List) -> {
   left = toks.term
   more_expr(left.value, left.rest)
 }
 
-more_expr = (acc, toks) -> {
+more_expr = (acc: Int, toks: List) -> {
   toks.empty ? (value: acc, rest: toks)
   toks.first.(
     Plus -> {
@@ -51,6 +51,6 @@ more_expr = (acc, toks) -> {
 }
 
 // public entry: token list -> value.
-eval = (toks) -> toks.expr.value
+eval = (toks: List) -> toks.expr.value
 
 factor, term, more_term, expr, more_expr, eval

@@ -1,5 +1,5 @@
 // arithmetic
-add = (a, b) -> a + b
+add = (a: Int, b: Int) -> a + b
 sum = add(6, 4)
 
 // records + projection
@@ -7,7 +7,7 @@ point = (x: 3, y: 4)
 dist_sq = point.x ^ 2 + point.y ^ 2
 
 // reverse-apply pipe
-inc = (n) -> n + 1
+inc = (n: Int) -> n + 1
 piped = 10.inc.inc
 
 // sums + match (a product of handler arms, eliminated by calling)
@@ -16,7 +16,7 @@ circle_area = Circle(5).area
 square_area = Square(4).area
 
 // comparison yields True/False tags — conditionals are just match
-fact = (n) -> (n > 1).(
+fact = (n: Int) -> (n > 1).(
   True  -> n * fact(n - 1),
   False -> 1
 )

@@ -5,7 +5,7 @@
 Token = Num | Add | Sub | Mul | Div
 
 // apply an operator token to two operands.
-apply = (op, a, b) -> op.(
+apply = (op: Token, a: Int, b: Int) -> op.(
   Add -> a + b,
   Sub -> a - b,
   Mul -> a * b,

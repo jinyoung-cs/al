@@ -83,6 +83,45 @@ fn strict_requires_param_types_on_bound_functions() {
 }
 
 #[test]
+fn all_library_and_examples_pass_strict() {
+    // The whole shipped corpus (std + every example) must keep passing
+    // --strict: every bound function annotates its parameters.
+    let root = env!("CARGO_MANIFEST_DIR");
+    let files = [
+        "std/core.al",
+        "std/list.al",
+        "std/math.al",
+        "std/str.al",
+        "examples/calc/eval.al",
+        "examples/calc/token.al",
+        "examples/calc/main.al",
+        "examples/realcalc/lex/scan.al",
+        "examples/realcalc/parse/expr.al",
+        "examples/realcalc/main.al",
+        "examples/tour/main.al",
+        "examples/fizzbuzz/main.al",
+        "examples/shapes/main.al",
+        "examples/strdemo/main.al",
+        "examples/traits/main.al",
+        "examples/use_std/main.al",
+    ];
+    for file in files {
+        let path = format!("{root}/{file}");
+        let output = Command::new(env!("CARGO_BIN_EXE_al"))
+            .arg("check")
+            .arg("--strict")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{file} fails --strict: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
 fn checker_catches_contradictions() {
     let (ok, err) = check("x: Int = \"hi\"");
     assert!(!ok && err.contains("declared Int but value is Str"), "got: {err}");

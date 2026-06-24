@@ -796,6 +796,9 @@ fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
         (Some(tag), Some(_), value) if !is_tagged(value) && primitive_matches(tag, value) => {
             value.clone()
         }
+        // A type-hint annotation (from a parenthesized param list) that didn't
+        // match a constructor or primitive kind is gradual — bind the value as-is.
+        (Some(_), Some(_), value) if param.type_hint => value.clone(),
         (Some(_), Some(_), _) => return None,
         // `True` — nullary tag pattern, no binder. Matches a bare constructor
         // or a tag carrying Unit (e.g. comparison results), but NOT a tag with

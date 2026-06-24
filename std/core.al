@@ -9,14 +9,14 @@
 // True / False are nullary sum constructors produced by `== < >`.
 Bool = True | False
 
-not = (b) -> b.(True -> False, False -> True)
-and = (a, b) -> a.(True -> b, False -> False)
-or  = (a, b) -> a.(True -> True, False -> b)
+not = (b: Bool) -> b.(True -> False, False -> True)
+and = (a: Bool, b: Bool) -> a.(True -> b, False -> False)
+or  = (a: Bool, b: Bool) -> a.(True -> True, False -> b)
 
 // `>=`, `<=`, `!=` derived from the primitive comparisons.
-gte = (a, b) -> not(a < b)
-lte = (a, b) -> not(a > b)
-neq = (a, b) -> not(a == b)
+gte = (a: A, b: A) -> not(a < b)
+lte = (a: A, b: A) -> not(a > b)
+neq = (a: A, b: A) -> not(a == b)
 
 // ── Result / Option ──────────────────────────────────────────────────
 // Sum types for fallible/optional values. `expr?` early-exits on the tail
@@ -25,24 +25,24 @@ Result = Ok | Err
 Option = Some | None
 
 // unwrap with a fallback.
-or_else = (opt, fallback) -> opt.(
+or_else = (opt: Option, fallback: A) -> opt.(
   s: Some -> s,
   None    -> fallback
 )
 
 // map over the success/present case.
-map_ok = (res, f) -> res.(
+map_ok = (res: Result, f: Fn) -> res.(
   v: Ok  -> Ok(f(v)),
   e: Err -> Err(e)
 )
 
 // ── List ────────────────────────────────────────────────────────────
-map = (xs, f) -> xs.empty.(
+map = (xs: List, f: Fn) -> xs.empty.(
   True  -> [],
   False -> prepend(f(xs.first), xs.rest.map(f))
 )
 
-filter = (xs, pred) -> xs.empty.(
+filter = (xs: List, pred: Fn) -> xs.empty.(
   True  -> [],
   False -> {
     kept = xs.rest.filter(pred)
@@ -51,19 +51,19 @@ filter = (xs, pred) -> xs.empty.(
   }
 )
 
-fold = (xs, acc, f) -> xs.empty.(
+fold = (xs: List, acc: A, f: Fn) -> xs.empty.(
   True  -> acc,
   False -> xs.rest.fold(f(acc, xs.first), f)
 )
 
-reverse = (xs) -> xs.fold([], (acc, x) -> prepend(x, acc))
+reverse = (xs: List) -> xs.fold([], (acc, x) -> prepend(x, acc))
 
-sum_list = (xs) -> xs.fold(0, (acc, x) -> acc + x)
+sum_list = (xs: List) -> xs.fold(0, (acc, x) -> acc + x)
 
-length = (xs) -> xs.fold(0, (acc, x) -> acc + 1)
+length = (xs: List) -> xs.fold(0, (acc, x) -> acc + 1)
 
 // range(a, b) -> [a, a+1, ..., b-1]
-range = (a, b) -> (a < b).(
+range = (a: Int, b: Int) -> (a < b).(
   True  -> prepend(a, range(a + 1, b)),
   False -> []
 )

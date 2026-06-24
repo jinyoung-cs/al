@@ -4,7 +4,7 @@
 
 Shape = Circle | Rectangle | Triangle
 
-area = (shape) -> shape.(
+area = (shape: Shape) -> shape.(
   radius: Circle  -> 3 * radius * radius,
   rect: Rectangle -> rect.w * rect.h,
   tri: Triangle   -> tri.base * tri.height / 2

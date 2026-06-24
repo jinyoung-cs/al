@@ -240,9 +240,9 @@ impl Parser {
             // `() -> body` is a nullary lambda — one Unit parameter.
             let mut params = Vec::new();
             if !matches!(self.peek(), Tok::RParen) {
-                params.push(self.param()?);
+                params.push(self.param_hint()?);
                 while self.eat(&Tok::Comma) {
-                    params.push(self.param()?);
+                    params.push(self.param_hint()?);
                 }
             }
             self.expect(&Tok::RParen)?;
@@ -263,7 +263,7 @@ impl Parser {
             };
             self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
-            let param = Param { bind: None, tag: None, lit: Some(lit) };
+            let param = Param { bind: None, tag: None, lit: Some(lit), type_hint: false };
             return Ok(Some(Arm { params: vec![param], body: Box::new(body) }));
         }
 
@@ -296,8 +296,20 @@ impl Parser {
     }
 
     /// One parameter: `name`, `name: Tag` (PascalCase head with no binder is a
-    /// nullary tag pattern, e.g. `True`).
+    /// nullary tag pattern, e.g. `True`). The annotation is a runtime dispatch
+    /// guard (`type_hint: false`).
     fn param(&mut self) -> anyhow::Result<Param> {
+        self.param_inner(false)
+    }
+
+    /// Like `param`, but marks the annotation as a type hint (`type_hint: true`)
+    /// so the runtime treats it as a gradual annotation rather than a dispatch guard.
+    /// Used for parenthesized function-parameter lists `(name: Type) ->`.
+    fn param_hint(&mut self) -> anyhow::Result<Param> {
+        self.param_inner(true)
+    }
+
+    fn param_inner(&mut self, type_hint: bool) -> anyhow::Result<Param> {
         let Tok::Ident(name) = self.bump() else {
             anyhow::bail!("expected parameter name");
         };
@@ -305,18 +317,18 @@ impl Parser {
             let Tok::Ident(tag) = self.bump() else {
                 anyhow::bail!("expected type/tag after ':' in parameter");
             };
-            return Ok(Param { bind: Some(name), tag: Some(tag), lit: None });
+            return Ok(Param { bind: Some(name), tag: Some(tag), lit: None, type_hint });
         }
         // `_` is the wildcard — matches anything, binds nothing.
         if name == "_" {
-            return Ok(Param { bind: None, tag: None, lit: None });
+            return Ok(Param { bind: None, tag: None, lit: None, type_hint: false });
         }
         // PascalCase, no annotation => a nullary tag pattern (`True ->`).
         match name.chars().next() {
             Some(first) if first.is_uppercase() => {
-                Ok(Param { bind: None, tag: Some(name), lit: None })
+                Ok(Param { bind: None, tag: Some(name), lit: None, type_hint: false })
             }
-            _ => Ok(Param { bind: Some(name), tag: None, lit: None }),
+            _ => Ok(Param { bind: Some(name), tag: None, lit: None, type_hint: false }),
         }
     }
 

@@ -3,7 +3,7 @@
 
 // fold each token onto a stack (a list, first = top).
 // number → push it; operator → pop two, apply, push result.
-step = (stack, tok) -> tok.(
+step = (stack: List, tok: Token) -> tok.(
   n: Num -> prepend(n, stack),
   op -> {
     b = stack.first
@@ -14,6 +14,6 @@ step = (stack, tok) -> tok.(
 )
 
 // evaluate a token list to a single number (top of the final stack).
-run = (tokens) -> tokens.fold([], step).first
+run = (tokens: List) -> tokens.fold([], step).first
 
 step, run

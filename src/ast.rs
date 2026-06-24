@@ -59,15 +59,20 @@ pub struct Field {
 
 /// One parameter / match pattern of a lambda arm.
 /// - `bind` is the bound name (`_` is the wildcard: no bind, matches anything).
-/// - `tag` matches a sum constructor (`r: Circle`).
+/// - `tag` matches a sum constructor (`r: Circle`), or names a type (`n: Int`).
 /// - `lit` matches a literal value by equality (`"+" -> ...`, `0 -> ...`) — a
 ///   singleton member, like a nullary constructor.
+/// - `type_hint` is true when the annotation comes from a parenthesized
+///   function-parameter list (`(n: Int) ->`), where it is a type hint for the
+///   checker rather than a runtime dispatch guard. A bare arm `n: Circle ->`
+///   still dispatches at runtime and leaves this false.
 /// At most one of `tag`/`lit` is set.
 #[derive(Clone, Debug)]
 pub struct Param {
     pub bind: Option<String>,
     pub tag: Option<String>,
     pub lit: Option<Expr>,
+    pub type_hint: bool,
 }
 
 /// One lambda case: `params -> body`. One param is a simple/match arm; several
