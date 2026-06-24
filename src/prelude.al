@@ -14,6 +14,22 @@ gte = (a, b) -> not(a < b)
 lte = (a, b) -> not(a > b)
 neq = (a, b) -> not(a == b)
 
+// ── Result / Option ──────────────────────────────────────────────────
+// Sum types for fallible/optional values. `expr?` unwraps Ok/Some or
+// short-circuits the enclosing function with Err/None.
+Result = Ok | Err
+Option = Some | None
+
+// unwrap with a fallback.
+or_else = (opt, fallback) -> opt.(
+  s: Some -> s,
+  None -> fallback)
+
+// map over the success/present case.
+map_ok = (f, res) -> res.(
+  v: Ok -> Ok(f(v)),
+  e: Err -> Err(e))
+
 // ── List ────────────────────────────────────────────────────────────
 map = (f, xs) -> empty(xs).(
   True -> [],

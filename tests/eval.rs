@@ -157,6 +157,19 @@ fn equality_is_bijective() {
 }
 
 #[test]
+fn try_operator_propagation() {
+    // ? unwraps Ok/Some
+    assert_eq!(run("f = () -> {\n  x = Ok(5)?\n  Ok(x + 1)\n}\nf(())"), "Ok 6");
+    // ? short-circuits Err to the enclosing function
+    assert_eq!(run("f = () -> {\n  x = Err(\"e\")?\n  Ok(x)\n}\nf(())"), "Err \"e\"");
+    // ? short-circuits None
+    assert_eq!(run("f = () -> {\n  x = None?\n  Some(x)\n}\nf(())"), "None");
+    // a real error is not masked by the ? catch
+    let err = run_err("f = () -> {\n  x = head([])\n  Ok(x)\n}\nf(())");
+    assert!(err.contains("head of empty list"), "got: {err}");
+}
+
+#[test]
 fn positional_projection_and_unit_arm() {
     // .0/.1 project unlabeled record members by index
     assert_eq!(run("pair = (10, 20)\npair.0"), "10");

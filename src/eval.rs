@@ -408,6 +408,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
         Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
         Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
+        Expr::Try(inner) => eval_try(eval(inner, env)?),
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, value) => {
@@ -605,6 +606,27 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
     apply(eval(rhs, env)?, receiver)
 }
 
+thread_local! {
+    /// The Err/None value of a `?` propagation in flight. `Value` holds `Rc`
+    /// (not Send), so it can't ride inside an `anyhow::Error`; instead `?`
+    /// parks the value here and raises a marker error, and the enclosing
+    /// closure call takes it back out.
+    static PROPAGATING: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `expr?` — unwrap `Ok(v)`/`Some(v)` to `v`; on `Err`/`None`, park the value
+/// and raise the propagation marker for the enclosing closure to catch.
+fn eval_try(value: Value) -> anyhow::Result<Value> {
+    match value {
+        Value::Tagged(tag, payload) if tag == "Ok" || tag == "Some" => Ok(*payload),
+        short @ (Value::Tagged(_, _) | Value::Ctor(_)) => {
+            PROPAGATING.with(|cell| *cell.borrow_mut() = Some(short));
+            anyhow::bail!("__propagate__")
+        }
+        other => anyhow::bail!("`?` expects Ok/Err or Some/None, found {other}"),
+    }
+}
+
 fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
     match head {
         Value::Native(_, func) => func(arg),
@@ -615,7 +637,15 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
                     continue;
                 };
                 let _frame = DepthGuard::enter(&scope.ctx)?;
-                return eval(&arm.body, &scope);
+                // A `?` propagation from the body becomes this call's result:
+                // the parked Err/None flows out as the enclosing function's value.
+                return match eval(&arm.body, &scope) {
+                    Err(error) => match PROPAGATING.with(|cell| cell.borrow_mut().take()) {
+                        Some(value) => Ok(value),
+                        None => Err(error),
+                    },
+                    ok => ok,
+                };
             }
             anyhow::bail!("no matching case for argument {arg}")
         }

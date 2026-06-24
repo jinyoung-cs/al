@@ -24,6 +24,9 @@ pub enum Expr {
     Apply(Box<Expr>, Box<Expr>),
     /// `recv . field-or-fn` — project if member exists, else reverse-apply.
     Dot(Box<Expr>, Box<Expr>),
+    /// `expr?` — unwrap Ok/Some, or short-circuit the enclosing function with
+    /// the Err/None.
+    Try(Box<Expr>),
     /// `label = value` and `label: Type = value`; type is parsed, ignored.
     Bind(String, Box<Expr>),
     /// `{ e1; e2; ... }` — last expression is the value.

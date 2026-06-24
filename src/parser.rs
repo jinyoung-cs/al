@@ -382,6 +382,8 @@ impl Parser {
             if self.eat(&Tok::Dot) {
                 let rhs = self.atom()?;
                 expr = Expr::Dot(Box::new(expr), Box::new(rhs));
+            } else if self.eat(&Tok::Question) {
+                expr = Expr::Try(Box::new(expr));
             } else if self.starts_atom() {
                 let arg = self.atom()?;
                 expr = Expr::Apply(Box::new(expr), Box::new(arg));

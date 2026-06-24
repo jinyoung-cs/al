@@ -180,6 +180,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "try_expr"
+        },
+        {
+          "type": "SYMBOL",
           "name": "lambda_expr"
         },
         {
@@ -456,6 +460,27 @@
         ]
       }
     },
+    "try_expr": {
+      "type": "PREC_LEFT",
+      "value": 9,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "value",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_expr"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "?"
+          }
+        ]
+      }
+    },
     "lambda_expr": {
       "type": "PREC_RIGHT",
       "value": 2,
@@ -466,8 +491,17 @@
             "type": "FIELD",
             "name": "pattern",
             "content": {
-              "type": "SYMBOL",
-              "name": "_pattern"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_pattern"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "param_list"
+                }
+              ]
             }
           },
           {
@@ -481,6 +515,56 @@
               "type": "SYMBOL",
               "name": "_expr"
             }
+          }
+        ]
+      }
+    },
+    "param_list": {
+      "type": "PREC_DYNAMIC",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "("
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_pattern"
+                  },
+                  {
+                    "type": "REPEAT",
+                    "content": {
+                      "type": "SEQ",
+                      "members": [
+                        {
+                          "type": "STRING",
+                          "value": ","
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "_pattern"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "STRING",
+            "value": ")"
           }
         ]
       }
@@ -976,6 +1060,44 @@
     [
       "binding",
       "sum_type_expr"
+    ],
+    [
+      "param_list",
+      "paren_expr"
+    ],
+    [
+      "param_list",
+      "paren_expr",
+      "match_arms_expr"
+    ],
+    [
+      "param_list",
+      "record_expr"
+    ],
+    [
+      "tag_pattern",
+      "_atom"
+    ],
+    [
+      "bind_pattern",
+      "_atom"
+    ],
+    [
+      "typed_pattern",
+      "field"
+    ],
+    [
+      "param_list",
+      "unit"
+    ],
+    [
+      "typed_pattern",
+      "_atom"
+    ],
+    [
+      "typed_pattern",
+      "field",
+      "_atom"
     ]
   ],
   "precedences": [],

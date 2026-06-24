@@ -44,6 +44,16 @@ module.exports = grammar({
     [$.record_expr],
     // `TypeIdent =` — PascalCase binding vs expression
     [$.binding, $.sum_type_expr],
+    // `(a, b) ->` param list vs `(expr)` / record / match-arms
+    [$.param_list, $.paren_expr],
+    [$.param_list, $.paren_expr, $.match_arms_expr],
+    [$.param_list, $.record_expr],
+    [$.tag_pattern, $._atom],
+    [$.bind_pattern, $._atom],
+    [$.typed_pattern, $.field],
+    [$.param_list, $.unit],
+    [$.typed_pattern, $._atom],
+    [$.typed_pattern, $.field, $._atom],
   ],
 
   rules: {
@@ -95,6 +105,7 @@ module.exports = grammar({
       $.unary_expr,
       $.application,
       $.dot_expr,
+      $.try_expr,
       $.lambda_expr,
       $._atom,
     ),
@@ -121,10 +132,20 @@ module.exports = grammar({
       field('field', $._expr),
     )),
 
+    // `expr?` — try/propagate postfix.
+    try_expr: $ => prec.left(9, seq(field('value', $._expr), '?')),
+
     lambda_expr: $ => prec.right(2, seq(
-      field('pattern', $._pattern),
+      field('pattern', choice($._pattern, $.param_list)),
       '->',
       field('body', $._expr),
+    )),
+
+    // `(a, b: T)` / `()` — a parenthesized product-destructuring parameter list.
+    param_list: $ => prec.dynamic(1, seq(
+      '(',
+      optional(seq($._pattern, repeat(seq(',', $._pattern)))),
+      ')',
     )),
 
     // ──────────────────────────────────────────────────────────────────

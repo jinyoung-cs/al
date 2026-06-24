@@ -27,8 +27,8 @@
 ; distinctly from value math, reinforcing the symbol layer
 ["->" "|" ":"] @keyword
 ["," ] @punctuation.delimiter
-; binding + projection
-["=" "."] @operator
+; binding + projection + try
+["=" "." "?"] @operator
 
 ; ── three bracket families, visibly distinct ─────────────────────────
 ["(" ")"] @operator
