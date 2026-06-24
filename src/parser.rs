@@ -211,7 +211,15 @@ impl Parser {
     /// (`(a, b) -> ...`) is a complete expression, so it becomes a field value
     /// rather than a match arm — it can sit alongside other product members.
     fn segment(&mut self) -> anyhow::Result<Segment> {
-        if matches!(self.peek(), Tok::Ident(_))
+        // An arm headed by an ident (`n ->`, `x: Tag ->`) or by a parenthesized
+        // parameter list (`(a, b) ->`) is a match-arm segment. Detecting the
+        // paren form here keeps `((a,b) -> x, c -> y)` a match, consistent with
+        // bare-ident arms.
+        let paren_arm = matches!(self.peek(), Tok::LParen)
+            && self
+                .matching_paren(self.pos)
+                .is_some_and(|end| matches!(self.toks.get(end + 1), Some(Tok::Arrow)));
+        if (matches!(self.peek(), Tok::Ident(_)) || paren_arm)
             && let Some(arm) = self.try_arm()?
         {
             return Ok(Segment::Arm(arm));

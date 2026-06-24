@@ -172,6 +172,8 @@ fn lambda_as_non_last_argument() {
     assert_eq!(run("map(x -> x * 2, [1, 2, 3])"), "[2, 4, 6]");
     // a genuine multi-arm match (all arms) is still a match
     assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
+    // a paren-param arm mixed with ident arms still forms a match
+    assert_eq!(run("m = ((a) -> a + 1, (b) -> b + 2)\nm(10)"), "11");
 }
 
 #[test]
