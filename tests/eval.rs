@@ -354,6 +354,51 @@ fn equality_is_bijective() {
 }
 
 #[test]
+fn capture_group_restricts_closure() {
+    // an explicit `[x]` group captures x by value
+    assert_eq!(run("x = 10\nf = [x](n: Int) -> x + n: Int\nf(5)"), "15");
+    // builtins remain reachable under a restricted capture
+    assert_eq!(
+        run("x = 7\nf = [x](n: Int) -> { print(x) }: Unit\nf(0)"),
+        "7"
+    );
+    // capturing a name that is not in scope is an error
+    let err = run_err("f = [ghost](n: Int) -> n: Int\nf(5)");
+    assert!(
+        err.contains("capture `ghost` is not in scope"),
+        "got: {err}"
+    );
+    // a list literal in argument position is still a list, not a capture group
+    assert_eq!(run("[1, 2, 3].map((n) -> n * 2)"), "[2, 4, 6]");
+}
+
+#[test]
+fn capture_group_omitting_a_local_is_unbound() {
+    // a `[]` group that omits a needed local makes it unbound — the group's
+    // completeness is self-enforcing (omit it and the reference fails).
+    let err = run_err(
+        "outer = (k: Int) -> {\n  bad = [](n: Int) -> k + n: Int\n  bad(5)\n}: Int\nouter(10)",
+    );
+    assert!(err.contains("unbound variable k"), "got: {err}");
+    // including the capture works
+    assert_eq!(
+        run(
+            "outer = (k: Int) -> {\n  good = [k](n: Int) -> k + n: Int\n  good(5)\n}: Int\nouter(10)"
+        ),
+        "15"
+    );
+}
+
+#[test]
+fn capture_group_thunk_is_lazy() {
+    // `[caps]() -> body` is a thunk: it captures by value and runs when forced,
+    // even after the enclosing function has returned.
+    let src = "make = (seed: Int) -> {\n  thunk = [seed]() -> seed * 2: Int\n  thunk\n}: Int\n\
+               forced = make(21)\nforced(())";
+    assert_eq!(run(src), "42");
+}
+
+#[test]
 fn try_operator_propagation() {
     // ? unwraps Ok/Some
     assert_eq!(

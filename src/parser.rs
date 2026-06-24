@@ -288,6 +288,85 @@ impl Parser {
     ///   `(a, b: T, ...) -> ...`  product-destructuring parameter list
     /// Consumes nothing if the lookahead is not an arm.
     fn try_arm(&mut self) -> anyhow::Result<Option<Arm>> {
+        // Explicit capture group `[a, b]` before the params. Present only when
+        // the matching `]` is followed by an arm head — a bare list `[1, 2]` is
+        // never followed by `(params) ->` or `ident ->`, so there is no clash.
+        let captures = if matches!(self.peek(), Tok::LBracket) && self.capture_group_ahead() {
+            Some(self.capture_group()?)
+        } else {
+            None
+        };
+        let mut arm = match self.try_arm_inner()? {
+            Some(arm) => arm,
+            // A capture group with no arm body is a parse error — we already
+            // committed to consuming it above (only when an arm head follows).
+            None if captures.is_some() => {
+                anyhow::bail!("expected a lambda after a capture group `[...]`")
+            }
+            None => return Ok(None),
+        };
+        arm.captures = captures;
+        Ok(Some(arm))
+    }
+
+    /// Whether a `[` at the cursor opens a capture group (vs. a list literal):
+    /// true when the matching `]` is followed by an arm head — `(`, `()`, or an
+    /// `ident` that begins a `->`/`: Tag ->` arm.
+    fn capture_group_ahead(&self) -> bool {
+        let Some(close) = self.matching_bracket(self.pos) else {
+            return false;
+        };
+        match self.toks.get(close + 1) {
+            Some(Tok::LParen) => true,
+            Some(Tok::Ident(_)) => {
+                matches!(self.toks.get(close + 2), Some(Tok::Arrow | Tok::Colon))
+            }
+            _ => false,
+        }
+    }
+
+    /// Parse `[a, b, c]` into the capture name list. An empty group `[]` is
+    /// valid — it captures nothing beyond the root scope.
+    fn capture_group(&mut self) -> anyhow::Result<Vec<String>> {
+        self.expect(&Tok::LBracket)?;
+        let mut names = Vec::new();
+        if !matches!(self.peek(), Tok::RBracket) {
+            loop {
+                let Tok::Ident(name) = self.bump() else {
+                    anyhow::bail!("expected a capture name in `[...]`");
+                };
+                names.push(name);
+                if !self.eat(&Tok::Comma) {
+                    break;
+                }
+            }
+        }
+        self.expect(&Tok::RBracket)?;
+        Ok(names)
+    }
+
+    /// Index of the `]` matching the `[` at `open`, by a local bracket-depth
+    /// scan (only parens are precomputed). Capture groups are short, so the
+    /// scan is cheap; nesting of any bracket kind is balanced correctly.
+    fn matching_bracket(&self, open: usize) -> Option<usize> {
+        let mut depth = 0i32;
+        for (offset, tok) in self.toks[open..].iter().enumerate() {
+            match tok {
+                Tok::LBracket => depth += 1,
+                Tok::RBracket => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(open + offset);
+                    }
+                }
+                Tok::Eof => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn try_arm_inner(&mut self) -> anyhow::Result<Option<Arm>> {
         // Parenthesized parameter list: `(params) ->` or `(params): Ret ->`.
         if matches!(self.peek(), Tok::LParen)
             && let Some(end) = self.matching_paren(self.pos)
@@ -306,6 +385,7 @@ impl Parser {
             self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
             return Ok(Some(Arm {
+                captures: None,
                 params,
                 body: Box::new(body),
             }));
@@ -331,6 +411,7 @@ impl Parser {
                 ann: None,
             };
             return Ok(Some(Arm {
+                captures: None,
                 params: vec![param],
                 body: Box::new(body),
             }));
@@ -354,6 +435,7 @@ impl Parser {
             self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
             return Ok(Some(Arm {
+                captures: None,
                 params: vec![param],
                 body: Box::new(body),
             }));
@@ -459,6 +541,7 @@ impl Parser {
             ann: Some(Box::new(head)),
         };
         Ok(Expr::Lambda(vec![Arm {
+            captures: None,
             params: vec![param],
             body: Box::new(result),
         }]))

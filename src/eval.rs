@@ -133,6 +133,29 @@ impl Env {
         }
     }
 
+    /// A closure environment restricted to an explicit capture group: a fresh
+    /// scope parented at the *root* (so builtins, prelude, and ambient modules
+    /// still resolve) pre-filled with each named capture resolved by value from
+    /// this env. A name that resolves to neither a local nor the root is an
+    /// error — you cannot capture what is not in scope.
+    fn restricted(&self, names: &[String]) -> anyhow::Result<Env> {
+        let scope = Scope {
+            vars: Default::default(),
+            parent: Some(Rc::clone(&self.ctx.root_scope)),
+        };
+        for name in names {
+            let value = self
+                .get(name)
+                .ok_or_else(|| anyhow::anyhow!("capture `{name}` is not in scope"))?;
+            scope.vars.borrow_mut().insert(name.clone(), value);
+        }
+        Ok(Env {
+            scope: Rc::new(scope),
+            ctx: Rc::clone(&self.ctx),
+            dir: Rc::clone(&self.dir),
+        })
+    }
+
     /// A fresh scope parented at the root, evaluating in directory `dir` — the
     /// environment a module evaluates in: it sees builtins and the prelude but
     /// not the importer's locals, and resolves ambients from its own directory.
@@ -443,7 +466,25 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             )),
             other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
-        Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
+        Expr::Lambda(arms) => {
+            // An explicit capture group restricts the closure to exactly the
+            // listed names (resolved now, by value) plus the root scope. A
+            // reference to any other local is then unbound — making the group's
+            // completeness self-enforcing. If no arm declares a group, capture
+            // stays implicit (the whole enclosing env).
+            let closure_env = if arms.iter().any(|arm| arm.captures.is_some()) {
+                let names: Vec<String> = arms
+                    .iter()
+                    .filter_map(|arm| arm.captures.as_ref())
+                    .flatten()
+                    .cloned()
+                    .collect();
+                env.restricted(&names)?
+            } else {
+                env.clone()
+            };
+            Ok(Value::Closure(Rc::new(arms.clone()), closure_env))
+        }
         Expr::Apply(head, arg) => {
             // UFCS: `recv.f(args)` calls `f(recv, args)` when `recv` is an
             // ordinary value being piped. When `recv` is a module/record (a

@@ -89,8 +89,16 @@ pub struct Param {
 
 /// One lambda case: `params -> body`. One param is a simple/match arm; several
 /// params (`(a, b) -> ...`) destructure a product argument positionally.
+///
+/// `captures` is an optional explicit capture group `[a, b]` written before the
+/// params. `None` keeps the default implicit capture-by-value of the whole
+/// enclosing environment; `Some(names)` restricts the closure to *only* those
+/// names plus the root scope (builtins, prelude, ambient modules) — so a
+/// reference to any other local is unbound, which makes the group's completeness
+/// self-enforcing. An empty group `[]` captures nothing beyond the root.
 #[derive(Clone, Debug)]
 pub struct Arm {
+    pub captures: Option<Vec<String>>,
     pub params: Vec<Param>,
     pub body: Box<Expr>,
 }
