@@ -358,7 +358,9 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             Ok(Value::List(Rc::new(values)))
         }
         Expr::Neg(inner) => match eval(inner, env)? {
-            Value::Int(value) => Ok(Value::Int(-value)),
+            Value::Int(value) => {
+                Ok(Value::Int(value.checked_neg().context("integer overflow in negation")?))
+            }
             other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
@@ -440,6 +442,11 @@ fn value_eq(lhs: &Value, rhs: &Value) -> bool {
                 && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
         }
         (Value::Record(left), Value::Record(right)) => record_eq(left, right),
+        // Sum types are equal when they admit the same set of variant tags,
+        // regardless of declaration order.
+        (Value::Sum(left), Value::Sum(right)) => {
+            left.len() == right.len() && left.iter().all(|tag| right.contains(tag))
+        }
         _ => false,
     }
 }
@@ -463,14 +470,27 @@ fn record_eq(left: &[Member], right: &[Member]) -> bool {
     {
         return false;
     }
-    // Labeled members: every left label must have an equal-valued match in right.
-    left.iter().filter_map(|(label, value)| label.as_ref().map(|name| (name, value))).all(
-        |(name, value)| {
-            right.iter().any(|(other, other_value)| {
-                other.as_deref() == Some(name) && value_eq(value, other_value)
-            })
-        },
-    )
+    // Labeled members match by label (order-independent). Labels are unique in
+    // a well-formed product, so equal lengths + every left label having a
+    // value-equal match in right, and vice versa, is a sound bijection.
+    let left_lab = labeled_members(left);
+    let right_lab = labeled_members(right);
+    left_lab.len() == right_lab.len()
+        && labels_match(&left_lab, &right_lab)
+        && labels_match(&right_lab, &left_lab)
+}
+
+fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
+    members
+        .iter()
+        .filter_map(|(label, value)| label.as_deref().map(|name| (name, value)))
+        .collect()
+}
+
+fn labels_match(left: &[(&str, &Value)], right: &[(&str, &Value)]) -> bool {
+    left.iter().all(|(name, value)| {
+        right.iter().any(|(other, other_value)| other == name && value_eq(value, other_value))
+    })
 }
 
 /// Comparisons yield the nullary sum constructors `True` / `False`, so they
@@ -533,6 +553,8 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
 fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
     let scope = captured.child();
     match arm.params.as_slice() {
+        // `() -> body` — nullary: accepts and ignores its argument.
+        [] => {}
         [param] => bind_param(param, arg, &scope)?,
         params => {
             let Value::Record(members) = arg else {

@@ -112,6 +112,37 @@ fn records_compare_as_sets() {
     // labeled members match by label regardless of order
     assert_eq!(run("(x: 1, y: 2) == (y: 2, x: 1)"), "True");
     assert_eq!(run("(x: 1, y: 2) == (x: 1, y: 3)"), "False");
+    // duplicate-label false positive is gone (bijective label match)
+    assert_eq!(run("(x: 1, x: 1) == (x: 1, y: 1)"), "False");
+}
+
+#[test]
+fn sum_type_equality() {
+    assert_eq!(run("Bool = True | False\nBool == Bool"), "True");
+    // order-independent
+    assert_eq!(run("(True | False) == (False | True)"), "True");
+    assert_eq!(run("(A | B) == (A | C)"), "False");
+}
+
+#[test]
+fn nullary_lambda() {
+    assert_eq!(run("f = () -> 42\nf(0)"), "42");
+}
+
+#[test]
+fn print_and_show_unquote_strings() {
+    // print emits a raw string to stdout (no surrounding quotes)
+    assert_eq!(run(r#"print("hello")"#), "hello");
+    // a bare string *value* at top level still displays quoted; and a string
+    // inside a structure stays quoted
+    assert_eq!(run(r#"show("hi")"#), "\"hi\"");
+    assert_eq!(run(r#"["a", "b"]"#), "[\"a\", \"b\"]");
+}
+
+#[test]
+fn negation_overflow_is_caught() {
+    let err = run_err("x = 0 - 9223372036854775807\n0 - (x - 1)");
+    assert!(err.contains("overflow"), "got: {err}");
 }
 
 #[test]

@@ -208,9 +208,13 @@ impl Parser {
             && matches!(self.toks.get(end + 1), Some(Tok::Arrow))
         {
             self.pos += 1; // (
-            let mut params = vec![self.param()?];
-            while self.eat(&Tok::Comma) {
+            // `() -> body` is a nullary lambda — one Unit parameter.
+            let mut params = Vec::new();
+            if !matches!(self.peek(), Tok::RParen) {
                 params.push(self.param()?);
+                while self.eat(&Tok::Comma) {
+                    params.push(self.param()?);
+                }
             }
             self.expect(&Tok::RParen)?;
             self.expect(&Tok::Arrow)?;

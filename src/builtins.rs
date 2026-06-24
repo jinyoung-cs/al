@@ -70,14 +70,23 @@ fn cons(arg: Value) -> anyhow::Result<Value> {
     Ok(Value::List(Rc::new(out)))
 }
 
+/// Print a value for human consumption: a string is emitted raw (no quotes);
+/// every other value uses its Display form.
 fn print(arg: Value) -> anyhow::Result<Value> {
-    println!("{arg}");
+    match &arg {
+        Value::Str(text) => println!("{text}"),
+        other => println!("{other}"),
+    }
     Ok(Value::Unit)
 }
 
-/// Render a value to its `String` form.
+/// Render a value to its `Str` form. A string renders to itself (no quotes),
+/// matching `print`; structured values use Display.
 fn show(arg: Value) -> anyhow::Result<Value> {
-    Ok(Value::Str(format!("{arg}")))
+    match arg {
+        Value::Str(text) => Ok(Value::Str(text)),
+        other => Ok(Value::Str(format!("{other}"))),
+    }
 }
 
 /// Split a string into a list of single-character strings.
