@@ -434,6 +434,20 @@ impl Checker {
                 self.check_stmt(expr);
                 Type::Unit
             }
+            // A constrained function `fn & a: Ord`: each bounded variable must
+            // appear in the signature (a bound on an absent variable is a typo).
+            // The inner function's type is inferred transparently.
+            Expr::Bound(inner, bounds) => {
+                let vars = signature_vars(inner);
+                for (var, trait_name) in bounds {
+                    if !vars.contains(var) {
+                        self.error(format!(
+                            "constraint `{var}: {trait_name}` bounds a type variable not in the signature"
+                        ));
+                    }
+                }
+                self.infer(inner)
+            }
         }
     }
 
@@ -549,6 +563,42 @@ impl Checker {
             ),
             _ => Type::Unknown,
         }
+    }
+}
+
+/// The set of type-variable names mentioned in a function value's signature —
+/// its parameter annotations and return ascription. Used to validate that every
+/// bounded variable actually appears in the signature it constrains.
+fn signature_vars(expr: &Expr) -> std::collections::HashSet<String> {
+    let mut vars = std::collections::HashSet::new();
+    collect_vars(expr, &mut vars);
+    vars
+}
+
+fn collect_vars(expr: &Expr, vars: &mut std::collections::HashSet<String>) {
+    match expr {
+        Expr::Var(name) if name.starts_with(char::is_lowercase) => {
+            vars.insert(name.clone());
+        }
+        Expr::Lambda(arms) => {
+            for arm in arms {
+                for param in &arm.params {
+                    if let Some(ann) = &param.ann {
+                        collect_vars(ann, vars);
+                    }
+                }
+                collect_vars(&arm.body, vars);
+            }
+        }
+        Expr::Apply(head, arg) => {
+            collect_vars(head, vars);
+            collect_vars(arg, vars);
+        }
+        Expr::Ascribe(value, ty) => {
+            collect_vars(value, vars);
+            collect_vars(ty, vars);
+        }
+        _ => {}
     }
 }
 

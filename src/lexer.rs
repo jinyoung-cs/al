@@ -12,6 +12,7 @@ pub enum Tok {
     Percent,
     Caret,
     Pipe,
+    Amp,
     Comma,
     Colon,
     Eq,
@@ -44,6 +45,7 @@ impl std::fmt::Display for Tok {
             Tok::Percent => "`%`",
             Tok::Caret => "`^`",
             Tok::Pipe => "`|`",
+            Tok::Amp => "`&`",
             Tok::Comma => "`,`",
             Tok::Colon => "`:`",
             Tok::Eq => "`=`",
@@ -156,6 +158,10 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
             }
             '|' => {
                 out.push(Tok::Pipe);
+                idx += 1;
+            }
+            '&' => {
+                out.push(Tok::Amp);
                 idx += 1;
             }
             ',' => {

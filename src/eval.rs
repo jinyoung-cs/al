@@ -385,8 +385,9 @@ pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<(Value, Env)> {
 
 fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
     match expr {
-        // Type ascription is checker-only — the runtime evaluates the value.
-        Expr::Ascribe(value, _ty) => eval(value, env),
+        // Type ascription and trait bounds are checker-only — the runtime
+        // evaluates the inner value.
+        Expr::Ascribe(value, _) | Expr::Bound(value, _) => eval(value, env),
         Expr::Unit => Ok(Value::Unit),
         Expr::Int(value) => Ok(Value::Int(*value)),
         Expr::Str(value) => Ok(Value::Str(value.clone())),

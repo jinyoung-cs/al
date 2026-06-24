@@ -108,10 +108,39 @@ impl Parser {
                 None
             };
             self.expect(&Tok::Eq)?;
-            let value = self.sum()?;
+            let value = self.bounded()?;
             return Ok(Expr::Bind(name, annotation, Box::new(value)));
         }
         self.sum()
+    }
+
+    /// A binding value with an optional trailing constraint clause:
+    /// `value & a: Ord, b: Show`. Each constraint bounds a type variable by a
+    /// trait. The `&` is looser than everything in `sum`, so it attaches to the
+    /// whole function value.
+    fn bounded(&mut self) -> anyhow::Result<Expr> {
+        let value = self.sum()?;
+        if !self.eat(&Tok::Amp) {
+            return Ok(value);
+        }
+        let mut bounds = vec![self.constraint()?];
+        while self.eat(&Tok::Comma) {
+            bounds.push(self.constraint()?);
+        }
+        Ok(Expr::Bound(Box::new(value), bounds))
+    }
+
+    /// One constraint `var: Trait` — a lowercase type variable bounded by a
+    /// PascalCase trait (dictionary) name.
+    fn constraint(&mut self) -> anyhow::Result<(String, String)> {
+        let Tok::Ident(var) = self.bump() else {
+            anyhow::bail!("expected a type variable before `:` in a constraint");
+        };
+        self.expect(&Tok::Colon)?;
+        let Tok::Ident(trait_name) = self.bump() else {
+            anyhow::bail!("expected a trait name after `:` in a constraint");
+        };
+        Ok((var, trait_name))
     }
 
     /// `A | B | ...` — sum former, looser than `,` so each variant may itself

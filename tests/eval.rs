@@ -204,6 +204,19 @@ fn checker_generic_containers() {
 }
 
 #[test]
+fn checker_trait_bounds() {
+    // a `& a: Ord` constraint parses and the runtime ignores it
+    assert_eq!(run("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)"), "3");
+    // a valid bound type-checks
+    assert!(check("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)").0);
+    // a bound on a variable absent from the signature is flagged
+    let (ok, err) = check("min = (x: a, y: a) -> x: a & b: Ord\nmin(3, 5)");
+    assert!(!ok && err.contains("not in the signature"), "got: {err}");
+    // multiple constraints, comma-separated
+    assert!(check("foo = (x: a, y: b) -> x: a & a: Show, b: Show\nfoo(1, 2)").0);
+}
+
+#[test]
 fn checker_is_gradual() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);

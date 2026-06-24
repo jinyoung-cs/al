@@ -40,6 +40,11 @@ pub enum Expr {
     /// the runtime ignores it, the checker verifies it. `:` means "has type"
     /// uniformly (binding, field, scalar, param), `=` means "binds/has value".
     Ascribe(Box<Expr>, Box<Expr>),
+    /// `fn & a: Ord, b: Show` — a constrained function. Each `(var, trait)` bounds
+    /// a type variable by a trait (dictionary) it must satisfy. The runtime
+    /// ignores the bounds and evaluates the inner function; the checker enforces
+    /// that a matching impl is resolvable at each call.
+    Bound(Box<Expr>, Vec<(String, String)>),
 }
 
 #[derive(Clone, Copy, Debug)]
