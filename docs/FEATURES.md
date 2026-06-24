@@ -16,11 +16,15 @@ this is the design queue. Ordering is rough priority, not commitment.
 Rule of thumb: if it would appear in a math paper about the type system, it's
 a symbol. If it exists to organize or qualify code, it's a keyword.
 
-## Types (deferred, then mandatory-annotation)
+## Types (gradual now; strict opt-in)
 
-Runtime stays **dynamic** for now. When types land, the first cut is
-**mandatory annotations**: `n: Int -> n + 1`. The annotation slots already
-parse and are currently discarded.
+Runtime stays **dynamic**. `al check` is a separate gradual pass; `al check
+--strict` additionally **requires every parameter of a *bound* function to be
+annotated** (anonymous lambdas are exempt — their types are obvious from
+context, like Rust closures vs `fn` items). Return types are **inferred**, not
+written: a header reads `add = (a: Int, b: Int) -> ...`, and the result type
+falls out of the body. No return-type syntax, no new operator — the readability
+win is param types inline; return types add ceremony without payoff.
 
 **Precise framing — "no global inference" ≠ "no unification".** Mandatory
 annotations dodge full Hindley-Milner *whole-program inference* (you never

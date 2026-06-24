@@ -206,9 +206,7 @@ impl Parser {
         // paren form here keeps `((a,b) -> x, c -> y)` a match, consistent with
         // bare-ident arms.
         let paren_arm = matches!(self.peek(), Tok::LParen)
-            && self
-                .matching_paren(self.pos)
-                .is_some_and(|end| matches!(self.toks.get(end + 1), Some(Tok::Arrow)));
+            && self.matching_paren(self.pos).is_some_and(|end| self.paren_arm_arrow(end));
         // A literal-pattern arm: `"+" -> ...` / `0 -> ...`.
         let literal_arm = matches!(self.peek(), Tok::Int(_) | Tok::Str(_))
             && matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow));
@@ -233,10 +231,10 @@ impl Parser {
     ///   `(a, b: T, ...) -> ...`  product-destructuring parameter list
     /// Consumes nothing if the lookahead is not an arm.
     fn try_arm(&mut self) -> anyhow::Result<Option<Arm>> {
-        // Parenthesized parameter list: `( params ) ->`.
+        // Parenthesized parameter list: `(params) ->` or `(params): Ret ->`.
         if matches!(self.peek(), Tok::LParen)
             && let Some(end) = self.matching_paren(self.pos)
-            && matches!(self.toks.get(end + 1), Some(Tok::Arrow))
+            && self.paren_arm_arrow(end)
         {
             self.pos += 1; // (
             // `() -> body` is a nullary lambda — one Unit parameter.
@@ -289,6 +287,12 @@ impl Parser {
             return Ok(Some(Arm { params: vec![param], body: Box::new(body) }));
         }
         Ok(None)
+    }
+
+    /// Whether the `)` matching the `(` at `open`, found at `close`, is followed
+    /// by `->` — i.e. this is a lambda parameter list `(params) -> body`.
+    fn paren_arm_arrow(&self, close: usize) -> bool {
+        matches!(self.toks.get(close + 1), Some(Tok::Arrow))
     }
 
     /// One parameter: `name`, `name: Tag` (PascalCase head with no binder is a

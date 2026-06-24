@@ -32,10 +32,21 @@ fn main() -> anyhow::Result<()> {
 fn run() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
-        Some("check") => match args.next() {
-            Some(path) => check_file(&path),
-            None => anyhow::bail!("usage: al check <file.al>"),
-        },
+        Some("check") => {
+            // `al check [--strict] <file.al>`
+            let mut strict = false;
+            let mut path = None;
+            for arg in args {
+                match arg.as_str() {
+                    "--strict" => strict = true,
+                    other => path = Some(other.to_string()),
+                }
+            }
+            match path {
+                Some(path) => check_file(&path, strict),
+                None => anyhow::bail!("usage: al check [--strict] <file.al>"),
+            }
+        }
         Some(path) => run_file(path),
         None => repl(),
     }
@@ -56,10 +67,14 @@ fn run_file(path: &str) -> anyhow::Result<()> {
 
 /// Type-check a file (gradual): report errors and exit non-zero if any. Parse
 /// errors are reported the same way. The dynamic runtime is never invoked.
-fn check_file(path: &str) -> anyhow::Result<()> {
+fn check_file(path: &str, strict: bool) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
     let stmts = parser::parse(lexer::lex(&src)?)?;
-    let errors = types::check_program(&stmts);
+    let errors = if strict {
+        types::check_program_strict(&stmts)
+    } else {
+        types::check_program(&stmts)
+    };
     if errors.is_empty() {
         println!("{path}: no type errors");
         return Ok(());

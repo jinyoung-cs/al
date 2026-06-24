@@ -109,10 +109,21 @@ pub struct TypeError(pub String);
 
 /// Check a program, returning all type errors found (empty = clean).
 pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
+    check_with(stmts, false)
+}
+
+/// Strict mode additionally requires every parameter of a *bound* function to
+/// carry a type annotation (anonymous lambdas are exempt).
+pub fn check_program_strict(stmts: &[Expr]) -> Vec<TypeError> {
+    check_with(stmts, true)
+}
+
+fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
     let mut checker = Checker {
         scope: Vec::new(),
         variant_of: std::collections::HashMap::new(),
         errors: Vec::new(),
+        strict,
     };
     checker.push_frame();
     // Pre-pass: register `Name = A | B | C` sum declarations so a constructor
@@ -127,6 +138,8 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
 }
 
 struct Checker {
+    /// Whether strict-mode annotation requirements are enforced.
+    strict: bool,
     /// A stack of scope frames mapping names to their inferred types.
     scope: Vec<std::collections::HashMap<String, Type>>,
     /// Variant-tag -> owning sum type name, from `Shape = Circle | Square`.
@@ -195,6 +208,23 @@ impl Checker {
     fn check_stmt(&mut self, stmt: &Expr) {
         match stmt {
             Expr::Bind(name, annotation, value) => {
+                // Strict: a bound function must annotate every parameter.
+                if self.strict
+                    && let Expr::Lambda(arms) = value.as_ref()
+                {
+                    for arm in arms {
+                        for param in &arm.params {
+                            let typed = param.tag.is_some() || param.lit.is_some();
+                            if let Some(bind) = &param.bind
+                                && !typed
+                            {
+                                self.error(format!(
+                                    "bound function `{name}`: parameter `{bind}` needs a type annotation"
+                                ));
+                            }
+                        }
+                    }
+                }
                 let inferred = self.infer(value);
                 if let Some(annotation) = annotation {
                     let declared = self.type_of_annotation(annotation);

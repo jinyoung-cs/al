@@ -48,12 +48,38 @@ fn run_err(src: &str) -> String {
 
 /// Type-check a snippet via `al check`. Returns (passed, stderr).
 fn check(src: &str) -> (bool, String) {
+    check_mode(src, false)
+}
+
+/// Type-check in strict mode (`al check --strict`).
+fn check_strict(src: &str) -> (bool, String) {
+    check_mode(src, true)
+}
+
+fn check_mode(src: &str, strict: bool) -> (bool, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("snippet.al");
     std::fs::write(&path, src).unwrap();
-    let output =
-        Command::new(env!("CARGO_BIN_EXE_al")).arg("check").arg(&path).output().unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_al"));
+    cmd.arg("check");
+    if strict {
+        cmd.arg("--strict");
+    }
+    let output = cmd.arg(&path).output().unwrap();
     (output.status.success(), String::from_utf8(output.stderr).unwrap())
+}
+
+#[test]
+fn strict_requires_param_types_on_bound_functions() {
+    // a bound function must annotate its params under --strict
+    let (ok, err) = check_strict("add = (a, b) -> a + b");
+    assert!(!ok && err.contains("needs a type annotation"), "got: {err}");
+    // annotated bound function passes
+    assert!(check_strict("add = (a: Int, b: Int) -> a + b").0);
+    // anonymous lambdas are exempt — only *bound* functions are required
+    assert!(check_strict("r = [1, 2, 3].map((x) -> x * 2)").0);
+    // and non-strict stays gradual
+    assert!(check("add = (a, b) -> a + b").0);
 }
 
 #[test]
