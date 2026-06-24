@@ -38,7 +38,7 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     env.set_root(project_root(path));
     env.set_dir(entry_dir(path));
     env.load_prelude()?;
-    let value = eval::eval_source(&src, &env)?;
+    let (value, _) = eval::eval_source(&src, &env)?;
     if !matches!(value, eval::Value::Unit) {
         println!("{value}");
     }
@@ -73,7 +73,7 @@ fn project_root(path: &str) -> std::path::PathBuf {
 /// REPL that buffers lines until brackets balance, so multi-line definitions
 /// can be pasted or typed across prompts.
 fn repl() -> anyhow::Result<()> {
-    let env = root_env()?;
+    let mut env = root_env()?;
     let stdin = std::io::stdin();
     let mut buffer = String::new();
     loop {
@@ -88,8 +88,14 @@ fn repl() -> anyhow::Result<()> {
             continue;
         }
         match eval::eval_source(&buffer, &env) {
-            Ok(eval::Value::Unit) => {}
-            Ok(value) => println!("{value}"),
+            // Thread the resulting scope forward so bindings persist across
+            // lines (each entry's frames become the next entry's base).
+            Ok((value, next)) => {
+                env = next;
+                if !matches!(value, eval::Value::Unit) {
+                    println!("{value}");
+                }
+            }
             Err(error) => eprintln!("error: {error}"),
         }
         buffer.clear();
@@ -112,9 +118,15 @@ fn balanced(src: &str) -> bool {
     depth <= 0
 }
 
+/// Build the base environment: builtins installed, prelude evaluated. Returns
+/// the env threaded through the prelude so its bindings are visible to callers
+/// (bindings accumulate in threaded frames, not the root scope).
 fn root_env() -> anyhow::Result<eval::Env> {
     let env = eval::Env::default();
     builtins::install(&env);
-    eval::eval_source(PRELUDE, &env).context("loading prelude")?;
-    Ok(env)
+    let (_, after_prelude) = eval::eval_source(PRELUDE, &env).context("loading prelude")?;
+    // Lift prelude bindings into the shared root scope so imported modules
+    // (which parent off root, not the threaded chain) can see them.
+    after_prelude.promote_to_root();
+    Ok(after_prelude)
 }

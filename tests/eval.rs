@@ -102,6 +102,19 @@ fn block_scope() {
 }
 
 #[test]
+fn closures_capture_by_value() {
+    // a closure snapshots x at creation; a later rebinding does not leak in.
+    assert_eq!(run("x = 1\nf = ig -> x\nx = 2\nf(0)"), "1");
+}
+
+#[test]
+fn records_compare_as_sets() {
+    // labeled members match by label regardless of order
+    assert_eq!(run("(x: 1, y: 2) == (y: 2, x: 1)"), "True");
+    assert_eq!(run("(x: 1, y: 2) == (x: 1, y: 3)"), "False");
+}
+
+#[test]
 fn comparison_yields_bool_tags() {
     assert_eq!(run("(1 < 2).(t: True -> 10, f: False -> 20)"), "10");
     assert_eq!(run("(3 == 3).(t: True -> 10, f: False -> 20)"), "10");

@@ -171,6 +171,28 @@ impl Env {
         self.scope.vars.borrow_mut().insert(name, value);
     }
 
+    /// Flatten this env's frame chain into the shared root scope, so bindings
+    /// made while threading (e.g. the prelude) become visible to modules, which
+    /// parent off the root scope. Outer (earlier) frames are written first so
+    /// later rebindings win.
+    pub fn promote_to_root(&self) {
+        let mut frames = Vec::new();
+        let mut scope = Some(Rc::clone(&self.scope));
+        while let Some(current) = scope {
+            if Rc::ptr_eq(&current, &self.ctx.root_scope) {
+                break;
+            }
+            scope = current.parent.clone();
+            frames.push(current);
+        }
+        let root = &self.ctx.root_scope.vars;
+        for frame in frames.into_iter().rev() {
+            for (name, value) in frame.vars.borrow().iter() {
+                root.borrow_mut().insert(name.clone(), value.clone());
+            }
+        }
+    }
+
     fn get(&self, name: &str) -> Option<Value> {
         let mut scope = Some(Rc::clone(&self.scope));
         while let Some(current) = scope {
@@ -253,23 +275,40 @@ fn load_module(path: &std::path::Path, env: &Env) -> anyhow::Result<Value> {
     }
     let src = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
     let dir = key.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let module = eval_source(&src, &env.module_env(dir))
+    let (module, _) = eval_source(&src, &env.module_env(dir))
         .with_context(|| format!("module {}", path.display()))?;
     env.ctx.modules.borrow_mut().insert(key, module.clone());
     Ok(module)
 }
 
-pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<Value> {
+/// Evaluate statements, threading a scope that grows by one frame per binding.
+/// Each `Bind` pushes a fresh frame: the binding's own name is visible while
+/// evaluating its value (so a function can recurse), but a *later* rebinding of
+/// the same name pushes a new frame that earlier closures never see — closures
+/// capture by value. Returns the final value and the resulting scope (the REPL
+/// and prelude thread this across calls so their bindings persist).
+pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
+    let mut current = env.clone();
     let mut last = Value::Unit;
     for stmt in stmts {
-        last = eval(stmt, env)?;
+        match stmt {
+            Expr::Bind(name, value_expr) => {
+                // Push the frame first so the closure captures a scope that will
+                // hold `name` — that is what makes self-recursion resolve.
+                current = current.child();
+                let value = eval(value_expr, &current)?;
+                current.set(name.clone(), value);
+                last = Value::Unit;
+            }
+            other => last = eval(other, &current)?,
+        }
     }
-    Ok(last)
+    Ok((last, current))
 }
 
-/// Lex, parse, and evaluate source in `env`. The entry point for running a
-/// program and for loading a module.
-pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<Value> {
+/// Lex, parse, and evaluate source in `env`, returning the value and the
+/// resulting scope (so callers that persist bindings can keep threading it).
+pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<(Value, Env)> {
     let toks = crate::lexer::lex(src)?;
     let stmts = crate::parser::parse(toks)?;
     eval_program(&stmts, env)
@@ -325,12 +364,16 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
         Expr::Lambda(arms) => Ok(Value::Closure(Rc::new(arms.clone()), env.clone())),
         Expr::Apply(head, arg) => apply(eval(head, env)?, eval(arg, env)?),
         Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
+        // A bind in expression position (rare); statement-level binds are
+        // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, value) => {
             let value = eval(value, env)?;
             env.set(name.clone(), value);
             Ok(Value::Unit)
         }
-        Expr::Block(stmts) => eval_program(stmts, &env.child()),
+        // A block is its own scope; its bindings don't escape, so discard the
+        // returned env and keep only the value.
+        Expr::Block(stmts) => Ok(eval_program(stmts, &env.child())?.0),
     }
 }
 
