@@ -19,7 +19,8 @@ pub fn install(env: &Env) {
         ("show", show),
         ("chars", chars),
         ("join", join),
-        ("int", parse_int),
+        ("read", read_int),
+        ("kind", kind),
     ];
     for (name, func) in natives {
         env.set((*name).to_string(), Value::Native(name, *func));
@@ -101,12 +102,31 @@ fn join(arg: Value) -> anyhow::Result<Value> {
     Ok(Value::Str(out))
 }
 
-/// Parse a string to an integer, or `Unit` if it is not a valid integer.
-fn parse_int(arg: Value) -> anyhow::Result<Value> {
+/// Read a string as an integer, or `Unit` if it is not a valid integer.
+fn read_int(arg: Value) -> anyhow::Result<Value> {
     let Value::Str(text) = &arg else {
-        anyhow::bail!("int expects a string, found {arg}");
+        anyhow::bail!("read expects a Str, found {arg}");
     };
     Ok(text.trim().parse::<i64>().map(Value::Int).unwrap_or(Value::Unit))
+}
+
+/// The PascalCase type name of a value, as a constructor — uniform with user
+/// types: `Int`, `Str`, `Char`, `Unit`, `List`, `Record`, `Fn`, or a sum's tag.
+fn kind(arg: Value) -> anyhow::Result<Value> {
+    let name = match &arg {
+        Value::Int(_) => "Int",
+        Value::Str(text) if text.chars().count() == 1 => "Char",
+        Value::Str(_) => "Str",
+        Value::Unit => "Unit",
+        Value::List(_) => "List",
+        Value::Record(_) => "Record",
+        Value::Closure(..) | Value::Native(..) => "Fn",
+        Value::Sum(_) => "Type",
+        Value::Dir(_) => "Module",
+        // a sum value reports its own constructor tag.
+        Value::Ctor(tag) | Value::Tagged(tag, _) => return Ok(Value::Ctor(tag.clone())),
+    };
+    Ok(Value::Ctor(name.to_string()))
 }
 
 fn boolean(cond: bool) -> Value {

@@ -8,6 +8,7 @@ use anyhow::Context as _;
 use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
+use crate::ast::Param;
 
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -392,35 +393,55 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
     }
 }
 
-/// Binds an arm's pattern against `arg`, returning the call scope on a match.
+/// Binds an arm against `arg`, returning the call scope on a match.
 ///
-/// An annotation (`tag`) is type-dispatch: against a tagged value it checks the
-/// constructor and binds the payload; against a primitive it is a (currently
-/// ignored) type annotation that always matches and binds the whole value. A
-/// bare binder is a catch-all; a tag-only arm matches a nullary constructor.
+/// A single-parameter arm binds the whole argument. A multi-parameter arm
+/// (`(a, b) -> ...`) destructures a product argument positionally — one
+/// parameter per member. Returns None if any parameter's pattern fails to match.
 fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
     let scope = captured.child();
-    let bound = match (&arm.tag, &arm.bind, arg) {
-        // `n: Circle -> ...` — match the constructor, bind its payload.
+    match arm.params.as_slice() {
+        [param] => bind_param(param, arg, &scope)?,
+        params => {
+            let Value::Record(members) = arg else {
+                return None;
+            };
+            if members.len() != params.len() {
+                return None;
+            }
+            for (param, (_, value)) in params.iter().zip(members.iter()) {
+                bind_param(param, value, &scope)?;
+            }
+        }
+    }
+    Some(scope)
+}
+
+/// Match one parameter against one value, inserting its binding into `scope`.
+/// An annotation (`tag`) is type-dispatch: against a tagged value it checks the
+/// constructor and binds the payload; against a primitive it is a (currently
+/// ignored) type hint that always matches. Returns None on a tag mismatch.
+fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
+    let bound = match (&param.tag, &param.bind, value) {
+        // `n: Circle` — match the constructor, bind its payload.
         (Some(tag), Some(_), Value::Tagged(actual, payload)) if tag == actual => {
             (**payload).clone()
         }
         (Some(tag), Some(_), Value::Ctor(actual)) if tag == actual => Value::Unit,
-        // `n: Int -> ...` against a primitive — annotation ignored (dynamic).
+        // `n: Int` against a primitive — annotation ignored (dynamic).
         (Some(_), Some(_), value) if !is_tagged(value) => value.clone(),
-        // tag mismatch on a tagged value.
         (Some(_), Some(_), _) => return None,
-        // `True -> ...` — nullary tag pattern, no binder.
+        // `True` — nullary tag pattern, no binder.
         (Some(tag), None, Value::Ctor(actual)) if tag == actual => Value::Unit,
         (Some(tag), None, Value::Tagged(actual, _)) if tag == actual => Value::Unit,
         (Some(_), None, _) => return None,
-        // `n -> ...` — catch-all.
+        // `n` — catch-all.
         (None, _, value) => value.clone(),
     };
-    if let Some(name) = &arm.bind {
+    if let Some(name) = &param.bind {
         scope.set(name.clone(), bound);
     }
-    Some(scope)
+    Some(())
 }
 
 /// Whether a value carries a constructor tag (so an arm annotation dispatches

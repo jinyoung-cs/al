@@ -1,6 +1,6 @@
 // arithmetic
-add = a -> b -> a + b
-sum = add(6)(4)
+add = (a, b) -> a + b
+sum = add(6, 4)
 
 // records + projection
 point = x: 3, y: 4

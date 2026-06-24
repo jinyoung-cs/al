@@ -12,7 +12,7 @@ expr3 = [Num(2), Num(8), Mul, Num(6), Add]
 
 r1 = eval.run(expr1)
 r2 = eval.run(expr2)
-r3 = std.math.max(20)(eval.run(expr3))
+r3 = std.math.max(20, eval.run(expr3))
 
 result = e1: r1, e2: r2, e3_max20: r3
 result

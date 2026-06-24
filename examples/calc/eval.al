@@ -4,16 +4,16 @@
 
 // fold each token onto a stack (a list, head = top).
 // number → push it; operator → pop two, apply, push result.
-step = stack -> tok -> tok.(
+step = (stack, tok) -> tok.(
   n: Num -> cons(n, stack),
   op -> {
     b = head(stack)
     a = head(tail(stack))
     rest = tail(tail(stack))
-    cons(token.apply(op)(a)(b), rest)
+    cons(token.apply(op, a, b), rest)
   })
 
 // evaluate a token list to a single number (top of the final stack).
-run = tokens -> head(fold(step)([])(tokens))
+run = tokens -> head(fold(step, [], tokens))
 
 step, run

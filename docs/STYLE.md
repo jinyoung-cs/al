@@ -10,16 +10,22 @@ should flag violations; the parser accepts them regardless.
 ## Calls
 
 - **Parenthesize every function call**, even single-argument: `inc(5)`, not
-  `inc 5`. Curried calls chain the parens: `add(6)(4)`, `map(area)(shapes)`.
+  `inc 5`. Bare juxtaposition is accepted by the parser but never written.
+- **Multi-argument calls pass a product, not curried applications.** Define
+  `add = (a, b) -> a + b` and call `add(3, 4)` — not `add = a -> b -> ...`
+  with `add(3)(4)`. Currying is *supported* by the language (a function may
+  return a function) but is not the house style: prefer one product parameter.
+  ```
+  max = (a, b) -> ...        // good
+  max(3, 9)                  // good
+  max = a -> b -> ...        // avoid — curried definition
+  max(3)(9)                  // avoid — curried call
+  ```
+  Partial application, when genuinely wanted, is the one place currying earns
+  its place — but reach for it deliberately, not by default.
 - **Never mix bare juxtaposition with parenthesized arguments.** `f g(x)` is a
-  trap — it parses as `f(g)(x)` (two applications), *not* `f(g(x))`. Because
-  application is juxtaposition, parens only group; they do not bind an argument
-  to the function on their left. Write the intent explicitly:
-  - `f(g(x))` to apply `f` to `g(x)`
-  - `f(g)(x)` to apply `f` to `g`, then to `x`
-
-  Lint rule: a parenthesized group immediately following a bare atom in
-  application position is forbidden — require parens on the outer call too.
+  trap — it parses as `f(g)(x)` (two applications), *not* `f(g(x))`. Write
+  `f(g(x))` for the inner application.
 
 ## Records
 

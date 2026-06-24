@@ -16,7 +16,7 @@ shapes = [
   Triangle(base: 8, height: 3)
 ]
 
-areas = map(area)(shapes)
+areas = map(area, shapes)
 total = sum_list(areas)
 
 (

@@ -9,6 +9,7 @@ use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
 use crate::ast::Field;
+use crate::ast::Param;
 use crate::lexer::Tok;
 
 pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
@@ -175,11 +176,14 @@ impl Parser {
         Ok(Expr::Record(fields))
     }
 
-    /// One comma-segment: a match arm `pat -> body`, a labeled field
-    /// `label: value`, or a bare value. Arm forms (which need `->`) are tried
-    /// first, so `base: 8` falls through to a field.
+    /// One comma-segment: a bare match arm (`n -> ...`, `Tag -> ...`), a labeled
+    /// field `label: value`, or a bare value. A *parenthesized* lambda
+    /// (`(a, b) -> ...`) is a complete expression, so it becomes a field value
+    /// rather than a match arm — it can sit alongside other product members.
     fn segment(&mut self) -> anyhow::Result<Segment> {
-        if let Some(arm) = self.try_arm()? {
+        if matches!(self.peek(), Tok::Ident(_))
+            && let Some(arm) = self.try_arm()?
+        {
             return Ok(Segment::Arm(arm));
         }
         if let Tok::Ident(name) = self.peek().clone()
@@ -192,33 +196,83 @@ impl Parser {
         Ok(Segment::Field(Field { label: None, value: self.arm_body()? }))
     }
 
-    /// `ident -> body` or `ident: Tag -> body`. Consumes nothing if no arrow.
+    /// A lambda arm. Three shapes, all ending in `-> body`:
+    ///   `n -> ...`            simple binder / nullary tag
+    ///   `x: Tag -> ...`       payload-binding match arm
+    ///   `(a, b: T, ...) -> ...`  product-destructuring parameter list
+    /// Consumes nothing if the lookahead is not an arm.
     fn try_arm(&mut self) -> anyhow::Result<Option<Arm>> {
-        let Tok::Ident(name) = self.peek().clone() else {
+        // Parenthesized parameter list: `( params ) ->`.
+        if matches!(self.peek(), Tok::LParen)
+            && let Some(end) = self.matching_paren(self.pos)
+            && matches!(self.toks.get(end + 1), Some(Tok::Arrow))
+        {
+            self.pos += 1; // (
+            let mut params = vec![self.param()?];
+            while self.eat(&Tok::Comma) {
+                params.push(self.param()?);
+            }
+            self.expect(&Tok::RParen)?;
+            self.expect(&Tok::Arrow)?;
+            let body = self.arm_body()?;
+            return Ok(Some(Arm { params, body: Box::new(body) }));
+        }
+
+        // Single bare parameter: `n ->` or `x: Tag ->`.
+        let Tok::Ident(_) = self.peek() else {
             return Ok(None);
         };
-        if matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow)) {
-            self.pos += 2;
+        let single_arrow = matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow));
+        let tagged_arrow = matches!(self.toks.get(self.pos + 1), Some(Tok::Colon))
+            && matches!(self.toks.get(self.pos + 2), Some(Tok::Ident(_)))
+            && matches!(self.toks.get(self.pos + 3), Some(Tok::Arrow));
+        if single_arrow || tagged_arrow {
+            let param = self.param()?;
+            self.expect(&Tok::Arrow)?;
             let body = self.arm_body()?;
-            // PascalCase head => bare nullary-tag arm (`True -> ...`); otherwise
-            // a catch-all binder arm (`n -> ...`).
-            let arm = match name.chars().next() {
-                Some(first) if first.is_uppercase() => {
-                    Arm { bind: None, tag: Some(name), body: Box::new(body) }
-                }
-                _ => Arm { bind: Some(name), tag: None, body: Box::new(body) },
-            };
-            return Ok(Some(arm));
-        }
-        if matches!(self.toks.get(self.pos + 1), Some(Tok::Colon))
-            && let Some(Tok::Ident(tag)) = self.toks.get(self.pos + 2).cloned()
-            && matches!(self.toks.get(self.pos + 3), Some(Tok::Arrow))
-        {
-            self.pos += 4;
-            let body = self.arm_body()?;
-            return Ok(Some(Arm { bind: Some(name), tag: Some(tag), body: Box::new(body) }));
+            return Ok(Some(Arm { params: vec![param], body: Box::new(body) }));
         }
         Ok(None)
+    }
+
+    /// One parameter: `name`, `name: Tag` (PascalCase head with no binder is a
+    /// nullary tag pattern, e.g. `True`).
+    fn param(&mut self) -> anyhow::Result<Param> {
+        let Tok::Ident(name) = self.bump() else {
+            anyhow::bail!("expected parameter name");
+        };
+        if self.eat(&Tok::Colon) {
+            let Tok::Ident(tag) = self.bump() else {
+                anyhow::bail!("expected type/tag after ':' in parameter");
+            };
+            return Ok(Param { bind: Some(name), tag: Some(tag) });
+        }
+        // PascalCase, no annotation => a nullary tag pattern (`True ->`).
+        match name.chars().next() {
+            Some(first) if first.is_uppercase() => Ok(Param { bind: None, tag: Some(name) }),
+            _ => Ok(Param { bind: Some(name), tag: None }),
+        }
+    }
+
+    /// Index of the `)` matching the `(` at `open`, or None.
+    fn matching_paren(&self, open: usize) -> Option<usize> {
+        let mut depth = 0i32;
+        let mut idx = open;
+        while idx < self.toks.len() {
+            match self.toks[idx] {
+                Tok::LParen => depth += 1,
+                Tok::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(idx);
+                    }
+                }
+                Tok::Eof => return None,
+                _ => {}
+            }
+            idx += 1;
+        }
+        None
     }
 
     /// An arm/field body: a curried lambda or an arithmetic expression. Never

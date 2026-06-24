@@ -7,9 +7,9 @@ size = s -> len(chars(s))
 flip = s -> join(reverse(chars(s)))
 
 // repeat a string n times.
-rep = s -> n: Int -> (n == 0).(
+rep = (s, n: Int) -> (n == 0).(
   True -> "",
-  False -> s + rep(s)(n - 1))
+  False -> s + rep(s, n - 1))
 
 // is the string empty?
 blank = s -> size(s) == 0

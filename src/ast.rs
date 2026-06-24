@@ -49,11 +49,18 @@ pub struct Field {
     pub value: Expr,
 }
 
-/// One lambda case: `pattern -> body`. `tag` set when the pattern matches a
-/// sum constructor (`r: Circle -> ...`); `bind` is the bound parameter name.
+/// One parameter of a lambda arm. `tag` matches a sum constructor
+/// (`r: Circle`); `bind` is the bound name.
 #[derive(Clone, Debug)]
-pub struct Arm {
+pub struct Param {
     pub bind: Option<String>,
     pub tag: Option<String>,
+}
+
+/// One lambda case: `params -> body`. One param is a simple/match arm; several
+/// params (`(a, b) -> ...`) destructure a product argument positionally.
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub params: Vec<Param>,
     pub body: Box<Expr>,
 }

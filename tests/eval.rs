@@ -133,21 +133,21 @@ fn structural_equality() {
 
 #[test]
 fn prelude_list_functions() {
-    assert_eq!(run("range 1 6"), "[1, 2, 3, 4, 5]");
-    assert_eq!(run("map (x -> x * 2) [1, 2, 3]"), "[2, 4, 6]");
-    assert_eq!(run("filter (x -> x % 2 == 0) (range 1 7)"), "[2, 4, 6]");
-    assert_eq!(run("fold (acc -> x -> acc + x) 0 [1, 2, 3, 4]"), "10");
-    assert_eq!(run("reverse [1, 2, 3]"), "[3, 2, 1]");
-    assert_eq!(run("sum_list (range 1 11)"), "55");
+    assert_eq!(run("range(1, 6)"), "[1, 2, 3, 4, 5]");
+    assert_eq!(run("map((x) -> x * 2, [1, 2, 3])"), "[2, 4, 6]");
+    assert_eq!(run("filter((x) -> x % 2 == 0, range(1, 7))"), "[2, 4, 6]");
+    assert_eq!(run("fold((acc, x) -> acc + x, 0, [1, 2, 3, 4])"), "10");
+    assert_eq!(run("reverse([1, 2, 3])"), "[3, 2, 1]");
+    assert_eq!(run("sum_list(range(1, 11))"), "55");
 }
 
 #[test]
 fn prelude_bool_ops() {
-    assert_eq!(run("not (1 > 2)"), "True");
-    assert_eq!(run("and (1 < 2) (3 < 4)"), "True");
-    assert_eq!(run("or (1 > 2) (3 > 4)"), "False");
-    assert_eq!(run("gte 5 5"), "True");
-    assert_eq!(run("neq 1 2"), "True");
+    assert_eq!(run("not(1 > 2)"), "True");
+    assert_eq!(run("and(1 < 2, 3 < 4)"), "True");
+    assert_eq!(run("or(1 > 2, 3 > 4)"), "False");
+    assert_eq!(run("gte(5, 5)"), "True");
+    assert_eq!(run("neq(1, 2)"), "True");
 }
 
 #[test]
@@ -180,15 +180,18 @@ fn ambient_std_resolution() {
 fn native_string_builtins() {
     assert_eq!(run("len(chars(\"hello\"))"), "5");
     assert_eq!(run("join([\"a\", \"b\", \"c\"])"), "\"abc\"");
-    assert_eq!(run("int(\"42\") + 8"), "50");
+    assert_eq!(run("read(\"42\") + 8"), "50");
+    assert_eq!(run("kind(42)"), "Int");
+    assert_eq!(run("kind(\"hi\")"), "Str");
+    assert_eq!(run("kind(\"x\")"), "Char");
 }
 
 #[test]
 fn std_str_and_list_extras() {
     assert_eq!(run_in_project("flip", "std.str.flip(\"abc\")"), "\"cba\"");
-    assert_eq!(run_in_project("rep", "std.str.rep(\"=\")(3)"), "\"===\"");
+    assert_eq!(run_in_project("rep", "std.str.rep(\"=\", 3)"), "\"===\"");
     assert_eq!(run_in_project("prod", "std.list.product([1, 2, 3, 4])"), "24");
-    assert_eq!(run_in_project("count", "std.list.count(std.math.even)([1, 2, 3, 4])"), "2");
+    assert_eq!(run_in_project("count", "std.list.count(std.math.even, [1, 2, 3, 4])"), "2");
 }
 
 #[test]
