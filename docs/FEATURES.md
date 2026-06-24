@@ -147,7 +147,7 @@ nested project shares an ancestor's pods — the repo's `std/` — without copyi
 
 Within a project, **both `.al` files and subdirectories resolve ambiently** at
 every level of the directory chain, so a project organizes its own code into
-folders freely (`lex/`, `parse/` — see `realcalc/`): `lex.scan.scan(src)` walks
+folders freely (`lex/`, `parse/` — see `examples/realcalc/`): `lex.scan.scan(src)` walks
 `lex/` → `scan.al` → its `scan` binding. External pods like `std` live *outside*
 the project (reached by walking up) and stay prelude-gated — al is dumb about
 *dependencies*, not about its own code.

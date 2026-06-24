@@ -461,7 +461,7 @@ fn multifolder_project() {
     // realcalc/ organizes its own code into lex/ and parse/ subfolders — the
     // project's own subdirectories resolve ambiently (not pod-gated).
     let root = env!("CARGO_MANIFEST_DIR");
-    let path = format!("{root}/realcalc/main.al");
+    let path = format!("{root}/examples/realcalc/main.al");
     let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
     assert!(
         output.status.success(),
