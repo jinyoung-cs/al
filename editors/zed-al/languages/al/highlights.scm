@@ -1,48 +1,40 @@
-; al syntax highlights for Zed
+; al syntax highlights for Zed.
+; Capture choices favor *visible distinctness* on the default theme: bracket
+; families and the type-algebra operators map to colored captures rather than
+; the (often-uncolored) @punctuation.* family.
 
 (comment) @comment
-
 (string) @string
-
 (integer) @number
-
 (unit) @constant.builtin
 
 ; PascalCase: types, constructors, tags
 (type_identifier) @type
 
-; Binding definitions
-(binding name: (identifier) @variable)
-(binding name: (type_identifier) @type)
-
-; Type annotation in binding
-(binding type: (type_identifier) @type)
-
-; Patterns
-(typed_pattern name: (identifier) @variable)
-(typed_pattern type: (type_identifier) @type)
-(tag_pattern (type_identifier) @type)
-(bind_pattern (identifier) @variable)
-
-; Field labels
-(field label: (identifier) @property)
-
-; Variable references
+; ── identifier roles (catch-all first; specific roles override) ──────
 (identifier) @variable
+(binding name: (identifier) @variable)
+(typed_pattern name: (identifier) @variable.parameter)
+(bind_pattern (identifier) @variable.parameter)
+(field label: (identifier) @property)
+; a call head `foo(...)` reads as a function
+(application function: (identifier) @function)
 
-; Brackets — colored distinctly (Zed pairs/rainbows @punctuation.bracket)
-["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+; ── operators ────────────────────────────────────────────────────────
+; value math + comparison
+["+" "-" "*" "/" "%" "^" "==" "<" ">"] @operator
+; type algebra — `->` (function), `|` (sum), `:` (label/annotation) read
+; distinctly from value math, reinforcing the symbol layer
+["->" "|" ":"] @keyword
+["," ] @punctuation.delimiter
+; binding + projection
+["=" "."] @operator
 
-; Operators
-["+" "-" "*" "/" "%" "^"] @operator
-["==" "<" ">"] @operator
-["|"] @operator
-["->"] @operator
-["="] @operator
-[":"] @operator
-["."] @operator
-[","] @punctuation.delimiter
+; ── three bracket families, visibly distinct ─────────────────────────
+["(" ")"] @operator
+["[" "]"] @type
+["{" "}"] @function
 
-; Reserved keywords (lex as identifiers currently)
+; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword
   (#match? @keyword "^(pub|prv|async|const)$"))
