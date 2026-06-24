@@ -54,6 +54,9 @@ struct Ctx {
     root_scope: Rc<Scope>,
     root_dir: std::cell::RefCell<std::path::PathBuf>,
     modules: std::cell::RefCell<HashMap<std::path::PathBuf, Value>>,
+    /// Modules whose evaluation is in progress — re-entry means a circular
+    /// import, caught here rather than recursing until the stack overflows.
+    loading: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>>,
     /// Current call-nesting depth — guards against unbounded recursion turning
     /// into a process-killing stack overflow.
     depth: std::cell::Cell<usize>,
@@ -99,6 +102,7 @@ impl Default for Env {
             root_scope: Rc::clone(&scope),
             root_dir: std::cell::RefCell::new(std::path::PathBuf::from(".")),
             modules: std::cell::RefCell::new(HashMap::new()),
+            loading: std::cell::RefCell::new(std::collections::HashSet::new()),
             depth: std::cell::Cell::new(0),
         });
         Env { scope, ctx, dir: Rc::new(std::path::PathBuf::from(".")) }
@@ -169,6 +173,11 @@ impl Env {
 
     pub fn set(&self, name: String, value: Value) {
         self.scope.vars.borrow_mut().insert(name, value);
+    }
+
+    /// Whether `name` is bound in the current (innermost) frame only.
+    fn has_local(&self, name: &str) -> bool {
+        self.scope.vars.borrow().contains_key(name)
     }
 
     /// Flatten this env's frame chain into the shared root scope, so bindings
@@ -273,12 +282,31 @@ fn load_module(path: &std::path::Path, env: &Env) -> anyhow::Result<Value> {
     if let Some(cached) = env.ctx.modules.borrow().get(&key) {
         return Ok(cached.clone());
     }
+    anyhow::ensure!(
+        env.ctx.loading.borrow_mut().insert(key.clone()),
+        "circular import: {} is already being loaded",
+        path.display()
+    );
+    let _guard = LoadGuard { ctx: &env.ctx, key: key.clone() };
     let src = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
     let dir = key.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     let (module, _) = eval_source(&src, &env.module_env(dir))
         .with_context(|| format!("module {}", path.display()))?;
     env.ctx.modules.borrow_mut().insert(key, module.clone());
     Ok(module)
+}
+
+/// Removes a path from the in-progress set when module loading finishes or
+/// errors, so a failed load doesn't poison later loads of the same file.
+struct LoadGuard<'a> {
+    ctx: &'a Ctx,
+    key: std::path::PathBuf,
+}
+
+impl Drop for LoadGuard<'_> {
+    fn drop(&mut self) {
+        self.ctx.loading.borrow_mut().remove(&self.key);
+    }
 }
 
 /// Evaluate statements, threading a scope that grows by one frame per binding.
@@ -293,9 +321,15 @@ pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
     for stmt in stmts {
         match stmt {
             Expr::Bind(name, value_expr) => {
-                // Push the frame first so the closure captures a scope that will
-                // hold `name` — that is what makes self-recursion resolve.
-                current = current.child();
+                // Distinct names accumulate in one frame, so sibling bindings
+                // see each other (mutual recursion) via the shared scope a
+                // closure captures. Rebinding a name already in this frame
+                // pushes a fresh frame, so earlier closures keep the old value
+                // (capture-by-value). The name is set *before* evaluating its
+                // own value so self-recursion resolves.
+                if current.has_local(name) {
+                    current = current.child();
+                }
                 let value = eval(value_expr, &current)?;
                 current.set(name.clone(), value);
                 last = Value::Unit;
@@ -398,6 +432,9 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
     }
 
     let (Value::Int(left), Value::Int(right)) = (&lhs, &rhs) else {
+        if matches!(op, BinOp::Add) {
+            anyhow::bail!("cannot + {lhs} and {rhs} — operands must be two Ints, two Strs, or two Lists");
+        }
         anyhow::bail!("cannot do arithmetic on {lhs} and {rhs} — both must be Int");
     };
     let (left, right) = (*left, *right);

@@ -12,13 +12,39 @@ use crate::ast::Field;
 use crate::ast::Param;
 use crate::lexer::Tok;
 
+/// Bound on parser recursion depth, to reject pathologically nested input with
+/// an error instead of overflowing the native stack.
+const MAX_NESTING: usize = 1_000;
+
 pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
-    Parser { toks, pos: 0 }.program()
+    let close_of = paren_matches(&toks);
+    Parser { toks, pos: 0, close_of, depth: 0 }.program()
+}
+
+/// Precompute, for each `(` index, the index of its matching `)` — so arm
+/// lookahead is O(1) instead of re-scanning (which made nested parens O(n²)).
+fn paren_matches(toks: &[Tok]) -> Vec<Option<usize>> {
+    let mut close_of = vec![None; toks.len()];
+    let mut stack = Vec::new();
+    for (idx, tok) in toks.iter().enumerate() {
+        match tok {
+            Tok::LParen => stack.push(idx),
+            Tok::RParen => {
+                if let Some(open) = stack.pop() {
+                    close_of[open] = Some(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    close_of
 }
 
 struct Parser {
     toks: Vec<Tok>,
     pos: usize,
+    close_of: Vec<Option<usize>>,
+    depth: usize,
 }
 
 enum Segment {
@@ -105,8 +131,8 @@ impl Parser {
             let mut depth = 0i32;
             loop {
                 match self.toks.get(idx)? {
-                    Tok::LParen => depth += 1,
-                    Tok::RParen => depth -= 1,
+                    Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
+                    Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
                     Tok::Eq if depth == 0 => break,
                     Tok::Sep | Tok::Arrow | Tok::Comma | Tok::Eof if depth == 0 => return None,
                     _ => {}
@@ -123,8 +149,8 @@ impl Parser {
         let mut depth = 0i32;
         loop {
             match self.peek() {
-                Tok::LParen => depth += 1,
-                Tok::RParen => depth -= 1,
+                Tok::LParen | Tok::LBracket | Tok::LBrace => depth += 1,
+                Tok::RParen | Tok::RBracket | Tok::RBrace => depth -= 1,
                 Tok::Eq | Tok::Sep | Tok::Eof if depth == 0 => break,
                 _ => {}
             }
@@ -258,25 +284,10 @@ impl Parser {
         }
     }
 
-    /// Index of the `)` matching the `(` at `open`, or None.
+    /// Index of the `)` matching the `(` at `open` — O(1) via the precomputed
+    /// table.
     fn matching_paren(&self, open: usize) -> Option<usize> {
-        let mut depth = 0i32;
-        let mut idx = open;
-        while idx < self.toks.len() {
-            match self.toks[idx] {
-                Tok::LParen => depth += 1,
-                Tok::RParen => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(idx);
-                    }
-                }
-                Tok::Eof => return None,
-                _ => {}
-            }
-            idx += 1;
-        }
-        None
+        self.close_of.get(open).copied().flatten()
     }
 
     /// An arm/field body: a curried lambda or an arithmetic expression. Never
@@ -377,6 +388,16 @@ impl Parser {
     }
 
     fn atom(&mut self) -> anyhow::Result<Expr> {
+        // atom is the recursive entry for every nesting level ((), [], {}), so
+        // guarding depth here bounds parser stack growth.
+        self.depth += 1;
+        anyhow::ensure!(self.depth <= MAX_NESTING, "expression nested too deeply");
+        let result = self.atom_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn atom_inner(&mut self) -> anyhow::Result<Expr> {
         match self.bump() {
             Tok::Int(value) => Ok(Expr::Int(value)),
             Tok::Str(value) => Ok(Expr::Str(value)),

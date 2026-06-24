@@ -52,8 +52,11 @@ fn errors_are_clean_and_readable() {
     let err = run_err("loop = (n) -> loop(n + 1)\nloop(0)");
     assert!(err.contains("call depth exceeded"), "got: {err}");
 
-    // type errors name the offending values and expected type
+    // type errors name the offending values and the valid operand types
     let err = run_err("1 + \"hi\"");
+    assert!(err.contains("two Ints") || err.contains("must be Int"), "got: {err}");
+    // pure arithmetic on a non-int still says Int
+    let err = run_err("1 * \"hi\"");
     assert!(err.contains("must be Int"), "got: {err}");
 
     // parse errors use human token names, not enum debug
@@ -105,6 +108,26 @@ fn block_scope() {
 fn closures_capture_by_value() {
     // a closure snapshots x at creation; a later rebinding does not leak in.
     assert_eq!(run("x = 1\nf = ig -> x\nx = 2\nf(0)"), "1");
+}
+
+#[test]
+fn mutual_recursion() {
+    // sibling bindings see each other (shared frame) while rebinding still
+    // captures by value.
+    let src = "\
+is_odd = n -> (n == 0).(True -> False, False -> is_even(n - 1))
+is_even = n -> (n == 0).(True -> True, False -> is_odd(n - 1))
+is_even(10)";
+    assert_eq!(run(src), "True");
+}
+
+#[test]
+fn pathological_input_errors_not_crashes() {
+    // deep nesting and circular structure must error cleanly, never overflow
+    // the native stack or hang.
+    let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+    let err = run_err(&deep);
+    assert!(err.contains("nested too deeply"), "got: {err}");
 }
 
 #[test]
