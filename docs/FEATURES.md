@@ -19,9 +19,31 @@ a symbol. If it exists to organize or qualify code, it's a keyword.
 ## Types (deferred, then mandatory-annotation)
 
 Runtime stays **dynamic** for now. When types land, the first cut is
-**mandatory annotations** — no inference engine. `n: Int -> n + 1`. The
-annotation slots already parse and are currently discarded. Inference
-(Hindley-Milner over rows + existentials) is a later, large effort.
+**mandatory annotations**: `n: Int -> n + 1`. The annotation slots already
+parse and are currently discarded.
+
+**Precise framing — "no global inference" ≠ "no unification".** Mandatory
+annotations dodge full Hindley-Milner *whole-program inference* (you never
+have to guess a binding's type from its uses). But the ergonomic features
+below all require **local unification / constraint solving**, and the earlier
+claim that they're "just sugar over no inference" was wrong:
+
+- **Implicit trait/dictionary selection** is type-directed: to pick the `Ord`
+  for `min(a, b)` the checker must unify the dictionary's type parameter with
+  `a`/`b`'s type. That is local inference.
+- **Effect polymorphism** (`map` async-iff-its-argument-is) is row
+  polymorphism over effects: the body's effect is *deduced* from the
+  argument's annotation and propagated. That is effect inference.
+- **Existential elimination** and **HKT kind-checking** need
+  skolemization / a kind-checking pass — not free.
+
+So the honest plan is **bidirectional type checking with local unification**,
+not "annotation-checking only". Annotations are mandatory at *binding
+boundaries* (function params, top-level bindings); within an expression the
+checker propagates and unifies. The traits-implicit / effects / HKT features
+are gated on this, and on a **coherence story** (which impl is *the* `Ord
+Int`?) that the module-as-record design still needs a plan for — orphan/overlap
+rules are the genuinely hard part, not sugar.
 
 ## Visibility
 
@@ -155,12 +177,16 @@ So the design map (same collapse as modules=records, generics=functions):
 - **bound** = an ordinary argument (the dictionary)
 - **method call** = `.` projection on the dictionary — already how al works
 
-What's missing without the type layer is only the **implicit** selection —
-"find the right `Ord` for this type and pass it automatically." Today the
-dictionary is passed by hand (explicit, like an ML functor). When types land,
-implicit dictionary resolution is sugar layered on top; the runtime model
-above is unchanged. There is no separate trait machinery to design — just
-records + (later) inference-driven selection.
+The explicit form (passing the dictionary by hand, like an ML functor) works
+today; the *runtime* model never changes. What's missing is **implicit
+selection** — "find the right `Ord` for this type and pass it automatically" —
+and that is **not** mere sugar. It needs two non-trivial pieces from the type
+layer: (1) type-directed *local unification* to pick the dictionary from the
+argument types, and (2) a **coherence system** — orphan/overlap rules so there
+is exactly one `Ord Int`. The module-as-record design *complicates* (2): if a
+module is just a value, what boundary forbids two modules each defining `Ord
+Int`? That's an open design problem, not a layer of sugar. The explicit
+dictionary stays available regardless.
 
 ## Mutation & ownership — purity makes ref/move invisible (RESOLVED)
 
@@ -203,13 +229,12 @@ Genuinely stateful algorithms (shared mutable state) are deferred to the
 `state` algebraic effect, not a mutable cell or loop. Only add it when a real
 program needs it.
 
-**Implementation caveat (current code):** the evaluator presently uses a
-shared `RefCell` scope chain with late binding — which is *not* capture-by-
-value, but is what makes recursion work today. Switching to true
-capture-by-value requires immutable scope frames where rebind pushes a
-shadowing frame (so recursion still resolves the name at call time). Recorded
-as a known gap; not yet observable since no example captures a then-rebound
-variable.
+**Implementation (DONE):** each statement-level binding threads a fresh scope
+frame — the binding's own name is in scope while evaluating its value (so
+functions self-recurse), but a later rebinding pushes a new frame earlier
+closures never see, giving capture-by-value. `eval_program` returns the
+resulting env; the REPL threads it for binding persistence, and prelude
+bindings are promoted into the shared root scope so modules see them.
 
 ## const & async — design day one, build later
 
@@ -285,3 +310,38 @@ single definition is async/sync/const-polymorphic when its body permits.
   primitive the annotation is an ignored type hint that always matches. This
   unifies typed params (`n: Int -> ...`) and tag-match arms (`r: Circle ->
   ...`) into one construct. When types land, the annotation becomes enforced.
+
+## Known issues (from adversarial review)
+
+Confirmed but deferred, mostly to the type layer:
+
+- **Constructor tags are global strings — no nominal scoping.** `Ok`, `Err`,
+  `True`, `Some` collide across unrelated sums; a `True`-tagged value matches a
+  `True ->` arm regardless of which sum it "belongs" to, and a nullary tag arm
+  matches a same-named *payload-carrying* value. Needs the type layer to scope
+  constructors to their declared sum.
+- **Multi-param destructuring is positional, ignores labels.** `(a, b) ->`
+  applied to `(b: 2, a: 1)` binds `a=2, b=1`. Acceptable while products are
+  positional tuples at call sites; revisit if record-style argument passing is
+  wanted.
+- **No error-handling convention.** No `Result`/`Option`/`?`. Real programs
+  must hand-roll `Ok | Err` and thread it through matches — a pyramid without
+  a bind/`?` shortcut. A prelude `Result` + propagation sugar is wanted.
+- **Boolean-match elif pyramids.** Multi-way conditionals nest
+  `.(True -> …, False -> …)` rightward (see fizzbuzz). A flat multi-arm
+  conditional (guard syntax) would help; not yet designed.
+- **`f g(x)` juxtaposition trap** stands (style-guide-only ban). A lint, or
+  making application require parens, would close it.
+- **Directory-chain resolution is dynamic-scope-like:** a file's bare-name
+  resolution depends on what files exist on disk, and a module resolves names
+  from *its own* directory, not the caller's. Predictable but not lexical.
+  Circular module imports hit the depth guard rather than a clear error
+  (no in-progress sentinel in the module cache).
+
+## Bootstrap (north star)
+
+Eventually self-host: rewrite the front end (lexer + parser) in al — it is
+string→tree transformation al can express — keeping the backend in Rust at
+first, then transpile to C (smallest runtime, universal target) or a bytecode
+VM. Gated on the type layer (a compiler needs it), real string processing, and
+file I/O. Far off, but the standard path: front-end-first, transpile-to-C.
