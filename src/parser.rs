@@ -257,8 +257,13 @@ impl Parser {
             return Ok(None);
         };
         let single_arrow = matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow));
+        // `x: Tag ->` is a payload-binding arm only when the tag is PascalCase
+        // (a constructor). `label: var ->` with a lowercase name is a labeled
+        // record field whose value is a lambda, not an arm — leave it to the
+        // field path so `(show: n -> n + 1)` stays a record.
         let tagged_arrow = matches!(self.toks.get(self.pos + 1), Some(Tok::Colon))
-            && matches!(self.toks.get(self.pos + 2), Some(Tok::Ident(_)))
+            && matches!(self.toks.get(self.pos + 2),
+                Some(Tok::Ident(tag)) if tag.chars().next().is_some_and(char::is_uppercase))
             && matches!(self.toks.get(self.pos + 3), Some(Tok::Arrow));
         if single_arrow || tagged_arrow {
             let param = self.param()?;

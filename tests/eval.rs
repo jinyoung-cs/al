@@ -157,6 +157,15 @@ fn equality_is_bijective() {
 }
 
 #[test]
+fn record_field_with_bare_lambda() {
+    // `label: var -> body` is a labeled field holding a lambda (lowercase tag),
+    // not a payload-binding match arm (which needs a PascalCase constructor).
+    assert_eq!(run("r = (inc: n -> n + 1, dbl: n -> n * 2)\nr.inc(10)"), "11");
+    // a PascalCase tag is still a payload-binding arm
+    assert_eq!(run("Circle(5).(r: Circle -> r * 3)"), "15");
+}
+
+#[test]
 fn lambda_as_non_last_argument() {
     // an unparenthesized lambda in a multi-arg call is a value, not a match
     assert_eq!(run("filter(x -> x < 5, [1, 2, 8, 3])"), "[1, 2, 3]");
