@@ -1,6 +1,6 @@
 // arithmetic
 add = a -> b -> a + b
-sum = add 6 4
+sum = add(6)(4)
 
 // records + projection
 point = x: 3, y: 4
@@ -12,15 +12,15 @@ piped = 10.inc.inc
 
 // sums + match (a product of handler arms, eliminated by calling)
 area = r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2
-circle_area = (Circle 5).area
-square_area = (Square 4).area
+circle_area = Circle(5).area
+square_area = Square(4).area
 
 // comparison yields True/False tags — conditionals are just match
 fact = n -> (n > 1).(
   True -> n * fact(n - 1),
   False -> 1
 )
-fact_5 = fact 5
+fact_5 = fact(5)
 
 // multi-line expression block — statements separated by newlines,
 // last expression is the block's value

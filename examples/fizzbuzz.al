@@ -3,12 +3,12 @@
 
 divisible = n -> d -> n % d == 0
 
-fizzbuzz = n -> (divisible n 15).(
+fizzbuzz = n -> divisible(n)(15).(
   True -> "FizzBuzz",
-  False -> (divisible n 3).(
+  False -> divisible(n)(3).(
     True -> "Fizz",
-    False -> (divisible n 5).(
+    False -> divisible(n)(5).(
       True -> "Buzz",
-      False -> show n)))
+      False -> show(n))))
 
-map fizzbuzz (range 1 16)
+map(fizzbuzz)(range(1)(16))
