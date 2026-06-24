@@ -157,6 +157,15 @@ fn equality_is_bijective() {
 }
 
 #[test]
+fn positional_projection_and_unit_arm() {
+    // .0/.1 project unlabeled record members by index
+    assert_eq!(run("pair = (10, 20)\npair.0"), "10");
+    assert_eq!(run("pair = (10, 20)\npair.1"), "20");
+    // a bare `Unit ->` arm matches the unit value
+    assert_eq!(run(r#"(Unit -> "matched")(())"#), "\"matched\"");
+}
+
+#[test]
 fn record_field_with_bare_lambda() {
     // `label: var -> body` is a labeled field holding a lambda (lowercase tag),
     // not a payload-binding match arm (which needs a PascalCase constructor).

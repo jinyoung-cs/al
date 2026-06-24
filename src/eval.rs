@@ -564,6 +564,16 @@ fn boolean(cond: bool) -> Value {
 /// otherwise reverse-apply (`recv` becomes the argument to `rhs`).
 fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
     let receiver = eval(recv, env)?;
+    // `record.0` / `record.1` — positional projection by index.
+    if let Expr::Int(index) = rhs
+        && let Value::Record(members) = &receiver
+    {
+        return usize::try_from(*index)
+            .ok()
+            .and_then(|idx| members.get(idx))
+            .map(|(_, value)| value.clone())
+            .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"));
+    }
     if let Expr::Var(label) | Expr::Tag(label) = rhs {
         match &receiver {
             // On a record, `.label` is projection. A missing field errors
@@ -666,6 +676,8 @@ fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
         {
             Value::Unit
         }
+        // `Unit ->` matches the unit value, like `True ->` matches a True tag.
+        (Some(tag), None, Value::Unit) if tag == "Unit" => Value::Unit,
         (Some(_), None, _) => return None,
         // `n` — catch-all.
         (None, _, value) => value.clone(),
