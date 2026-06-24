@@ -57,12 +57,17 @@ pub struct Field {
     pub value: Expr,
 }
 
-/// One parameter of a lambda arm. `tag` matches a sum constructor
-/// (`r: Circle`); `bind` is the bound name.
+/// One parameter / match pattern of a lambda arm.
+/// - `bind` is the bound name (`_` is the wildcard: no bind, matches anything).
+/// - `tag` matches a sum constructor (`r: Circle`).
+/// - `lit` matches a literal value by equality (`"+" -> ...`, `0 -> ...`) — a
+///   singleton member, like a nullary constructor.
+/// At most one of `tag`/`lit` is set.
 #[derive(Clone, Debug)]
 pub struct Param {
     pub bind: Option<String>,
     pub tag: Option<String>,
+    pub lit: Option<Expr>,
 }
 
 /// One lambda case: `params -> body`. One param is a simple/match arm; several

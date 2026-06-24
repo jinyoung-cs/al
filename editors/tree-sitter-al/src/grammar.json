@@ -739,6 +739,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "literal_pattern"
+        },
+        {
+          "type": "SYMBOL",
           "name": "bind_pattern"
         }
       ]
@@ -771,6 +775,19 @@
     "tag_pattern": {
       "type": "SYMBOL",
       "name": "type_identifier"
+    },
+    "literal_pattern": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "integer"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "string"
+        }
+      ]
     },
     "bind_pattern": {
       "type": "SYMBOL",
@@ -1113,6 +1130,10 @@
     [
       "typed_pattern",
       "field",
+      "_atom"
+    ],
+    [
+      "literal_pattern",
       "_atom"
     ]
   ],

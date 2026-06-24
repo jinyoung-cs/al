@@ -209,7 +209,10 @@ impl Parser {
             && self
                 .matching_paren(self.pos)
                 .is_some_and(|end| matches!(self.toks.get(end + 1), Some(Tok::Arrow)));
-        if (matches!(self.peek(), Tok::Ident(_)) || paren_arm)
+        // A literal-pattern arm: `"+" -> ...` / `0 -> ...`.
+        let literal_arm = matches!(self.peek(), Tok::Int(_) | Tok::Str(_))
+            && matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow));
+        if (matches!(self.peek(), Tok::Ident(_)) || paren_arm || literal_arm)
             && let Some(arm) = self.try_arm()?
         {
             return Ok(Segment::Arm(arm));
@@ -250,6 +253,22 @@ impl Parser {
             return Ok(Some(Arm { params, body: Box::new(body) }));
         }
 
+        // Literal pattern arm: `"+" -> ...`, `0 -> ...` — match a singleton
+        // value by equality.
+        if matches!(self.peek(), Tok::Int(_) | Tok::Str(_))
+            && matches!(self.toks.get(self.pos + 1), Some(Tok::Arrow))
+        {
+            let lit = match self.bump() {
+                Tok::Int(value) => Expr::Int(value),
+                Tok::Str(value) => Expr::Str(value),
+                _ => unreachable!(),
+            };
+            self.expect(&Tok::Arrow)?;
+            let body = self.arm_body()?;
+            let param = Param { bind: None, tag: None, lit: Some(lit) };
+            return Ok(Some(Arm { params: vec![param], body: Box::new(body) }));
+        }
+
         // Single bare parameter: `n ->` or `x: Tag ->`.
         let Tok::Ident(_) = self.peek() else {
             return Ok(None);
@@ -282,12 +301,18 @@ impl Parser {
             let Tok::Ident(tag) = self.bump() else {
                 anyhow::bail!("expected type/tag after ':' in parameter");
             };
-            return Ok(Param { bind: Some(name), tag: Some(tag) });
+            return Ok(Param { bind: Some(name), tag: Some(tag), lit: None });
+        }
+        // `_` is the wildcard — matches anything, binds nothing.
+        if name == "_" {
+            return Ok(Param { bind: None, tag: None, lit: None });
         }
         // PascalCase, no annotation => a nullary tag pattern (`True ->`).
         match name.chars().next() {
-            Some(first) if first.is_uppercase() => Ok(Param { bind: None, tag: Some(name) }),
-            _ => Ok(Param { bind: Some(name), tag: None }),
+            Some(first) if first.is_uppercase() => {
+                Ok(Param { bind: None, tag: Some(name), lit: None })
+            }
+            _ => Ok(Param { bind: Some(name), tag: None, lit: None }),
         }
     }
 

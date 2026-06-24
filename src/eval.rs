@@ -775,6 +775,16 @@ fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
 /// the tag names that primitive's own kind (`Int`, `Str`, …). Returns None on a
 /// mismatch, so a constructor arm like `n: Circle` does not swallow an `Int`.
 fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
+    // Literal pattern (`"+" -> ...`, `0 -> ...`): match the value by equality,
+    // bind nothing. A singleton member match, dual to a nullary constructor.
+    if let Some(lit) = &param.lit {
+        let lit_value = match lit {
+            Expr::Int(n) => Value::Int(*n),
+            Expr::Str(s) => Value::Str(s.clone()),
+            _ => return None,
+        };
+        return value_eq(value, &lit_value).then_some(());
+    }
     let bound = match (&param.tag, &param.bind, value) {
         // `n: Circle` — match the constructor, bind its payload.
         (Some(tag), Some(_), Value::Tagged(actual, payload)) if tag == actual => {

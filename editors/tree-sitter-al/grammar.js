@@ -54,6 +54,7 @@ module.exports = grammar({
     [$.param_list, $.unit],
     [$.typed_pattern, $._atom],
     [$.typed_pattern, $.field, $._atom],
+    [$.literal_pattern, $._atom],
   ],
 
   rules: {
@@ -185,6 +186,7 @@ module.exports = grammar({
     _pattern: $ => choice(
       $.typed_pattern,
       $.tag_pattern,
+      $.literal_pattern,
       $.bind_pattern,
     ),
 
@@ -196,6 +198,10 @@ module.exports = grammar({
 
     tag_pattern: $ => $.type_identifier,
 
+    // `"+" -> ...`, `0 -> ...` — match a literal value (a singleton member).
+    literal_pattern: $ => choice($.integer, $.string),
+
+    // an ordinary binder, or `_` the wildcard.
     bind_pattern: $ => $.identifier,
 
     // ──────────────────────────────────────────────────────────────────

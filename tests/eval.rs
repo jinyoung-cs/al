@@ -320,6 +320,17 @@ fn recursive_factorial() {
 }
 
 #[test]
+fn literal_patterns_and_wildcard() {
+    // match on string/int literal members, `_` wildcard catch-all
+    let sym = "f = (c) -> c.(\"+\" -> \"plus\", \"*\" -> \"times\", _ -> \"other\")\n";
+    assert_eq!(run(&format!("{sym}f(\"+\")")), "\"plus\"");
+    assert_eq!(run(&format!("{sym}f(\"x\")")), "\"other\"");
+    let num = "g = (n) -> n.(0 -> \"zero\", 1 -> \"one\", _ -> \"many\")\n";
+    assert_eq!(run(&format!("{num}g(0)")), "\"zero\"");
+    assert_eq!(run(&format!("{num}g(9)")), "\"many\"");
+}
+
+#[test]
 fn bare_tag_arms() {
     assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
     assert_eq!(run("(1 > 2).(True -> 10, False -> 20)"), "20");

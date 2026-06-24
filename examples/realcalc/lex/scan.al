@@ -11,13 +11,13 @@ is_digit = (c) -> read(c).(
 )
 
 // classify a non-digit single char into its token (or Unit to skip).
-symbol = (c) -> {
-  (c == "+") ? Plus
-  (c == "*") ? Times
-  (c == "(") ? Open
-  (c == ")") ? Close
-  ()
-}
+symbol = (c) -> c.(
+  "+" -> Plus,
+  "*" -> Times,
+  "(" -> Open,
+  ")" -> Close,
+  _   -> ()
+)
 
 // consume a run of digit chars from the front, returning (value, remaining).
 take_number = (chars, acc) -> {
