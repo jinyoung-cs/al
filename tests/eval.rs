@@ -457,6 +457,25 @@ fn multifile_calc_project() {
 }
 
 #[test]
+fn multifolder_project() {
+    // realcalc/ organizes its own code into lex/ and parse/ subfolders — the
+    // project's own subdirectories resolve ambiently (not pod-gated).
+    let root = env!("CARGO_MANIFEST_DIR");
+    let path = format!("{root}/realcalc/main.al");
+    let output = Command::new(env!("CARGO_BIN_EXE_al")).arg(&path).output().unwrap();
+    assert!(
+        output.status.success(),
+        "realcalc failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // 12+3*4=24, (12+3)*4=60, 2*3*4+1=25, 100
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "(a: 24, b: 60, c: 25, d: 100)"
+    );
+}
+
+#[test]
 fn example_programs_run() {
     let root = env!("CARGO_MANIFEST_DIR");
     for name in ["tour", "fizzbuzz", "shapes", "use_std", "strdemo"] {

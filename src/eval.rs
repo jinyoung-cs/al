@@ -229,19 +229,19 @@ impl Env {
 
     /// Resolve a name against the directory chain: the current file's directory,
     /// then each ancestor up to and including the project root — the directory
-    /// analogue of the lexical scope chain. Sibling `.al` *files* (your own
-    /// modules) resolve at every level including root; sibling *directories*
-    /// (potential pods) resolve only below root, so root-level namespaces like
-    /// `std` come exclusively through the prelude — al stays dumb by default.
+    /// analogue of the lexical scope chain. Both sibling `.al` files and
+    /// subdirectories resolve at every level *within the project*, so a project
+    /// freely organizes its own code into folders (`lex/`, `parse/`). External
+    /// pods like `std` live *outside* the project tree and are reached only via
+    /// the prelude — al stays dumb about dependencies, not about its own code.
     fn resolve_ambient(&self, name: &str) -> anyhow::Result<Option<Value>> {
         let root = self.ctx.root_dir.borrow().clone();
         let mut dir: &std::path::Path = &self.dir;
         loop {
-            let at_root = dir == root;
-            if let Some(value) = resolve_child(dir, name, self, !at_root)? {
+            if let Some(value) = resolve_child(dir, name, self, true)? {
                 return Ok(Some(value));
             }
-            if at_root {
+            if dir == root {
                 return Ok(None);
             }
             match dir.parent() {

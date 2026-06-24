@@ -143,14 +143,18 @@ Remove `std` from the prelude and `std.*` stops resolving. This keeps
 dependencies explicit (Cargo-like) while local structure stays ambient.
 
 A declared pod is found by walking the project root and its ancestors, so a
-nested project (e.g. `examples/calc/` with its own `.seed.al`) shares an
-ancestor's pods — the repo's `std/` — without copying. Sibling `.al` *files*
-resolve ambiently at every level including the project root; sibling
-*directories* resolve as pods only below root (so `std` must be prelude-named,
-never picked up implicitly).
+nested project shares an ancestor's pods — the repo's `std/` — without copying.
 
-Open: a folder's own bindings (a `mod.al`-style self file); type members in
-records (needs the type layer); real pod fetching/versioning beyond local std.
+Within a project, **both `.al` files and subdirectories resolve ambiently** at
+every level of the directory chain, so a project organizes its own code into
+folders freely (`lex/`, `parse/` — see `realcalc/`): `lex.scan.scan(src)` walks
+`lex/` → `scan.al` → its `scan` binding. External pods like `std` live *outside*
+the project (reached by walking up) and stay prelude-gated — al is dumb about
+*dependencies*, not about its own code.
+
+Open: a folder's own bindings (a `mod.al`-style self file, to avoid the
+doubled `lex.scan.scan`); type members in records (needs the type layer); real
+pod fetching/versioning beyond local std.
 
 ## Typeclasses / "traits" = record dictionaries
 
