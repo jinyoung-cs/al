@@ -223,8 +223,8 @@ fn try_operator_propagation() {
     // ? short-circuits None
     assert_eq!(run("f = () -> {\n  x = None?\n  Some(x)\n}\nf(())"), "None");
     // a real error is not masked by the ? catch
-    let err = run_err("f = () -> {\n  x = head([])\n  Ok(x)\n}\nf(())");
-    assert!(err.contains("head of empty list"), "got: {err}");
+    let err = run_err("f = () -> {\n  x = first([])\n  Ok(x)\n}\nf(())");
+    assert!(err.contains("first of empty list"), "got: {err}");
 }
 
 #[test]
@@ -331,9 +331,9 @@ fn dispatch_on_declared_sum() {
 #[test]
 fn lists_and_builtins() {
     assert_eq!(run("len [1, 2, 3]"), "3");
-    assert_eq!(run("head [9, 8, 7]"), "9");
-    assert_eq!(run("tail [9, 8, 7]"), "[8, 7]");
-    assert_eq!(run("cons(0, [1, 2])"), "[0, 1, 2]");
+    assert_eq!(run("first [9, 8, 7]"), "9");
+    assert_eq!(run("rest [9, 8, 7]"), "[8, 7]");
+    assert_eq!(run("prepend(0, [1, 2])"), "[0, 1, 2]");
     assert_eq!(run("[1, 2] + [3, 4]"), "[1, 2, 3, 4]");
     assert_eq!(run("empty []"), "True");
     assert_eq!(run("empty [1]"), "False");

@@ -11,9 +11,9 @@ use crate::eval::Value;
 pub fn install(env: &Env) {
     let natives: &[(&'static str, NativeFn)] = &[
         ("len", len),
-        ("head", head),
-        ("tail", tail),
-        ("cons", cons),
+        ("first", first),
+        ("rest", rest),
+        ("prepend", prepend),
         ("empty", empty),
         ("print", print),
         ("show", show),
@@ -42,27 +42,27 @@ fn empty(arg: Value) -> anyhow::Result<Value> {
     Ok(boolean(as_list(&arg)?.is_empty()))
 }
 
-fn head(arg: Value) -> anyhow::Result<Value> {
+fn first(arg: Value) -> anyhow::Result<Value> {
     let items = as_list(&arg)?;
     items
         .first()
         .cloned()
-        .ok_or_else(|| anyhow::anyhow!("head of empty list"))
+        .ok_or_else(|| anyhow::anyhow!("first of empty list"))
 }
 
-fn tail(arg: Value) -> anyhow::Result<Value> {
+fn rest(arg: Value) -> anyhow::Result<Value> {
     let items = as_list(&arg)?;
-    anyhow::ensure!(!items.is_empty(), "tail of empty list");
+    anyhow::ensure!(!items.is_empty(), "rest of empty list");
     Ok(Value::List(Rc::new(items[1..].to_vec())))
 }
 
-/// `cons (x, xs)` — prepend `x` to list `xs`.
-fn cons(arg: Value) -> anyhow::Result<Value> {
+/// `prepend(x, xs)` — a new list with `x` added to the front of `xs`.
+fn prepend(arg: Value) -> anyhow::Result<Value> {
     let Value::Record(members) = &arg else {
-        anyhow::bail!("cons expects (element, list), found {arg}");
+        anyhow::bail!("prepend expects (element, list), found {arg}");
     };
     let [(_, element), (_, list)] = members.as_slice() else {
-        anyhow::bail!("cons expects exactly two arguments");
+        anyhow::bail!("prepend expects exactly two arguments");
     };
     let mut out = Vec::with_capacity(as_list(list)?.len() + 1);
     out.push(element.clone());

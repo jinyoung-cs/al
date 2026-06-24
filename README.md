@@ -69,7 +69,8 @@ payload-binding arms), block scope, recursion, lists, string/list
 concatenation, `?` propagation, and a std core (`Bool`/`Result`/`Option`,
 `map`/`filter`/`fold`/`range`) written in al.
 
-Builtins (in Rust): `len`, `head`, `tail`, `cons`, `empty`, `print`, `show`.
+Builtins (in Rust): `len`, `first`, `rest`, `prepend`, `empty`, `print`,
+`show`, `chars`, `join`, `read`, `kind`.
 
 Multifile: the filesystem is the namespace. A project is rooted at `.seed.al`;
 `std.math.gcd` resolves `std/` → `math.al` → `gcd` through `.` projection, no

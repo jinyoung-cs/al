@@ -34,21 +34,21 @@ map_ok = (f, res) -> res.(
 // ── List ────────────────────────────────────────────────────────────
 map = (f, xs) -> empty(xs).(
   True -> [],
-  False -> cons(f(head(xs)), map(f, tail(xs))))
+  False -> prepend(f(first(xs)), map(f, rest(xs))))
 
 filter = (pred, xs) -> empty(xs).(
   True -> [],
   False -> {
-    rest = filter(pred, tail(xs))
-    keep = head(xs)
-    pred(keep).(True -> cons(keep, rest), False -> rest)
+    rest = filter(pred, rest(xs))
+    keep = first(xs)
+    pred(keep).(True -> prepend(keep, rest), False -> rest)
   })
 
 fold = (f, acc, xs) -> empty(xs).(
   True -> acc,
-  False -> fold(f, f(acc, head(xs)), tail(xs)))
+  False -> fold(f, f(acc, first(xs)), rest(xs)))
 
-reverse = xs -> fold((acc, x) -> cons(x, acc), [], xs)
+reverse = xs -> fold((acc, x) -> prepend(x, acc), [], xs)
 
 sum_list = xs -> fold((acc, x) -> acc + x, 0, xs)
 
@@ -56,5 +56,5 @@ length = xs -> fold((acc, x) -> acc + 1, 0, xs)
 
 // range(a, b) -> [a, a+1, ..., b-1]
 range = (a, b) -> (a < b).(
-  True -> cons(a, range(a + 1, b)),
+  True -> prepend(a, range(a + 1, b)),
   False -> [])

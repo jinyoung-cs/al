@@ -5,8 +5,8 @@
 for = (xs, body) -> empty(xs).(
   True -> (),
   False -> {
-    body(head(xs))
-    for(tail(xs), body)
+    body(first(xs))
+    for(rest(xs), body)
   })
 
 each = for      // alias
@@ -16,29 +16,29 @@ take = (n: Int, xs) -> (n == 0).(
   True -> [],
   False -> empty(xs).(
     True -> [],
-    False -> cons(head(xs), take(n - 1, tail(xs)))))
+    False -> prepend(first(xs), take(n - 1, rest(xs)))))
 
 drop = (n: Int, xs) -> (n == 0).(
   True -> xs,
   False -> empty(xs).(
     True -> [],
-    False -> drop(n - 1, tail(xs))))
+    False -> drop(n - 1, rest(xs))))
 
 // last element, and a Bool membership test.
-last = xs -> empty(tail(xs)).(
-  True -> head(xs),
-  False -> last(tail(xs)))
+last = xs -> empty(rest(xs)).(
+  True -> first(xs),
+  False -> last(rest(xs)))
 
 any = (pred, xs) -> empty(xs).(
   True -> False,
-  False -> pred(head(xs)).(
+  False -> pred(first(xs)).(
     True -> True,
-    False -> any(pred, tail(xs))))
+    False -> any(pred, rest(xs))))
 
 all = (pred, xs) -> empty(xs).(
   True -> True,
-  False -> pred(head(xs)).(
-    True -> all(pred, tail(xs)),
+  False -> pred(first(xs)).(
+    True -> all(pred, rest(xs)),
     False -> False))
 
 // count elements satisfying a predicate.
@@ -55,6 +55,6 @@ zip = (xs, ys) -> empty(xs).(
   True -> [],
   False -> empty(ys).(
     True -> [],
-    False -> cons((a: head(xs), b: head(ys)), zip(tail(xs), tail(ys)))))
+    False -> prepend((a: first(xs), b: first(ys)), zip(rest(xs), rest(ys)))))
 
 for, each, take, drop, last, any, all, count, total, product, zip
