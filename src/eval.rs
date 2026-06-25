@@ -15,7 +15,7 @@ use crate::ast::Param;
 /// return from the enclosing function. Control flow rides this channel — never
 /// the error channel — so a real `Err` stays a real error and propagation can't
 /// be confused with (or corrupted by) failure handling.
-enum Flow {
+pub(crate) enum Flow {
     Value(Value),
     Propagate(Value),
 }
@@ -145,7 +145,7 @@ impl Default for Env {
 }
 
 impl Env {
-    fn child(&self) -> Env {
+    pub(crate) fn child(&self) -> Env {
         Env {
             scope: Rc::new(Scope {
                 vars: Default::default(),
@@ -161,7 +161,7 @@ impl Env {
     /// still resolve) pre-filled with each named capture resolved by value from
     /// this env. A name that resolves to neither a local nor the root is an
     /// error — you cannot capture what is not in scope.
-    fn restricted(&self, names: &[String]) -> anyhow::Result<Env> {
+    pub(crate) fn restricted(&self, names: &[String]) -> anyhow::Result<Env> {
         let scope = Scope {
             vars: Default::default(),
             parent: Some(Rc::clone(&self.ctx.root_scope)),
@@ -251,7 +251,7 @@ impl Env {
     }
 
     /// Whether `name` is bound in the current (innermost) frame only.
-    fn has_local(&self, name: &str) -> bool {
+    pub(crate) fn has_local(&self, name: &str) -> bool {
         self.scope.vars.borrow().contains_key(name)
     }
 
@@ -277,7 +277,7 @@ impl Env {
         }
     }
 
-    fn get(&self, name: &str) -> Option<Value> {
+    pub(crate) fn get(&self, name: &str) -> Option<Value> {
         let mut scope = Some(Rc::clone(&self.scope));
         while let Some(current) = scope {
             if let Some(value) = current.vars.borrow().get(name) {
@@ -295,7 +295,12 @@ impl Env {
     /// freely organizes its own code into folders (`lex/`, `parse/`). External
     /// pods like `std` live *outside* the project tree and are reached only via
     /// the prelude — al stays dumb about dependencies, not about its own code.
-    fn resolve_ambient(&self, name: &str) -> anyhow::Result<Option<Value>> {
+    /// Register a sum's tail (last) variant — the `try` exit case. Idempotent.
+    pub(crate) fn register_tail(&self, tag: &str) {
+        self.ctx.tail_tags.borrow_mut().insert(tag.to_string());
+    }
+
+    pub(crate) fn resolve_ambient(&self, name: &str) -> anyhow::Result<Option<Value>> {
         let root = self.ctx.root_dir.borrow().clone();
         let mut dir: &std::path::Path = &self.dir;
         loop {
@@ -320,7 +325,7 @@ impl Env {
 /// never required); else a bare `name/` subdirectory as a lazy `Dir` (when
 /// `allow_dir`). `Ok(None)` means "not found here"; a module that fails to
 /// parse/evaluate propagates as `Err` rather than being swallowed.
-fn resolve_child(
+pub(crate) fn resolve_child(
     dir: &std::path::Path,
     name: &str,
     env: &Env,
@@ -600,7 +605,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
     Ok(Flow::Value(value))
 }
 
-fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
+pub(crate) fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
     // `==` is structural over every value kind.
     if matches!(op, BinOp::Eq) {
         return Ok(boolean(value_eq(&lhs, &rhs)));
@@ -656,7 +661,7 @@ fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
 }
 
 /// Structural equality across value kinds; differing kinds compare unequal.
-fn value_eq(lhs: &Value, rhs: &Value) -> bool {
+pub(crate) fn value_eq(lhs: &Value, rhs: &Value) -> bool {
     match (lhs, rhs) {
         (Value::Int(left), Value::Int(right)) => left == right,
         (Value::Str(left), Value::Str(right)) => left == right,
@@ -743,7 +748,7 @@ fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
 
 /// Comparisons yield the nullary sum constructors `True` / `False`, so they
 /// compose with match like any other tag.
-fn boolean(cond: bool) -> Value {
+pub(crate) fn boolean(cond: bool) -> Value {
     Value::Tagged(
         if cond { "True" } else { "False" }.into(),
         Box::new(Value::Unit),
@@ -790,7 +795,7 @@ fn eval_if(
 /// `recv . rhs` — project a record member or a directory child by name;
 /// otherwise reverse-apply (`recv` becomes the argument to `rhs`).
 /// Project record member `name`, for the record-call path of UFCS.
-fn project_member(receiver: &Value, name: &str) -> Option<Value> {
+pub(crate) fn project_member(receiver: &Value, name: &str) -> Option<Value> {
     match receiver {
         Value::Record(members) => members
             .iter()
@@ -802,7 +807,7 @@ fn project_member(receiver: &Value, name: &str) -> Option<Value> {
 
 /// Build a UFCS argument: `recv` followed by the original argument(s). A
 /// product argument is extended; anything else becomes a two-member product.
-fn prepend_arg(receiver: Value, arg: Value) -> Value {
+pub(crate) fn prepend_arg(receiver: Value, arg: Value) -> Value {
     match arg {
         Value::Record(mut members) => {
             members.insert(0, (None, receiver));
@@ -814,6 +819,13 @@ fn prepend_arg(receiver: Value, arg: Value) -> Value {
 
 fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     let receiver = value!(eval(recv, env));
+    dot_value(receiver, rhs, env)
+}
+
+/// `recv . rhs` with the receiver already evaluated: positional/labeled
+/// projection, module-child resolution, else reverse-apply (`rhs(recv)`). Shared
+/// by the tree-walker (`eval_dot`) and the VM (`Op::Dot`).
+pub(crate) fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     // `record.0` / `record.1` — positional projection by index.
     if let Expr::Int(index) = rhs
         && let Value::Record(members) = &receiver
@@ -858,12 +870,56 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     apply(value!(eval(rhs, env)), receiver)
 }
 
+/// `recv.member(arg)` with `recv` and `arg` already evaluated: module member
+/// call, record-field call, else UFCS (`member(recv, arg)`). Shared by the
+/// tree-walker's `Apply` arm and the VM (`Op::DotCall`).
+pub(crate) fn dot_call_value(
+    receiver: Value,
+    member: &str,
+    arg: Value,
+    env: &Env,
+) -> anyhow::Result<Flow> {
+    match &receiver {
+        Value::Dir(path) => {
+            let callee = resolve_child(path, member, env, true)?
+                .ok_or_else(|| anyhow::anyhow!("no module {member} in {}", path.display()))?;
+            apply(callee, arg)
+        }
+        Value::Record(_) => {
+            let projected = project_member(&receiver, member)
+                .ok_or_else(|| anyhow::anyhow!("record has no field {member}"))?;
+            apply(projected, arg)
+        }
+        _ => {
+            let callee = resolve_name(member, env)?;
+            apply(callee, prepend_arg(receiver, arg))
+        }
+    }
+}
+
+/// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; a
+/// PascalCase name with no binding falls back to a bare constructor. Used by
+/// UFCS dispatch (the method name) and the VM's `LoadVar`/`LoadTag` share this.
+pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
+    if let Some(value) = env.get(name) {
+        return Ok(value);
+    }
+    if let Some(value) = env.resolve_ambient(name)? {
+        return Ok(value);
+    }
+    if name.starts_with(char::is_uppercase) {
+        Ok(Value::Ctor(name.to_string()))
+    } else {
+        anyhow::bail!("unbound variable {name}")
+    }
+}
+
 /// `try expr` on a sum value: if it occupies the *tail* variant (the last-
 /// declared constructor of its sum), early-exit the enclosing function with the
 /// whole value (a `Flow::Propagate`); otherwise unwrap the head payload.
 /// Generalizes Err/None propagation to any sum's failure case — structurally,
 /// by tail position, not by name.
-fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
+pub(crate) fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
     let tag = match &value {
         Value::Tagged(tag, _) | Value::Ctor(tag) => tag.clone(),
         other => anyhow::bail!("`try` expects a sum value, found {other}"),
@@ -881,7 +937,7 @@ fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
 /// Apply `head` to `arg`. This is the function-call boundary, so an early-exit
 /// unwinding from the body (`Flow::Propagate`) stops here and becomes the
 /// call's value — `ret` returns from *this* function, not its caller.
-fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
+pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
         Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
@@ -907,7 +963,7 @@ fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
 /// A single-parameter arm binds the whole argument. A multi-parameter arm
 /// (`(a, b) -> ...`) destructures a product argument positionally — one
 /// parameter per member. Returns None if any parameter's pattern fails to match.
-fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
+pub(crate) fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
     let scope = captured.child();
     match arm.params.as_slice() {
         // `() -> body` — nullary: accepts and ignores its argument.
@@ -933,6 +989,12 @@ fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
 /// constructor and binds the payload; against a primitive it matches only when
 /// the tag names that primitive's own kind (`Int`, `Str`, …). Returns None on a
 /// mismatch, so a constructor arm like `n: Circle` does not swallow an `Int`.
+/// Match `param` against `value`, binding into `scope`; returns whether it
+/// matched. The VM's `IsPattern` op uses this for `if x is Pat`.
+pub(crate) fn bind_param_public(param: &Param, value: &Value, scope: &Env) -> bool {
+    bind_param(param, value, scope).is_some()
+}
+
 fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
     // Literal pattern (`"+" -> ...`, `0 -> ...`): match the value by equality,
     // bind nothing. A singleton member match, dual to a nullary constructor.

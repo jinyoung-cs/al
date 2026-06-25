@@ -861,3 +861,96 @@ fn record_display() {
     assert_eq!(run("(x = 1, y = 2)"), "(x = 1, y = 2)");
     assert_eq!(run("1, 2"), "(1, 2)");
 }
+
+/// Run a snippet on the bytecode VM (ALDA_VM=1), returning trimmed stdout.
+fn run_vm(src: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snippet.al");
+    std::fs::write(&path, src).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
+        .env("ALDA_VM", "1")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "vm exited non-zero: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn vm_matches_tree_walker() {
+    // The bytecode VM must produce byte-identical output to the tree-walker
+    // across every construct. Each snippet runs on both backends; they agree.
+    let snippets = [
+        // arithmetic, precedence, records, projection
+        "1 + 2 * 3 ^ 2",
+        "p = (x = 3, y = 4)\np.x ^ 2 + p.y ^ 2",
+        "pair = (10, 20)\npair.0 + pair.1",
+        // closures, capture-by-value, rebind
+        "x = 1\nf = (i) -> x\nx = 2\nf(0)",
+        "{ a = 1\n  a = a + 1\n  a }",
+        // mutual recursion + match-as-conditional
+        "is_even = (n) -> (n == 0).(True -> True, False -> is_odd(n - 1))\n\
+         is_odd = (n) -> (n == 0).(True -> False, False -> is_even(n - 1))\nis_even(10)",
+        // if / else if / else, is-pattern (and no scope leak)
+        "if 1 < 2 { \"y\" } else { \"n\" }",
+        "f = (n: Int) -> if n == 0 { \"z\" } else if n < 0 { \"neg\" } else { \"pos\" }: Str\nf(-3)",
+        "v = 9\nr = if Some(1) is Some(v) { v } else { 0 }\n(r, v)",
+        // ret early-exit through nesting
+        "f = (n: Int) -> {\n  if n > 5 { ret \"big\" }\n  \"small\"\n}: Str\nf(9)",
+        // try unwrap + propagate
+        "f = () -> {\n  x = try Ok(5)\n  Ok(x + 1)\n}\nf(())",
+        "f = () -> {\n  x = try Err(\"e\")\n  Ok(x)\n}\nf(())",
+        "(try Ok(10)) + 5",
+        // capture groups + thunks
+        "adder = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nadder(10)(5)",
+        // lists, higher-order, UFCS chains
+        "[1, 2, 3, 4].filter((n) -> n % 2 == 0).map((n) -> n * n)",
+        "range(1, 11).fold(0, (acc, x) -> acc + x)",
+        // sums, construction, display
+        "Shape = Circle | Square\narea = (r: Circle -> 3 * r, s: Square -> s)\nCircle(5).area",
+        "Some(Some(1))",
+    ];
+    for src in snippets {
+        assert_eq!(run_vm(src), run(src), "VM/tree-walker mismatch for:\n{src}");
+    }
+}
+
+#[test]
+fn vm_error_parity() {
+    // Errors must match between backends: same exit code (clean 1, not a crash).
+    let failing = [
+        "first([])",
+        "1 + \"x\"",
+        "nope(3)",
+        "n = 5: Int\nn(3)",
+        "loop = (n) -> loop(n + 1)\nloop(0)",
+    ];
+    for src in failing {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snippet.al");
+        std::fs::write(&path, src).unwrap();
+        let vm = Command::new(env!("CARGO_BIN_EXE_alda"))
+            .env("ALDA_VM", "1")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let tree = Command::new(env!("CARGO_BIN_EXE_alda"))
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(
+            vm.status.code(),
+            tree.status.code(),
+            "exit-code mismatch for:\n{src}"
+        );
+        assert_eq!(
+            vm.status.code(),
+            Some(1),
+            "expected clean exit 1 for:\n{src}"
+        );
+    }
+}

@@ -7,6 +7,7 @@ mod eval;
 mod lexer;
 mod parser;
 mod types;
+mod vm;
 
 use std::io::Write as _;
 
@@ -83,11 +84,23 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     env.set_root(project_root(path));
     env.set_dir(entry_dir(path));
     env.load_prelude()?;
-    let (value, _) = eval::eval_source(&src, &env)?;
+    // The bytecode VM is opt-in via `ALDA_VM=1` while it earns parity with the
+    // tree-walker (the reference semantics). Same `Value`/`Env`, so output is
+    // identical; the whole test suite runs under both.
+    let (value, _) = if use_vm() {
+        vm::run_source(&src, &env)?
+    } else {
+        eval::eval_source(&src, &env)?
+    };
     if !matches!(value, eval::Value::Unit) {
         println!("{value}");
     }
     Ok(())
+}
+
+/// Whether to run on the bytecode VM rather than the tree-walker.
+fn use_vm() -> bool {
+    std::env::var_os("ALDA_VM").is_some_and(|value| value == "1")
 }
 
 /// Type-check a file with ALDA and exit non-zero if anything is wrong. Every
@@ -156,7 +169,12 @@ fn repl() -> anyhow::Result<()> {
         if !balanced(&buffer) {
             continue;
         }
-        match eval::eval_source(&buffer, &env) {
+        let outcome = if use_vm() {
+            vm::run_source(&buffer, &env)
+        } else {
+            eval::eval_source(&buffer, &env)
+        };
+        match outcome {
             // Thread the resulting scope forward so bindings persist across
             // lines (each entry's frames become the next entry's base).
             Ok((value, next)) => {
