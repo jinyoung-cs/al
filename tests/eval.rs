@@ -1041,3 +1041,58 @@ fn vm_artifact_cache() {
     }
     assert_eq!(vm_run(&main), "3");
 }
+
+#[test]
+fn vm_artifact_formats() {
+    // The artifact is human-readable JSON by default; `ALDA_ARTIFACT=bin`
+    // writes a compact binary instead. Either is loadable (the reader
+    // auto-detects), so a binary artifact reloads under the default reader.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join(".seed.al"), "name = \"demo\"\n(name = name)").unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    let main = root.join("src/main.al");
+    std::fs::write(&main, "21 + 21").unwrap();
+    let tgt = root.join("tgt");
+    let alc = |tgt: &std::path::Path| {
+        let entry = std::fs::read_dir(tgt).unwrap().next().unwrap().unwrap();
+        std::fs::read(entry.path()).unwrap()
+    };
+    let run = |encoding: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alda"));
+        cmd.env("ALDA_VM", "1");
+        if let Some(value) = encoding {
+            cmd.env("ALDA_ARTIFACT", value);
+        }
+        let out = cmd.arg(&main).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+
+    // Default → readable JSON (valid UTF-8, opens as text, starts with `{`).
+    assert_eq!(run(None), "42");
+    let json = String::from_utf8(alc(&tgt)).expect("default artifact is UTF-8 text");
+    assert!(
+        json.trim_start().starts_with('{'),
+        "default artifact is JSON"
+    );
+    assert!(
+        json.contains("\"version\""),
+        "JSON artifact is readable: {json}"
+    );
+
+    // Binary → not a JSON document (doesn't begin with `{`); still loads under
+    // the default reader, since the loader auto-detects the encoding.
+    std::fs::remove_dir_all(&tgt).unwrap();
+    assert_eq!(run(Some("bin")), "42");
+    assert_ne!(
+        alc(&tgt).first(),
+        Some(&b'{'),
+        "binary artifact is not JSON"
+    );
+    assert_eq!(run(None), "42", "default reader loads a binary artifact");
+}

@@ -2,8 +2,13 @@
 //!
 //! A project's source compiles to a serialized AST artifact under `tgt/`, which
 //! `alda run` loads and executes on the VM without re-lexing or re-parsing. The
-//! artifact is the validated program tree (serde + bincode); it is rebuilt when
-//! the source changes, detected by a content hash baked into the artifact path.
+//! artifact is the validated program tree; it is rebuilt when the source
+//! changes, detected by a content hash baked into the artifact path.
+//!
+//! Two on-disk encodings, both `.alc`: **JSON** (default — human-readable, open
+//! it like any text file) and **binary** (bincode — compact). The writer is
+//! chosen by `ALDA_ARTIFACT` (`json` | `bin`); the loader auto-detects, so a
+//! `tgt/` holding either format just works and switching writers is seamless.
 //!
 //! Scope: the *entry program* is what gets cached. Nested function bodies still
 //! ride as AST inside the bytecode and compile lazily at call time; a fully
@@ -28,6 +33,25 @@ const FORMAT_VERSION: u32 = 1;
 struct Artifact {
     version: u32,
     program: Vec<Expr>,
+}
+
+/// On-disk encoding. JSON is the default — readable and openable as text; binary
+/// (bincode) is compact. Selected for *writing* via `ALDA_ARTIFACT`; reading
+/// auto-detects, so both coexist.
+enum Encoding {
+    Json,
+    Binary,
+}
+
+impl Encoding {
+    /// The writer encoding from `ALDA_ARTIFACT` (`bin`/`binary` → binary,
+    /// anything else including unset → JSON).
+    fn selected() -> Encoding {
+        match std::env::var("ALDA_ARTIFACT").as_deref() {
+            Ok("bin" | "binary") => Encoding::Binary,
+            _ => Encoding::Json,
+        }
+    }
 }
 
 /// Run `path`'s source on the VM, using a `tgt/` artifact when one is fresh.
@@ -61,28 +85,38 @@ fn artifact_path(source: &str, root: &Path, src: &str) -> PathBuf {
 }
 
 /// Load and decode the artifact for `source` if it exists and matches the
-/// current format version. A decode failure or version mismatch returns `None`
-/// (rebuild), never an error — a corrupt cache must not break a run.
+/// current format version. Auto-detects the encoding: a JSON artifact is valid
+/// UTF-8 starting with `{`, so try JSON first and fall back to binary. A decode
+/// failure or version mismatch returns `None` (rebuild), never an error — a
+/// corrupt cache must not break a run.
 fn load(source: &str, root: &Path, src: &str) -> anyhow::Result<Option<Vec<Expr>>> {
     let path = artifact_path(source, root, src);
     let Ok(bytes) = std::fs::read(&path) else {
         return Ok(None);
     };
-    match bincode::deserialize::<Artifact>(&bytes) {
-        Ok(artifact) if artifact.version == FORMAT_VERSION => Ok(Some(artifact.program)),
+    let decoded = serde_json::from_slice::<Artifact>(&bytes)
+        .ok()
+        .or_else(|| bincode::deserialize::<Artifact>(&bytes).ok());
+    match decoded {
+        Some(artifact) if artifact.version == FORMAT_VERSION => Ok(Some(artifact.program)),
         _ => Ok(None),
     }
 }
 
-/// Encode and write the artifact (creating `tgt/` as needed). Best-effort: a
-/// write failure (read-only dir, etc.) is ignored — caching is an optimization,
-/// never a correctness requirement, so a run proceeds regardless.
+/// Encode and write the artifact (creating `tgt/` as needed) in the selected
+/// encoding. Best-effort: a write failure (read-only dir, etc.) is ignored —
+/// caching is an optimization, never a correctness requirement, so a run
+/// proceeds regardless.
 fn store(source: &str, root: &Path, src: &str, program: &[Expr]) {
     let artifact = Artifact {
         version: FORMAT_VERSION,
         program: program.to_vec(),
     };
-    let Ok(bytes) = bincode::serialize(&artifact) else {
+    let bytes = match Encoding::selected() {
+        Encoding::Json => serde_json::to_vec_pretty(&artifact).ok(),
+        Encoding::Binary => bincode::serialize(&artifact).ok(),
+    };
+    let Some(bytes) = bytes else {
         return;
     };
     let path = artifact_path(source, root, src);
