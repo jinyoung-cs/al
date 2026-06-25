@@ -33,7 +33,7 @@ treatment (generics, kinds, ∀/∃).
 ## Run
 
 ```sh
-cargo run -- run examples/tour/main.al   # run a program
+cargo run -- run examples/tour/src/main.al   # run a program
 cargo run -- check <file.al>             # type-check (ALDA), no run
 cargo run -- repl                        # interactive, multi-line aware
 cargo test                               # integration suite
@@ -51,7 +51,7 @@ area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)   // a match is a product of
 id = (x: a) -> x: a                     // a generic: lowercase `a` is a type variable
 ```
 
-`examples/tour/main.al` is the full feature walk — and the canonical syntax
+`examples/tour/src/main.al` is the full feature walk — and the canonical syntax
 reference, since the test suite runs and strict-checks it, so it can't drift.
 `docs/CONCEPTS.md` covers the type-level ideas (generics, kinds, ∀/∃).
 
@@ -99,5 +99,5 @@ src/main.rs       the `alda` CLI
 std/              standard library in al — core.al (always loaded), math/list/str (opt-in)
 docs/             CONCEPTS, FEATURES, STYLE, HIGHLIGHTING, ALDA
 editors/          tree-sitter grammar + Zed extension
-examples/         the tour — a tested walk through every feature
+examples/tour/    a tested walk through every feature — .seed.al + src/main.al
 ```

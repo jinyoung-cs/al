@@ -516,7 +516,7 @@ This path is aspirational. Pursue it after the language has public users.
    (`package.json`, `language-configuration.json`, `syntaxes/al.tmLanguage.json`).
 2. Symlink into `~/.vscode/extensions/al-language` or run `vsce package &&
    code --install-extension`.
-3. Open `examples/tour.al` and verify via **Inspect Editor Tokens and Scopes**.
+3. Open `examples/tour/src/main.al` and verify via **Inspect Editor Tokens and Scopes**.
 
 This covers: VS Code, any editor that loads VS Code extensions (Cursor, etc.).
 

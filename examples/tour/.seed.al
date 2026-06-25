@@ -1,6 +1,7 @@
-// tour — project marker. `std` resolves by walking up to the repo root.
+// tour — project marker. Sources live in src/; `std` resolves by walking up
+// to the repo root.
 name = "tour"
-version = (major = 0, minor = 1, patch = 0)
+version = (major = 0, minor = 3, patch = 0)
 prelude = ["std"]
 
 name, version, prelude

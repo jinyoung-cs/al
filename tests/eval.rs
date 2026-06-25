@@ -102,7 +102,7 @@ fn all_library_and_examples_pass_check() {
         "std/list.al",
         "std/math.al",
         "std/str.al",
-        "examples/tour/main.al",
+        "examples/tour/src/main.al",
     ];
     for file in files {
         let path = format!("{root}/{file}");
@@ -843,7 +843,7 @@ fn tour_example_runs() {
     // the tour walks every core feature; assert its full output so a regression
     // in any one (records, match, generics, capture) surfaces here.
     let root = env!("CARGO_MANIFEST_DIR");
-    let path = format!("{root}/examples/tour/main.al");
+    let path = format!("{root}/examples/tour/src/main.al");
     let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
