@@ -1,53 +1,77 @@
-// arithmetic
-add = (a: Int, b: Int) -> a + b: Int
-sum = add(6, 4)
+// A tour of al — every core feature in one file. Runs eager and pure;
+// `al check --strict` passes (every bound function annotates its params and
+// its return type).
 
-// records + projection
+// ── values, arithmetic, ascription ───────────────────────────────────
+// `=` binds a value; a trailing `: Type` ascribes it. `:` always means
+// "has type", `=` always "has value".
+answer = 42: Int
+add = (a: Int, b: Int) -> a + b: Int
+total = add(6, 4)
+
+// ── records: `=` fields, `.` projection ──────────────────────────────
 point = (x = 3, y = 4)
 dist_sq = point.x ^ 2 + point.y ^ 2
 
-// reverse-apply pipe
-inc = (n: Int) -> n + 1: Int
-piped = 10.inc.inc
+// ── the method pipe: `x.f(y)` is `f(x, y)`, reading left-to-right ─────
+evens = range(1, 11).filter((n) -> n % 2 == 0).map((n) -> n * n)
+evens_sum = evens.sum_list
 
-// sums + match (a product of handler arms, eliminated by calling)
+// ── sums + match: a match is a product of handler arms, run by calling ─
+// Comparison yields True/False tags, so a conditional is just a match.
 area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)
-circle_area = Circle(5).area
-square_area = Square(4).area
-
-// comparison yields True/False tags — conditionals are just match
+round_area = Circle(5).area
 fact = (n: Int) -> (n > 1).(
   True  -> n * fact(n - 1),
   False -> 1
 ): Int
 fact_5 = fact(5)
 
-// multi-line expression block — statements separated by newlines,
-// last expression is the block's value
-stats = {
-  doubled = sum * 2
-  shifted = doubled + dist_sq
-  halved = shifted / 2
-  halved
-}
+// ── guards: `cond ? value` flattens prevalidation, no nesting ─────────
+classify = (n: Int) -> {
+  (n == 0) ? "zero"
+  (n < 0)  ? "negative"
+  "positive"
+}: Str
+sign = classify(-7)
 
-// blocks nest and close over the enclosing scope
-report = {
-  base = circle_area + square_area
+// ── generics: a lowercase type variable is a fresh, per-call slot ─────
+// `id(5)` checks as Int, `id("hi")` as Str — resolved by local unification.
+id = (x: a) -> x: a
+echoed = id("al")
 
-  scaled = {
-    factor = 3
-    base * factor
-  }
+// ── traits = record dictionaries; a bound `& a: Ord` is implicit ──────
+// `Ord` is the dictionary's *type*; `int_ord` an impl, registered by its
+// trailing ascription. `min(3, 5)` resolves the impl by the type of 3, 5.
+int_ord = (
+  lt = (x: Int, y: Int) -> x < y: Bool,
+  eq = (x: Int, y: Int) -> x == y: Bool
+): Ord(Int)
+min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord
 
-  (total = base, scaled = scaled)
-}
+// ── capture groups: `[...]` lists what a closure closes over ──────────
+// Explicit value capture; a thunk `[caps]() -> body` defers until forced.
+adder = (base: Int) -> {
+  step = [base](n: Int) -> base + n: Int
+  step
+}: (Int) -> Int
+add10 = adder(10)(5)
 
+twice = (seed: Int) -> {
+  thunk = [seed]() -> seed * 2: Int
+  thunk(())
+}: Int
+forced = twice(21)
+
+// ── the file's value: a record of what we computed ───────────────────
 (
-  sum = sum,
+  total = total,
   dist = dist_sq,
-  piped = piped,
+  evens = evens_sum,
+  area = round_area,
   fact = fact_5,
-  stats = stats,
-  report = report
+  sign = sign,
+  echoed = echoed,
+  add10 = add10,
+  forced = forced
 )

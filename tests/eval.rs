@@ -117,8 +117,6 @@ fn all_library_and_examples_pass_strict() {
         "examples/realcalc/parse/expr.al",
         "examples/realcalc/main.al",
         "examples/tour/main.al",
-        "examples/traits/main.al",
-        "examples/capture/main.al",
     ];
     for file in files {
         let path = format!("{root}/{file}");
@@ -693,7 +691,7 @@ fn multifolder_project() {
 #[test]
 fn example_programs_run() {
     let root = env!("CARGO_MANIFEST_DIR");
-    for name in ["tour", "traits", "capture"] {
+    for name in ["tour"] {
         let path = format!("{root}/examples/{name}/main.al");
         let output = Command::new(env!("CARGO_BIN_EXE_al"))
             .arg(&path)
