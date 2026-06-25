@@ -5,14 +5,14 @@
 
 // ── values, arithmetic, ascription ───────────────────────────────────
 // `=` binds a value; a trailing `: Type` ascribes it. `:` always means
-// "has type", `=` always "has value".
-answer = 42: Int
+// "has type", `=` always "has value" — the one law.
 add = (a: Int, b: Int) -> a + b: Int
 total = add(6, 4)
 
 // ── records: `=` fields, `.` projection ──────────────────────────────
+// A scalar pins its type the same way — the ascription trails the value.
 point = (x = 3, y = 4)
-dist_sq = point.x ^ 2 + point.y ^ 2
+dist_sq = point.x ^ 2 + point.y ^ 2: Int
 
 // ── the method pipe: `x.f(y)` is `f(x, y)`, reading left-to-right ─────
 evens = range(1, 11).filter((n) -> n % 2 == 0).map((n) -> n * n)
@@ -53,8 +53,10 @@ id = (x: a) -> x: a
 echoed = id("al")
 
 // ── traits = record dictionaries; a bound `& a: Ord` is implicit ──────
-// `Ord` is the dictionary's *type*; `int_ord` an impl, registered by its
-// trailing ascription. `min(3, 5)` resolves the impl by the type of 3, 5.
+// `Ord` is the dictionary's *type*; `int_ord` is an impl, registered by its
+// trailing ascription. `alda check` resolves the bound to this impl by the
+// argument types; implicit dictionary threading at runtime is still to come,
+// so this section type-checks rather than runs.
 int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
