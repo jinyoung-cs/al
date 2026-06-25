@@ -75,7 +75,14 @@ pub struct Env {
 #[derive(Debug)]
 struct Ctx {
     root_scope: Rc<Scope>,
+    /// Ambient-resolution ceiling: the namespace root a file's own code resolves
+    /// within. This is `<project>/src` when that directory exists, else the
+    /// project root — so a project's sources live under `src/` (Rust-like) while
+    /// flat single-file scripts still work.
     root_dir: std::cell::RefCell<std::path::PathBuf>,
+    /// The project root — the directory holding `.seed.al`. The manifest and pod
+    /// search (`std`, external deps) live here, *outside* `src/`.
+    seed_root: std::cell::RefCell<std::path::PathBuf>,
     modules: std::cell::RefCell<HashMap<std::path::PathBuf, Value>>,
     /// Modules whose evaluation is in progress — re-entry means a circular
     /// import, caught here rather than recursing until the stack overflows.
@@ -131,6 +138,7 @@ impl Default for Env {
         let ctx = Rc::new(Ctx {
             root_scope: Rc::clone(&scope),
             root_dir: std::cell::RefCell::new(std::path::PathBuf::from(".")),
+            seed_root: std::cell::RefCell::new(std::path::PathBuf::from(".")),
             modules: std::cell::RefCell::new(HashMap::new()),
             loading: std::cell::RefCell::new(std::collections::HashSet::new()),
             depth: std::cell::Cell::new(0),
@@ -193,9 +201,14 @@ impl Env {
         }
     }
 
-    /// Set the project root (the namespace ceiling for ambient resolution).
+    /// Set the project root (the directory holding `.seed.al`). The manifest and
+    /// pods resolve from here; the ambient namespace ceiling becomes `root/src`
+    /// when that directory exists (a structured project), else the root itself
+    /// (a flat single-file script).
     pub fn set_root(&mut self, root: std::path::PathBuf) {
-        *self.ctx.root_dir.borrow_mut() = root;
+        let src = root.join("src");
+        *self.ctx.root_dir.borrow_mut() = if src.is_dir() { src } else { root.clone() };
+        *self.ctx.seed_root.borrow_mut() = root;
     }
 
     /// Set the directory the current file resolves ambients from (its own
@@ -208,7 +221,7 @@ impl Env {
     /// `prelude` list into the root scope, so it is available — qualified —
     /// in every file. al is dumb by default: a pod resolves only if declared.
     pub fn load_prelude(&self) -> anyhow::Result<()> {
-        let root = self.ctx.root_dir.borrow().clone();
+        let root = self.ctx.seed_root.borrow().clone();
         let marker = root.join(".seed.al");
         if !marker.is_file() {
             return Ok(());

@@ -784,6 +784,33 @@ fn dumb_by_default_without_prelude() {
 }
 
 #[test]
+fn src_layout_resolves_sources_under_src() {
+    // A structured project keeps sources under `src/` (Rust-like) with the
+    // manifest above it; the ambient namespace root is `src/`, so a sibling
+    // module resolves without naming `src`. Pods/manifest stay at the root.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join(".seed.al"), "name = \"demo\"\n(name = name)").unwrap();
+    std::fs::create_dir_all(root.join("src/lib")).unwrap();
+    std::fs::write(
+        root.join("src/lib/math.al"),
+        "triple = (n: Int) -> n * 3: Int\ntriple",
+    )
+    .unwrap();
+    std::fs::write(root.join("src/main.al"), "lib.math(14)").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
+        .arg(root.join("src/main.al"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "src-layout project failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "42");
+}
+
+#[test]
 fn multifolder_project() {
     // A project's own subdirectories resolve ambiently (not pod-gated): a file
     // in a `lib/` subfolder is reachable as `lib.name.member` from main, with

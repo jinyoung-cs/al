@@ -127,6 +127,16 @@ std.math.gcd(48)(36)        // 12 — std/ resolved from the project root
 (`name`, `version`, `prelude`). The root is found by walking ancestors for
 `.seed.al`; absent a marker, the entry file's own directory is the root.
 
+### `src/` layout (DONE)
+
+A structured project keeps its sources under **`src/`** (Rust-like): the
+manifest `.seed.al` sits at the project root, sources live in `src/`, and the
+ambient namespace ceiling is `src/` — so `lib.math` from `src/main.al` resolves
+`src/lib/math.al` without naming `src`. Pods (`std`, external deps) and the
+manifest stay at the *project* root, outside `src/`, reached by the same
+walk-up. When `src/` is absent the root *is* the namespace ceiling, so flat
+single-file scripts (`alda run foo.al`, no project) keep working unchanged.
+
 Footgun (accepted): a bare PascalCase `Foo` resolves to `<root>/Foo.al` if it
 exists, *before* falling back to a bare constructor — filesystem contents can
 shadow constructors. Natural consequence of "filesystem is the namespace";
