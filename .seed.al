@@ -4,7 +4,7 @@
 // up the directory tree.
 
 name = "al"
-version = (major = 0, minor = 2, patch = 0)
+version = (major = 0, minor = 3, patch = 0)
 
 // pods available unqualified-by-prelude to files run from the repo root.
 prelude = ["std"]
