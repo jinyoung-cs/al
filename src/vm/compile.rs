@@ -13,7 +13,13 @@ use crate::vm::op::Op;
 
 pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
     match expr {
-        Expr::Ascribe(value, _) | Expr::Bound(value, _) => compile(value, chunk),
+        Expr::Ascribe(value, _) => compile(value, chunk),
+        // A constrained function: compile the inner closure, then wrap it with
+        // its bounds so a call can thread the trait dictionaries.
+        Expr::Bound(value, bounds) => {
+            compile(value, chunk);
+            chunk.ops.push(Op::Bound(bounds.clone()));
+        }
         Expr::Unit => chunk.ops.push(Op::Push(Value::Unit)),
         Expr::Int(n) => chunk.ops.push(Op::Push(Value::Int(*n))),
         Expr::Float(n) => chunk.ops.push(Op::Push(Value::Float(*n))),

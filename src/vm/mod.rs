@@ -44,7 +44,12 @@ pub fn run_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
                     current = current.child();
                 }
                 match run_expr(value_expr, &current)? {
-                    Flow::Value(value) => current.set(name.clone(), value),
+                    Flow::Value(value) => {
+                        // A top-level impl registers its dictionary, as in the
+                        // tree-walker, so bounded calls resolve it.
+                        crate::eval::register_impl(value_expr, &value, &current);
+                        current.set(name.clone(), value);
+                    }
                     Flow::Propagate(value) => return Ok((value, current)),
                 }
                 last = Value::Unit;

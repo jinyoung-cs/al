@@ -224,7 +224,7 @@ fn kind(arg: Value) -> anyhow::Result<Value> {
         Value::Unit => "Unit",
         Value::List(_) => "List",
         Value::Record(_) => "Record",
-        Value::Closure(..) | Value::Native(..) => "Fn",
+        Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
         Value::Sum(_) => "Type",
         Value::Dir(_) => "Module",
         // a sum value reports its own constructor tag.

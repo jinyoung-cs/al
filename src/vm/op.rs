@@ -23,6 +23,9 @@ pub(super) enum Op {
     LoadTag(String),
     /// Make a closure value from these arms, capturing the current env.
     Closure(Rc<Vec<Arm>>),
+    /// Wrap the closure on top of stack with trait bounds, making a bounded
+    /// function whose call threads the trait dictionaries.
+    Bound(Vec<(String, String)>),
     /// Negate the top of stack (Int).
     Neg,
     /// Apply a binary operator to the top two values (`lhs op rhs`).

@@ -39,6 +39,15 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
             Op::Sum(tags) => stack.push(make_sum(tags, env)),
             Op::LoadVar(name) | Op::LoadTag(name) => stack.push(eval::resolve_name(name, env)?),
             Op::Closure(arms) => stack.push(make_closure(arms, env)?),
+            Op::Bound(bounds) => {
+                let closure = stack.pop().expect("bound underflow");
+                stack.push(match closure {
+                    Value::Closure(arms, captured) => {
+                        Value::Bounded(arms, captured, Rc::new(bounds.clone()))
+                    }
+                    other => other,
+                });
+            }
             Op::Neg => {
                 let value = stack.pop().expect("neg underflow");
                 stack.push(neg(value)?);
@@ -164,6 +173,21 @@ fn vm_apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
                 let Some(scope) = eval::bind_arm(arm, &arg, &captured) else {
                     continue;
                 };
+                let _frame = scope.enter_call()?;
+                return Ok(Flow::Value(match run_expr(&arm.body, &scope)? {
+                    Flow::Value(value) | Flow::Propagate(value) => value,
+                }));
+            }
+            anyhow::bail!("no matching case for argument {arg}")
+        }
+        Value::Bounded(arms, captured, bounds) => {
+            for arm in arms.iter() {
+                let Some(scope) = eval::bind_arm(arm, &arg, &captured) else {
+                    continue;
+                };
+                // Resolve and thread the trait dictionaries into the call scope,
+                // then run the body on the VM like any other closure.
+                eval::thread_dictionaries(arm, &bounds, &scope)?;
                 let _frame = scope.enter_call()?;
                 return Ok(Flow::Value(match run_expr(&arm.body, &scope)? {
                     Flow::Value(value) | Flow::Propagate(value) => value,

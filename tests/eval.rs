@@ -296,13 +296,31 @@ fn checker_generic_containers() {
 
 #[test]
 fn checker_trait_bounds() {
-    // a `& a: Ord` constraint parses and the runtime ignores it
-    assert_eq!(run("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)"), "3");
+    // a `& a: Ord` constraint parses; with an impl in scope the bounded call
+    // resolves the dictionary and runs (see traits_run for the full path)
+    let prog = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
+                min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(3, 5)";
+    assert_eq!(run(prog), "3");
     // a bound on a variable absent from the signature is flagged
     let (ok, err) = check("min = (x: a, y: a) -> x: a & b: Ord\nmin(3, 5)");
     assert!(!ok && err.contains("not in the signature"), "got: {err}");
     // a bound declaration alone (uncalled) type-checks
     assert!(check("foo = (x: a, y: b) -> x: a & a: Show, b: Show").0);
+}
+
+#[test]
+fn traits_run() {
+    // a bounded function actually executes: the impl's dictionary is resolved
+    // by the argument's runtime type and threaded so `x.lt(y)` dispatches
+    let ord = "int_ord = (\n  lt = (x: Int, y: Int) -> x < y: Bool,\n  \
+               eq = (x: Int, y: Int) -> x == y: Bool\n): Ord(Int)\n\
+               min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\n";
+    assert_eq!(run(&format!("{ord}min(3, 5)")), "3");
+    assert_eq!(run(&format!("{ord}min(9, 4)")), "4");
+    // a bounded call with no matching impl in scope is a clean runtime error
+    let err =
+        run_err("min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(3, 5)");
+    assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
 
 #[test]
@@ -1048,6 +1066,9 @@ fn vm_matches_tree_walker() {
         "sq = (xs: List) -> xs.map((n) -> n * n): List\nsq([1, 2, 3]).sum_list",
         // float arithmetic
         "circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.5)",
+        // a bounded call resolving + running through a trait dictionary
+        "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
+         min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(9, 4)",
         // a block (with its own bindings) as the then-branch of an is-pattern,
         // shadowing an outer name — the branch scope must not leak (regression)
         "f = (n: Int) -> {\n  v = 777\n  if Some(99) is Some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",

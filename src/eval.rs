@@ -49,6 +49,14 @@ pub enum Value {
     /// `[a, b, c]` — an ordered, homogeneous-by-convention list.
     List(Rc<Vec<Value>>),
     Closure(Rc<Vec<Arm>>, Env),
+    /// A bounded function (`min = … & a: Ord`): a closure plus the constraints
+    /// `(var, trait)`. On a call, each bound var is resolved to a concrete type
+    /// by the runtime kind of the argument bound to it, the matching dictionary
+    /// is looked up, and its methods are threaded into the call scope — so a
+    /// method call in the body (`x.lt(y)` → `lt(x, y)`) resolves through the
+    /// dictionary. The Wadler-Blott implicit-dictionary desugaring, done at the
+    /// call boundary rather than by rewriting the body.
+    Bounded(Rc<Vec<Arm>>, Env, Rc<Vec<(String, String)>>),
     /// A builtin function implemented in Rust.
     Native(&'static str, NativeFn),
     /// A lazy namespace backed by a directory — `.`-projection resolves a child
@@ -91,6 +99,11 @@ struct Ctx {
     /// Current call-nesting depth — guards against unbounded recursion turning
     /// into a process-killing stack overflow.
     depth: std::cell::Cell<usize>,
+    /// Registered trait impls: `(trait, type) -> dictionary value`. A top-level
+    /// `int_ord = (...): Ord(Int)` registers its record under `(Ord, Int)`; a
+    /// bounded call resolves the dictionary here by the argument's runtime kind
+    /// and threads its methods into the call scope (Wadler-Blott dictionaries).
+    impls: std::cell::RefCell<HashMap<(String, String), Value>>,
     /// Tail-variant tags: the last constructor of each declared sum
     /// (`A | B | ... | Z` registers `Z`). `expr?` early-exits on a tail-tagged
     /// value and unwraps any other — generalizing Err/None propagation to any
@@ -157,6 +170,7 @@ impl Default for Env {
             modules: std::cell::RefCell::new(HashMap::new()),
             loading: std::cell::RefCell::new(std::collections::HashSet::new()),
             depth: std::cell::Cell::new(0),
+            impls: std::cell::RefCell::new(HashMap::new()),
             tail_tags: std::cell::RefCell::new(std::collections::HashSet::new()),
         });
         Env {
@@ -328,6 +342,24 @@ impl Env {
         self.ctx.tail_tags.borrow_mut().insert(tag.to_string());
     }
 
+    /// Register a trait dictionary under `(trait, type)`, e.g. `int_ord` as the
+    /// `Ord(Int)`. A bounded call resolves dictionaries from here.
+    fn register_dict(&self, trait_name: String, type_name: String, dict: Value) {
+        self.ctx
+            .impls
+            .borrow_mut()
+            .insert((trait_name, type_name), dict);
+    }
+
+    /// Look up the registered dictionary for `(trait, type)`.
+    fn dict(&self, trait_name: &str, type_name: &str) -> Option<Value> {
+        self.ctx
+            .impls
+            .borrow()
+            .get(&(trait_name.to_string(), type_name.to_string()))
+            .cloned()
+    }
+
     /// Enter a call frame: bump the shared depth counter (erroring past
     /// `MAX_DEPTH`) and return a guard that decrements it on drop. The VM uses
     /// this to run closure bodies under the same recursion bound as `apply`.
@@ -477,7 +509,12 @@ fn eval_program_flow(stmts: &[Expr], env: &Env) -> anyhow::Result<(Flow, Env)> {
                     current = current.child();
                 }
                 match eval(value_expr, &current)? {
-                    Flow::Value(value) => current.set(name.clone(), value),
+                    Flow::Value(value) => {
+                        // A top-level impl (`int_ord = (…): Ord(Int)`) registers
+                        // its dictionary so bounded calls can resolve it.
+                        register_impl(value_expr, &value, &current);
+                        current.set(name.clone(), value);
+                    }
                     propagate @ Flow::Propagate(_) => return Ok((propagate, current)),
                 }
                 last = Value::Unit;
@@ -503,7 +540,16 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
     let value = match expr {
         // Type ascription and trait bounds are checker-only — the runtime
         // evaluates the inner value.
-        Expr::Ascribe(value, _) | Expr::Bound(value, _) => return eval(value, env),
+        Expr::Ascribe(value, _) => return eval(value, env),
+        // A constrained function — wrap its closure with the bounds so a call
+        // can resolve and thread the trait dictionaries. A non-closure inner
+        // (unusual) just evaluates transparently.
+        Expr::Bound(value, bounds) => match value!(eval(value, env)) {
+            Value::Closure(arms, captured) => {
+                Value::Bounded(arms, captured, Rc::new(bounds.clone()))
+            }
+            other => other,
+        },
         Expr::Unit => Value::Unit,
         Expr::Int(value) => Value::Int(*value),
         Expr::Float(value) => Value::Float(*value),
@@ -1000,7 +1046,97 @@ pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
             }
             anyhow::bail!("no matching case for argument {arg}")
         }
+        Value::Bounded(arms, captured, bounds) => {
+            for arm in arms.iter() {
+                let Some(scope) = bind_arm(arm, &arg, &captured) else {
+                    continue;
+                };
+                thread_dictionaries(arm, &bounds, &scope)?;
+                let _frame = DepthGuard::enter(&scope.ctx)?;
+                return Ok(Flow::Value(match eval(&arm.body, &scope)? {
+                    Flow::Value(value) | Flow::Propagate(value) => value,
+                }));
+            }
+            anyhow::bail!("no matching case for argument {arg}")
+        }
         other => anyhow::bail!("cannot call {other} — not a function"),
+    }
+}
+
+/// Resolve each `(var, trait)` bound to a concrete type — by the runtime kind of
+/// an argument whose parameter is annotated with that var — look up the matching
+/// dictionary, and bind its fields into the call scope. So a method call in the
+/// body (`x.lt(y)`, which UFCS-desugars to `lt(x, y)`) finds `lt` in scope. This
+/// is the Wadler-Blott implicit-dictionary pass, applied at the call boundary.
+pub(crate) fn thread_dictionaries(
+    arm: &Arm,
+    bounds: &[(String, String)],
+    scope: &Env,
+) -> anyhow::Result<()> {
+    for (var, trait_name) in bounds {
+        // Find a parameter annotated with this type variable, and the runtime
+        // kind of the value bound to it — that concrete type selects the impl.
+        let type_name = arm
+            .params
+            .iter()
+            .find(|param| matches!(param.ann.as_deref(), Some(Expr::Var(name)) if name == var))
+            .and_then(|param| param.bind.as_ref())
+            .and_then(|name| scope.get(name))
+            .map(|value| value_kind(&value));
+        let Some(type_name) = type_name else {
+            continue; // unresolved here — a caller deeper in may pin it
+        };
+        let Some(dict) = scope.dict(trait_name, &type_name) else {
+            anyhow::bail!(
+                "no impl `{trait_name}({type_name})` in scope for bound `{var}: {trait_name}`"
+            );
+        };
+        // Thread the dictionary's methods into the call scope.
+        if let Value::Record(members) = dict {
+            for (label, value) in members {
+                if let Some(label) = label {
+                    scope.set(label, value);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The concrete type name of a value, for impl selection — mirrors `kind` for
+/// primitives and reports a tagged value's sum is unknown here, so we use the
+/// primitive/structural name.
+fn value_kind(value: &Value) -> String {
+    match value {
+        Value::Int(_) => "Int",
+        Value::Float(_) => "Float",
+        Value::Str(_) => "Str",
+        Value::Unit => "Unit",
+        Value::List(_) => "List",
+        Value::Record(_) => "Record",
+        Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
+        Value::Ctor(tag) | Value::Tagged(tag, _) => tag,
+        Value::Sum(_) => "Type",
+        Value::Dir(_) => "Module",
+    }
+    .to_string()
+}
+
+/// Register a top-level impl: if `expr` is `record: Trait(Type)`, store the
+/// evaluated dictionary `value` under `(Trait, Type)`. The dictionary is keyed
+/// by the runtime kind a bounded call will compute for its arguments.
+pub(crate) fn register_impl(expr: &Expr, value: &Value, env: &Env) {
+    let Expr::Ascribe(_, ty) = expr else {
+        return;
+    };
+    let Expr::Apply(head, arg) = ty.as_ref() else {
+        return;
+    };
+    let (Expr::Tag(trait_name), Expr::Tag(type_name)) = (head.as_ref(), arg.as_ref()) else {
+        return;
+    };
+    if matches!(value, Value::Record(_)) {
+        env.register_dict(trait_name.clone(), type_name.clone(), value.clone());
     }
 }
 
@@ -1124,7 +1260,7 @@ impl std::fmt::Display for Value {
                 Value::Unit => write!(formatter, "{tag}"),
                 _ => write!(formatter, "{tag} {payload}"),
             },
-            Value::Closure(..) => write!(formatter, "<fn>"),
+            Value::Closure(..) | Value::Bounded(..) => write!(formatter, "<fn>"),
             Value::Native(name, _) => write!(formatter, "<native {name}>"),
             Value::Dir(path) => write!(formatter, "<dir {}>", path.display()),
             Value::List(items) => {
