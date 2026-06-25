@@ -947,6 +947,9 @@ fn vm_matches_tree_walker() {
         "fib = (n: Int) -> if n < 2 { n } else { fib(n - 1) + fib(n - 2) }: Int\nfib(15)",
         // a function body that itself calls higher-order std + UFCS chains
         "sq = (xs: List) -> xs.map((n) -> n * n): List\nsq([1, 2, 3]).sum_list",
+        // a block (with its own bindings) as the then-branch of an is-pattern,
+        // shadowing an outer name — the branch scope must not leak (regression)
+        "f = (n: Int) -> {\n  v = 777\n  if Some(99) is Some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",
     ];
     for src in snippets {
         assert_eq!(run_vm(src), run(src), "VM/tree-walker mismatch for:\n{src}");
@@ -962,6 +965,9 @@ fn vm_error_parity() {
         "nope(3)",
         "n = 5: Int\nn(3)",
         "loop = (n) -> loop(n + 1)\nloop(0)",
+        // deep finite recursion past MAX_DEPTH must hit the guard cleanly on
+        // BOTH backends (exit 1), never overflow the native stack (exit 134)
+        "c = (n: Int) -> if n == 0 { 0 } else { c(n - 1) }: Int\nc(100001)",
     ];
     for src in failing {
         let dir = tempfile::tempdir().unwrap();

@@ -57,15 +57,15 @@ enum Op {
     DotCall(String),
     /// Bind the top of stack to `name` in the current scope.
     Bind(String),
-    /// Open a scope for a block: reuse the current scope, unless this binding
-    /// rebinds an existing local — then fork a child so earlier closures keep
-    /// the old value (capture-by-value). A block's own new names accumulate in
-    /// the reused scope, matching `eval_program`'s frame discipline.
-    PushScope { rebind: Option<String> },
-    /// Open a *fresh* child scope unconditionally — for an `is`-pattern branch,
-    /// whose payload binding must not write through to the enclosing scope.
+    /// Open a fresh child scope (a block, or an `is`-pattern branch whose payload
+    /// binding must not leak). Balanced by exactly one `PopScope`.
     PushChild,
-    /// Close the innermost scope opened by `PushScope` / `PushChild`.
+    /// Before rebinding an already-bound local, fork the *current* scope in place
+    /// (replace the top of the scope stack with a child) so earlier closures keep
+    /// the old value — capture-by-value — without adding a scope-stack entry the
+    /// block would have to balance. A no-op when the name isn't a local yet.
+    ForkScope(String),
+    /// Close the innermost scope opened by `PushChild`.
     PopScope,
     /// `try` the top of stack: unwrap a sum head, or early-exit on its tail.
     Try,
@@ -251,7 +251,7 @@ fn compile_if(
 fn compile_else(els: Option<&Expr>, chunk: &mut Chunk) {
     match els {
         Some(branch) => {
-            chunk.ops.push(Op::PushScope { rebind: None });
+            chunk.ops.push(Op::PushChild);
             compile(branch, chunk);
             chunk.ops.push(Op::PopScope);
         }
@@ -260,9 +260,13 @@ fn compile_else(els: Option<&Expr>, chunk: &mut Chunk) {
 }
 
 /// A `{ … }` block: statements separated by `Pop`, last is the value, bindings
-/// scoped. Mirrors `eval_program`'s frame-per-rebind discipline via PushScope.
+/// scoped. Mirrors `eval_program`'s frame-per-rebind discipline.
 fn compile_block(stmts: &[Expr], chunk: &mut Chunk) {
-    chunk.ops.push(Op::PushScope { rebind: None });
+    // A block opens exactly one child scope and closes it — so it always
+    // balances regardless of how many rebinds occur inside. A rebinding `Bind`
+    // forks that one scope *in place* (ForkScope) rather than stacking a new
+    // entry, matching `eval_program`'s capture-by-value frame discipline.
+    chunk.ops.push(Op::PushChild);
     if stmts.is_empty() {
         chunk.ops.push(Op::Push(Value::Unit));
         chunk.ops.push(Op::PopScope);
@@ -272,11 +276,7 @@ fn compile_block(stmts: &[Expr], chunk: &mut Chunk) {
     for (idx, stmt) in stmts.iter().enumerate() {
         match stmt {
             Expr::Bind(name, _, value) => {
-                // Rebinding an existing local opens a fresh frame (capture-by-
-                // value); the interpreter handles that when it sees a rebind.
-                chunk.ops.push(Op::PushScope {
-                    rebind: Some(name.clone()),
-                });
+                chunk.ops.push(Op::ForkScope(name.clone()));
                 compile(value, chunk);
                 chunk.ops.push(Op::Bind(name.clone()));
                 if idx == last {
@@ -374,14 +374,16 @@ fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
                 let value = stack.pop().expect("bind underflow");
                 env.set(name.clone(), value);
             }
-            Op::PushScope { rebind } => {
-                let next = match rebind {
-                    Some(name) if env.has_local(name) => env.child(),
-                    _ => env.clone(),
-                };
-                scopes.push(next);
-            }
             Op::PushChild => scopes.push(env.child()),
+            Op::ForkScope(name) => {
+                // Fork in place: replace the current scope with a child so a
+                // rebind shadows for later statements while earlier closures
+                // keep the old value. No-op until the name is actually a local.
+                if env.has_local(name) {
+                    let forked = env.child();
+                    *scopes.last_mut().expect("scope underflow") = forked;
+                }
+            }
             Op::PopScope => {
                 scopes.pop();
             }

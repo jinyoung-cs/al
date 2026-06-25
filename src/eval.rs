@@ -97,12 +97,14 @@ struct Ctx {
     tail_tags: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
-/// Maximum `apply` nesting before bailing with a recursion error instead of
-/// overflowing the native stack. Sized to stay within the interpreter thread's
-/// 1 GB stack (see `STACK_SIZE` in main). This counts every function
-/// application, so a recursive al call that also dispatches a match costs ~2
-/// per level — the effective user-recursion depth is roughly half this.
-const MAX_DEPTH: usize = 100_000;
+/// Maximum call nesting before bailing with a recursion error rather than
+/// overflowing the native stack. The tree-walker recurses in Rust per al call,
+/// so the ceiling must sit comfortably *below* where the interpreter thread's
+/// stack (see `STACK_SIZE` in main) actually overflows — measured at ~99k
+/// frames, so 50k leaves wide headroom. Both backends honor this constant, so
+/// they hit the guard identically; the VM uses a heap scope stack but shares
+/// the limit for parity. Still far deeper than any real al recursion.
+const MAX_DEPTH: usize = 50_000;
 
 /// Increments call depth on entry and decrements on drop, so the count is
 /// correct on every exit path — normal return, error, or panic-unwind.
