@@ -142,6 +142,4 @@ formal backbone is System Fω, and only the laws stated here apply.
 ## Still open
 
 - existential elimination (unpack) form.
-- float syntax, blocked on the `.` operator overload (decimal vs projection vs
-  reverse-apply).
 - `.=` mutation (`x .= f`) — the `op=` rule applied to `.`.

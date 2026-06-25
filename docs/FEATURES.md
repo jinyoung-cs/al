@@ -247,15 +247,21 @@ is an **overlap (coherence) error**. At a bounded call, the type each bound
 variable resolves to must have a registered impl, else an error names the
 missing `Ord(Int)`. Unresolved variables stay gradual.
 
+**Implicit resolution runs (DONE).** A bounded call resolves its dictionary by
+the argument's runtime type and threads the impl's methods into the call scope,
+so `min(3, 5)` runs — no explicit `min(int_ord, 3, 5)`. This is the Wadler-Blott
+implicit-dictionary desugaring, applied at the call boundary (`thread_dictionaries`
+in `eval.rs`).
+
 **Coherence under structural typing** is the subtle part: al records compare by
 shape, so *any* `(lt: …, eq: …)` record structurally *is* an `Ord(Int)`. The
 trailing `: Ord(Int)` ascription is what promotes a plain record into *the*
 registered impl — restoring nominality exactly at the registration boundary
 without making all records nominal. Still **deferred**: the orphan rule (an impl
 must live in the module owning the trait or the type) needs cross-module
-visibility the single-file checker lacks; the runtime threads the dictionary
-*implicitly* (today the explicit `min(int_ord, 3, 5)` form is what actually
-runs — implicit runtime resolution is the remaining work).
+visibility the single-file checker lacks. Also deferred: resolution keys on the
+*argument's* runtime type, so a bound whose variable appears only in the result
+(return-position trait polymorphism) can't resolve yet.
 
 ## Typeclasses / "traits" = record dictionaries
 
@@ -403,10 +409,15 @@ because eager evaluation already orders the effects.
 
 ## Smaller / unsorted
 
-- I/O beyond `print` (read, file access) — needs the `io` effect above.
-- String operations (split, slice, length) as builtins or prelude.
-- Float literals — blocked on resolving the `.` operator overload (decimal vs
-  projection vs reverse-apply).
+- **Floats (DONE).** `3.14` literals — the lexer resolves the `.` overload at
+  lex time (digit-dot-digit is a decimal; otherwise `.` is the pipe/projection).
+- **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
+  `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
+  needed — they are plain natives.
+- **Typed sum payloads (DONE).** `Result = Ok(a) | Err(e)`; `try` infers the
+  unwrapped head-payload type. The *parameterized* form `Result(t, e) = …` (an
+  LHS type-function) is still future.
+- Still wanted: stdin/`write_file`, string interpolation, int↔float conversion.
 - `.=` mutation (`x .= increment`) — the `op=` rule applied to `.`.
 - Existential unpacking — eliminate `exists a, …`.
 - Sum-type enforcement — make `Shape = Circle | Square` actually constrain
@@ -436,24 +447,26 @@ Confirmed but deferred, mostly to the type layer:
   applied to `(b: 2, a: 1)` binds `a=2, b=1`. Acceptable while products are
   positional tuples at call sites; revisit if record-style argument passing is
   wanted.
-- **No error-handling convention.** No `Result`/`Option`/`?`. Real programs
-  must hand-roll `Ok | Err` and thread it through matches — a pyramid without
-  a bind/`?` shortcut. A prelude `Result` + propagation sugar is wanted.
-- **Boolean-match elif pyramids.** Multi-way conditionals nest
-  `.(True -> …, False -> …)` rightward (see fizzbuzz). A flat multi-arm
-  conditional (guard syntax) would help; not yet designed.
 - **`f g(x)` juxtaposition trap** stands (style-guide-only ban). A lint, or
   making application require parens, would close it.
 - **Directory-chain resolution is dynamic-scope-like:** a file's bare-name
   resolution depends on what files exist on disk, and a module resolves names
   from *its own* directory, not the caller's. Predictable but not lexical.
-  Circular module imports hit the depth guard rather than a clear error
-  (no in-progress sentinel in the module cache).
 
-## Bootstrap (north star)
+Resolved since this list was written: error handling (`std`'s `Result`/`Option`
++ the `try` keyword for propagation); multi-way conditionals (`if`/`else if`/
+`else` keywords); circular imports (caught with a clear error via the
+in-progress `loading` set, not the depth guard).
 
-Eventually self-host: rewrite the front end (lexer + parser) in al — it is
-string→tree transformation al can express — keeping the backend in Rust at
-first, then transpile to C (smallest runtime, universal target) or a bytecode
-VM. Gated on the type layer (a compiler needs it), real string processing, and
-file I/O. Far off, but the standard path: front-end-first, transpile-to-C.
+## Bootstrap (north star) — graduates al to v1.0
+
+Self-host: rewrite the front end (lexer + parser) in al — it is string→tree
+transformation al can express — keeping the backend in Rust. The bytecode VM
+already exists (`src/vm/`) and runs the compiled AST. Most prerequisites are now
+in place: string processing (`chars`/`split`/`slice`/`size`), file I/O
+(`read_file`), sums + records for the token/AST types, recursion. The realistic
+sequence: (1) add a keyed collection (`Map`) — the one missing primitive a
+lexer/parser symbol table wants; (2) lexer in al (`Str -> List(Token)`); (3)
+parser in al (`List(Token) -> AST`). When al lexes and parses al, it has earned
+**v1.0.0**. The backend stays Rust indefinitely; front-end-first is the standard
+bootstrap path.

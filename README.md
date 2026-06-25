@@ -46,6 +46,7 @@ Built, the binary is `alda`: `alda run`, `alda check`, `alda repl`.
 ```
 add = (a: Int, b: Int) -> a + b: Int   // params annotated, body ascribed
 point = (x = 3, y = 4)                  // a record: fields use =
+inc = (n: Int) -> n + 1: Int
 twelve = 10.inc.inc                     // the `.` pipe: recv.fn is fn(recv)
 area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)   // a match is a product of arms
 id = (x: a) -> x: a                     // a generic: lowercase `a` is a type variable
@@ -57,33 +58,42 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
 
 ## What works
 
-- **Values:** integer arithmetic (`+ - * / % ^`), comparison (`== < >`), unary
-  minus, records and projection, lambdas and application, the `.` pipe (UFCS),
-  blocks, recursion, lists, string/list concatenation, `?` propagation.
-- **Sums:** declarations (`A | B`), constructors with payloads, match (bare and
-  payload-binding arms, literal patterns, `_`).
+- **Values:** integer + float arithmetic (`+ - * / % ^`), comparison (`== < >`),
+  unary minus, records and projection, lambdas and application, the `.` pipe
+  (UFCS), blocks, recursion, lists, string/list concatenation.
+- **Control flow (keywords):** `if`/`else if`/`else` (an expression), `is`
+  pattern matching (`if x is Some(v) { … }`), `ret` for flat early-exit, `try`
+  for unwrap-or-propagate over a sum's tail variant.
+- **Sums:** declarations (`A | B`), typed payloads (`Result = Ok(a) | Err(e)`),
+  constructors, match (bare and payload-binding arms, literal patterns, `_`).
+- **Traits:** a trait is a record-of-functions; an impl is registered by a
+  trailing ascription (`int_ord = (…): Ord(Int)`); a bound (`& a: Ord`) resolves
+  the dictionary by the argument's type at the call and **runs** — `min(3, 5)`.
 - **Types (ALDA, `alda check`):** a gradual checker. Type variables with
   per-call-site unification, generic containers (`List(a)`), function-type
-  parameter annotations (`(a) -> b`), trait bounds (`& a: Ord`) with impl
-  registration and coherence. Every bound function must annotate its parameters
-  and return type — al is a dictator on style (the whole shipped corpus passes).
+  parameter annotations (`(a) -> b`), trait bounds with impl coherence, `try`
+  payload inference. Every bound function must annotate its parameters and
+  return type — al is a dictator on style (the whole shipped corpus passes).
 - **Capture groups:** `[a, b](…) -> …` lists what a closure closes over —
   unifying explicit capture, effects-as-captured-capabilities, and lazy thunks.
-- **Multifile:** the filesystem is the namespace. A project roots at `.seed.al`;
-  `std.math.gcd` resolves `std/` → `math.al` → `gcd` by `.` projection, no
+- **Two backends:** a tree-walker (default) and a bytecode VM (`ALDA_VM=1`) at
+  parity; the VM compiles to a readable `tgt/` artifact it reloads without
+  re-parsing.
+- **Multifile:** the filesystem is the namespace. A project roots at `.seed.al`
+  with sources under `src/`; `std.math.gcd` resolves by `.` projection, no
   import. Modules and directories are plain records.
 
 Builtins (Rust): `len`, `first`, `rest`, `prepend`, `empty`, `print`, `show`,
-`chars`, `join`, `read`, `kind`.
+`chars`, `join`, `size`, `split`, `slice`, `read`, `read_float`, `read_file`,
+`kind`.
 
 ## Not yet
 
-The runtime is still a tree-walking interpreter; sum declarations don't yet
-constrain construction at runtime, trait dictionaries are passed explicitly
-(implicit threading is checker-only so far), and there are no floats, no
-existential unpacking, no `.=` mutation. The plan is to harden ALDA to
-soundness, then compile a strict-clean subset to a bytecode VM. See
-`docs/FEATURES.md`.
+No existential unpacking, no `.=` mutation, no parameterized sum declarations
+(`Result(t, e) = …`), and no string interpolation. Trait coherence is enforced
+per-project but the cross-module orphan rule is deferred. The checker is gradual
+(sound on fully-annotated code, not yet on inference). The north-star is
+self-hosting — the lexer/parser rewritten in al. See `docs/FEATURES.md`.
 
 ## Layout
 
@@ -93,6 +103,8 @@ src/lexer.rs      tokenizer (bracket-aware newline handling)
 src/ast.rs        expression tree (types are expressions too)
 src/parser.rs     recursive descent; precedence in the module header
 src/eval.rs       tree-walking evaluator; ambient filesystem namespace
+src/vm/           bytecode VM — op (ISA), compile (AST→ops), exec (stack machine)
+src/artifact.rs   the tgt/ compiled-artifact cache (compile → artifact → run)
 src/types.rs      ALDA — the gradual type checker
 src/builtins.rs   native functions
 src/main.rs       the `alda` CLI

@@ -56,22 +56,24 @@ should flag violations; the parser accepts them regardless.
 - `recv.fn` with no args is reverse-apply `fn(recv)` (e.g. `xs.reverse`). On a
   record it is field projection; on a module it is member access.
 
-## Guards — flatten with `?`
+## Control flow — keywords, not glyphs
 
-- **`cond ? value`** early-exits the enclosing function with `value` when `cond`
-  is True; otherwise continues. Use it for prevalidation instead of nesting
-  matches:
+- **`if cond { … } else if … else { … }`** is an expression. Prefer it over a
+  `.(True -> …, False -> …)` match for ordinary conditionals.
+- **`if x is Some(v) { … }`** matches a sum and binds its payload.
+- **`ret value`** early-exits the enclosing function. Use it to flatten
+  prevalidation instead of nesting:
   ```
-  fizzbuzz = (n) -> {
-    divisible(n, 15) ? "FizzBuzz"
-    divisible(n, 3)  ? "Fizz"
-    divisible(n, 5)  ? "Buzz"
+  fizzbuzz = (n: Int) -> {
+    if divisible(n, 15) { ret "FizzBuzz" }
+    if divisible(n, 3)  { ret "Fizz" }
+    if divisible(n, 5)  { ret "Buzz" }
     show(n)
-  }
+  }: Str
   ```
-- **`expr?`** (no value) unwraps a sum's head or early-exits on its tail variant
-  (`Err`/`None`/`False`) — the Result/Option propagation form.
-- Reach for guards over deeply nested `.(True -> …, False -> …)` matches.
+- **`try expr`** unwraps a sum's head, or early-exits on its tail variant
+  (`Err`/`None`) — the Result/Option propagation form. Composes inline:
+  `(try parse(s)) + 1`.
 
 ## Closing brackets
 

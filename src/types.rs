@@ -534,9 +534,6 @@ impl Checker {
                 self.pop_frame();
                 last
             }
-            // The remaining forms (lambdas, application, projection, sums, ?)
-            // are gradually typed as Unknown for now — they don't yet produce
-            // concrete types or errors. Still recurse so nested errors surface.
             Expr::Lambda(arms) => {
                 // Every arm's body must agree on a result type — a match that
                 // yields Int on one branch and Str on another is ill-typed.
