@@ -19,7 +19,7 @@ be cute.
 
 ```
 alda run <file>                // run a program (bare `alda <file>` is shorthand)
-alda check [--strict] <file>   // type-check without running
+alda check <file>             // type-check without running
 alda repl                      // interactive session
 ```
 

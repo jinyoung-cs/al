@@ -61,26 +61,17 @@ fn run_err(src: &str) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
-/// Type-check a snippet via `al check`. Returns (passed, stderr).
+/// Type-check a snippet via `alda check`. Returns (passed, stderr). The checker
+/// always requires full annotations on bound functions — there is no loose mode.
 fn check(src: &str) -> (bool, String) {
-    check_mode(src, false)
-}
-
-/// Type-check in strict mode (`al check --strict`).
-fn check_strict(src: &str) -> (bool, String) {
-    check_mode(src, true)
-}
-
-fn check_mode(src: &str, strict: bool) -> (bool, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("snippet.al");
     std::fs::write(&path, src).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_alda"));
-    cmd.arg("check");
-    if strict {
-        cmd.arg("--strict");
-    }
-    let output = cmd.arg(&path).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
+        .arg("check")
+        .arg(&path)
+        .output()
+        .unwrap();
     (
         output.status.success(),
         String::from_utf8(output.stderr).unwrap(),
@@ -88,25 +79,23 @@ fn check_mode(src: &str, strict: bool) -> (bool, String) {
 }
 
 #[test]
-fn strict_requires_param_types_on_bound_functions() {
-    // a bound function must annotate its params under --strict
-    let (ok, err) = check_strict("add = (a, b) -> a + b");
+fn bound_functions_require_full_annotation() {
+    // a bound function must annotate its params
+    let (ok, err) = check("add = (a, b) -> a + b");
     assert!(!ok && err.contains("needs a type annotation"), "got: {err}");
-    // a bound function must also annotate its return type
-    let (ok, err) = check_strict("add = (a: Int, b: Int) -> a + b");
+    // and its return type
+    let (ok, err) = check("add = (a: Int, b: Int) -> a + b");
     assert!(!ok && err.contains("return-type"), "got: {err}");
     // params + return type passes
-    assert!(check_strict("add = (a: Int, b: Int) -> a + b: Int").0);
+    assert!(check("add = (a: Int, b: Int) -> a + b: Int").0);
     // anonymous lambdas are exempt — only *bound* functions are required
-    assert!(check_strict("r = [1, 2, 3].map((x) -> x * 2)").0);
-    // and non-strict stays gradual
-    assert!(check("add = (a, b) -> a + b").0);
+    assert!(check("r = [1, 2, 3].map((x) -> x * 2)").0);
 }
 
 #[test]
-fn all_library_and_examples_pass_strict() {
-    // The whole shipped corpus (std + every example) must keep passing
-    // --strict: every bound function annotates its parameters and return type.
+fn all_library_and_examples_pass_check() {
+    // The whole shipped corpus (std + every example) must keep passing `alda
+    // check`: every bound function annotates its parameters and return type.
     let root = env!("CARGO_MANIFEST_DIR");
     let files = [
         "std/core.al",
@@ -122,13 +111,12 @@ fn all_library_and_examples_pass_strict() {
         let path = format!("{root}/{file}");
         let output = Command::new(env!("CARGO_BIN_EXE_alda"))
             .arg("check")
-            .arg("--strict")
             .arg(&path)
             .output()
             .unwrap();
         assert!(
             output.status.success(),
-            "{file} fails --strict: {}",
+            "{file} fails `alda check`: {}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -163,15 +151,15 @@ fn checker_resolves_sum_constructors() {
 #[test]
 fn checker_function_types() {
     // a single-param lambda has a known function type; arg is checked
-    let (ok, err) = check("inc = (n: Int) -> n + 1\ninc(\"hi\")");
+    let (ok, err) = check("inc = (n: Int) -> n + 1: Int\ninc(\"hi\")");
     assert!(
         !ok && err.contains("does not match parameter"),
         "got: {err}"
     );
     // correct call passes
-    assert!(check("inc = (n: Int) -> n + 1\ninc(5)").0);
+    assert!(check("inc = (n: Int) -> n + 1: Int\ninc(5)").0);
     // the return type flows to the binding annotation
-    let (ok, _) = check("inc = (n: Int) -> n + 1\nx: Str = inc(5)");
+    let (ok, _) = check("inc = (n: Int) -> n + 1: Int\nx: Str = inc(5)");
     assert!(!ok);
 }
 
@@ -194,7 +182,7 @@ fn function_returning_function_annotates_its_return() {
     // a function that returns a function can ascribe a function-type return
     let src = "mk = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nmk(3)(4)";
     assert_eq!(run(src), "7");
-    assert!(check_strict(src).0);
+    assert!(check(src).0);
 }
 
 #[test]
@@ -252,13 +240,15 @@ fn impls_are_top_level_only() {
 }
 
 #[test]
-fn checker_is_gradual() {
+fn checker_is_gradual_within_expressions() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);
-    // untyped code passes (Unknown absorbs everything)
-    assert!(check("f = (a, b) -> a + b\nf(1, 2)").0);
-    // a branded constructor used arithmetically is not rejected
-    assert!(check("area = r: Circle -> 3 * r").0);
+    // an unknown (cross-module) constructor used arithmetically stays gradual —
+    // `Unknown` absorbs, so a branded value isn't rejected for being used as Int
+    assert!(check("area = r: Circle -> 3 * r: Int").0);
+    // an anonymous lambda's untyped params are exempt (only *bound* functions
+    // must annotate), so a higher-order call still checks
+    assert!(check("[1, 2, 3].map((x) -> x * 2)").0);
 }
 
 #[test]

@@ -34,7 +34,7 @@ treatment (generics, kinds, ∀/∃).
 
 ```sh
 cargo run -- run examples/tour/main.al   # run a program
-cargo run -- check --strict <file.al>    # type-check (ALDA), no run
+cargo run -- check <file.al>             # type-check (ALDA), no run
 cargo run -- repl                        # interactive, multi-line aware
 cargo test                               # integration suite
 ```
@@ -65,8 +65,8 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
 - **Types (ALDA, `alda check`):** a gradual checker. Type variables with
   per-call-site unification, generic containers (`List(a)`), function-type
   parameter annotations (`(a) -> b`), trait bounds (`& a: Ord`) with impl
-  registration and coherence. `--strict` requires full annotations on every
-  bound function (the whole shipped corpus passes it).
+  registration and coherence. Every bound function must annotate its parameters
+  and return type — al is a dictator on style (the whole shipped corpus passes).
 - **Capture groups:** `[a, b](…) -> …` lists what a closure closes over —
   unifying explicit capture, effects-as-captured-capabilities, and lazy thunks.
 - **Multifile:** the filesystem is the namespace. A project roots at `.seed.al`;

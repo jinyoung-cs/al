@@ -9,8 +9,8 @@ should flag violations; the parser accepts them regardless.
 
 ## Type annotations on bound functions
 
-- **A bound function annotates every parameter and its return type.** `--strict`
-  enforces this; al is a dictator on style — one less decision.
+- **A bound function annotates every parameter and its return type.** `alda
+  check` enforces this — there is no loose mode; al is a dictator on style.
   ```
   inc = (n: Int) -> n + 1: Int
   gcd = (a: Int, b: Int) -> (b == 0).(True -> a, False -> gcd(b, a % b)): Int

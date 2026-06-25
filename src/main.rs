@@ -18,9 +18,8 @@ alda — the al toolchain (알다, \"to know\")
 usage:
   alda <file.al>            run a program (shorthand for `alda run`)
   alda run <file.al>        run a program
-  alda check [--strict] <file.al>
-                            type-check without running; --strict requires full
-                            annotations on every bound function
+  alda check <file.al>      type-check without running; every bound function
+                            must annotate its parameters and return type
   alda repl                 start an interactive session
   alda --help | --version";
 
@@ -55,20 +54,15 @@ fn run() -> anyhow::Result<()> {
             println!("alda {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Some("check") => {
-            let mut strict = false;
-            let mut path = None;
-            for arg in args {
-                match arg.as_str() {
-                    "--strict" => strict = true,
-                    other => path = Some(other.to_string()),
-                }
+        Some("check") => match args.next().as_deref() {
+            // `--strict` is gone — full annotation is now the default. Hint
+            // rather than fail with a confusing "file not found: --strict".
+            Some("--strict") => {
+                anyhow::bail!("`--strict` is the default now — just `alda check <file.al>`")
             }
-            match path {
-                Some(path) => check_file(&path, strict),
-                None => anyhow::bail!("usage: alda check [--strict] <file.al>"),
-            }
-        }
+            Some(path) => check_file(path),
+            None => anyhow::bail!("usage: alda check <file.al>"),
+        },
         Some("run") => match args.next() {
             Some(path) => run_file(&path),
             None => anyhow::bail!("usage: alda run <file.al>"),
@@ -95,17 +89,13 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Type-check a file with ALDA and exit non-zero if anything is wrong. `strict`
-/// also requires full annotations on every bound function. Parse errors are
+/// Type-check a file with ALDA and exit non-zero if anything is wrong. Every
+/// bound function must annotate its parameters and return type. Parse errors are
 /// reported the same way; the dynamic runtime is never invoked.
-fn check_file(path: &str, strict: bool) -> anyhow::Result<()> {
+fn check_file(path: &str) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
     let stmts = parser::parse(lexer::lex(&src)?)?;
-    let errors = if strict {
-        types::check_program_strict(&stmts)
-    } else {
-        types::check_program(&stmts)
-    };
+    let errors = types::check_program(&stmts);
     if errors.is_empty() {
         println!("{path}: no type errors");
         return Ok(());

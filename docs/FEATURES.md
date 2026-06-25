@@ -16,16 +16,17 @@ this is the design queue. Ordering is rough priority, not commitment.
 Rule of thumb: if it would appear in a math paper about the type system, it's
 a symbol. If it exists to organize or qualify code, it's a keyword.
 
-## Types (gradual now; strict opt-in)
+## Types (checked statically; runtime stays dynamic)
 
-Runtime stays **dynamic**. `alda check` is a separate gradual pass; `alda check
---strict` **requires every bound function to annotate its parameters *and* its
-return type** (via trailing body ascription, `-> body: Ret`). Anonymous lambdas
-are exempt (types obvious from context, like Rust closures vs `fn` items); a
-multi-arm match value (`area = (r: Circle -> …, …)`) has no param list and is
-exempt. Bindings never *need* a left-hand type — the right-hand expression
-fully qualifies itself inline (`x = 5: Int`), so the type lives with the value,
-not the name. Consistency over brevity: al dictates style so users decide less.
+Runtime stays **dynamic**. `alda check` is a separate pass that **requires every
+bound function to annotate its parameters *and* its return type** (via trailing
+body ascription, `-> body: Ret`). There is no loose mode — full annotation is
+the law, not an opt-in; later we may *relax* rules via config (a `clippy.toml`
+analogue), never loosen the default. Anonymous lambdas are exempt (types obvious
+from context, like Rust closures vs `fn` items); a multi-arm match value (`area
+= (r: Circle -> …, …)`) has no param list and is exempt. Bindings never *need* a
+left-hand type — the right-hand expression fully qualifies itself inline (`x =
+5: Int`), so the type lives with the value, not the name.
 
 **Precise framing — "no global inference" ≠ "no unification".** Mandatory
 annotations dodge full Hindley-Milner *whole-program inference* (you never

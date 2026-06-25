@@ -161,18 +161,11 @@ fn records_compatible(left: &[Member], right: &[Member]) -> bool {
 #[derive(Debug)]
 pub struct TypeError(pub String);
 
-/// Check a program, returning all type errors found (empty = clean).
+/// Check a program, returning all type errors found (empty = clean). Every
+/// bound function must annotate its parameters and return type — al is a
+/// dictator on style, so full annotation is the law, not an opt-in. (Anonymous
+/// lambdas and multi-arm match values are exempt; their types are contextual.)
 pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
-    check_with(stmts, false)
-}
-
-/// Strict mode additionally requires every parameter of a *bound* function to
-/// carry a type annotation (anonymous lambdas are exempt).
-pub fn check_program_strict(stmts: &[Expr]) -> Vec<TypeError> {
-    check_with(stmts, true)
-}
-
-fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
     let mut checker = Checker {
         block_depth: 0,
         scope: Vec::new(),
@@ -180,7 +173,6 @@ fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
         impls: std::collections::HashMap::new(),
         bounds: std::collections::HashMap::new(),
         errors: Vec::new(),
-        strict,
     };
     checker.push_frame();
     // Pre-pass: register sum declarations (constructor -> sum) and trait impls
@@ -197,8 +189,6 @@ fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
 }
 
 struct Checker {
-    /// Whether strict-mode annotation requirements are enforced.
-    strict: bool,
     /// Block nesting depth — 0 at the top level. Trait impls are top-level only,
     /// so an impl-shaped binding at depth > 0 is rejected.
     block_depth: usize,
@@ -363,16 +353,17 @@ impl Checker {
                     }
                     self.bounds.insert(name.clone(), value_bounds.to_vec());
                 }
-                // Strict: a bound function must annotate every parameter and
-                // its return type. A single-arm lambda whose param list has a
-                // bound name is a *function* (not a bare match); its body must
-                // be ascribed (`-> body: Ret`).
-                if self.strict
-                    && let Expr::Lambda(arms) = value
-                {
+                // A bound function must annotate every parameter and its return
+                // type. A single-arm lambda whose param list has a bound name is
+                // a *function* (not a bare match); its body must be ascribed
+                // (`-> body: Ret`).
+                if let Expr::Lambda(arms) = value {
                     for arm in arms {
                         for param in &arm.params {
-                            let typed = param.tag.is_some() || param.lit.is_some();
+                            // A param is annotated if it carries a type expression
+                            // (`ann`) — covering `n: Int`, `xs: List(a)`, and a
+                            // function type `f: (a) -> b` — or is a literal pattern.
+                            let typed = param.ann.is_some() || param.lit.is_some();
                             if let Some(bind) = &param.bind
                                 && !typed
                             {
