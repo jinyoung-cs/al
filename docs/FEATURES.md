@@ -153,8 +153,8 @@ nested project shares an ancestor's pods — the repo's `std/` — without copyi
 
 Within a project, **both `.al` files and subdirectories resolve ambiently** at
 every level of the directory chain, so a project organizes its own code into
-folders freely (`lex/`, `parse/` — see `examples/realcalc/`): `lex.scan.scan(src)` walks
-`lex/` → `scan.al` → its `scan` binding. External pods like `std` live *outside*
+folders freely (`lex/`, `parse/`): `lex.scan.scan(src)` walks `lex/` →
+`scan.al` → its `scan` binding. External pods like `std` live *outside*
 the project (reached by walking up) and stay prelude-gated — al is dumb about
 *dependencies*, not about its own code.
 
@@ -167,7 +167,7 @@ folder's public surface and encapsulation boundary, re-exporting siblings as it
 chooses. This is al's answer to Rust's `mod.rs`/`mod.al`, but named after the
 folder (never the fixed `mod.al`) and **never required**: a folder without a
 self file stays an ambient `Dir` where each `.al` resolves directly
-(`lex.scan.scan`, as in `examples/realcalc/`). Enforced from day one — only
+(`lex.scan.scan`). Enforced from day one — only
 `name.al` is recognized; there is no `mod.al` special case.
 
 Open: type members in records (needs the type layer); real pod

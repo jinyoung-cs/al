@@ -99,5 +99,5 @@ src/main.rs       the `alda` CLI
 std/              standard library in al — core.al (always loaded), math/list/str (opt-in)
 docs/             CONCEPTS, FEATURES, STYLE, HIGHLIGHTING, ALDA
 editors/          tree-sitter grammar + Zed extension
-examples/         one project per dir (tour, realcalc)
+examples/         the tour — a tested walk through every feature
 ```

@@ -102,9 +102,6 @@ fn all_library_and_examples_pass_check() {
         "std/list.al",
         "std/math.al",
         "std/str.al",
-        "examples/realcalc/lex/scan.al",
-        "examples/realcalc/parse/expr.al",
-        "examples/realcalc/main.al",
         "examples/tour/main.al",
     ];
     for file in files {
@@ -746,7 +743,7 @@ fn folder_self_module_resolves_by_name() {
     // a folder `geo/` containing a same-named `geo/geo.al` resolves `geo` to
     // that self-module (al's `mod.al` analogue, named after the folder) — so
     // `geo(...)` is the module, not a Dir of files. A folder without it stays a
-    // Dir (realcalc relies on that, covered elsewhere).
+    // Dir (`multifolder_project` covers that).
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(
@@ -788,24 +785,30 @@ fn dumb_by_default_without_prelude() {
 
 #[test]
 fn multifolder_project() {
-    // realcalc/ organizes its own code into lex/ and parse/ subfolders — the
-    // project's own subdirectories resolve ambiently (not pod-gated).
-    let root = env!("CARGO_MANIFEST_DIR");
-    let path = format!("{root}/examples/realcalc/main.al");
+    // A project's own subdirectories resolve ambiently (not pod-gated): a file
+    // in a `lib/` subfolder is reachable as `lib.name.member` from main, with
+    // `.seed.al` marking the root. Built in a tempdir so it tests the resolver
+    // without shipping a multi-file example.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join(".seed.al"), "name = \"demo\"\n(name = name)").unwrap();
+    std::fs::create_dir(root.join("lib")).unwrap();
+    std::fs::write(
+        root.join("lib/math.al"),
+        "double = (n: Int) -> n * 2: Int\ndouble",
+    )
+    .unwrap();
+    std::fs::write(root.join("main.al"), "lib.math(21)").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_alda"))
-        .arg(&path)
+        .arg(root.join("main.al"))
         .output()
         .unwrap();
     assert!(
         output.status.success(),
-        "realcalc failed: {}",
+        "multifolder project failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // 12+3*4=24, (12+3)*4=60, 2*3*4+1=25, 100
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap().trim(),
-        "(a = 24, b = 60, c = 25, d = 100)"
-    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "42");
 }
 
 #[test]
