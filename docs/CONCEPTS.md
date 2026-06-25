@@ -20,33 +20,45 @@ heights*, the wall between compile-time types and runtime values dissolves.
 
 ## Products are sets of types
 
-`A , B` is a **set** of types — unordered, duplicate-free. A label (`x: A`) is
-a type operation that mints a *fresh* type, so `x: Int` and `y: Int` are
-distinct members and the set stays legal. Set uniqueness gives two rules free:
-`Int, Int` is illegal (duplicate) and `x: Int` can't repeat.
+`A , B` is a **set** of types — unordered, duplicate-free. A label in a record
+type (`x: A`) mints a *fresh* type, so `x: Int` and `y: Int` are distinct
+members and the set stays legal. Set uniqueness gives two rules free: `Int, Int`
+is illegal (duplicate) and `x: Int` can't repeat.
 
 A brand is a **one-way subtype**: `x: Int` is-a `Int` (read its value), but an
 `Int` is not an `x: Int` (you must apply the label to brand it).
+
+(In a record *value* the fields use `=` — `(x = 1, y = 2)`; the type of that
+record is `(x: Int, y: Int)`. `:` ascribes a type, `=` fills a value.)
 
 ---
 
 ## Generics, constructors, kinds — all just `->`
 
 A *kind* classifies types like a type classifies values; base kind is `Type`.
-A type parameter is an ordinary function argument of kind `Type`. Generics and
-type constructors are the **same construct** — `->` with a `Type`-kinded
-parameter — differing only in what they return:
+A type parameter is an ordinary parameter of kind `Type`. What a thing
+*returns* tells you which of two distinct constructs it is:
 
 ```
-Id  = a: Type -> a -> a          // returns a VALUE  → generic (universal, ∀)
-Map = k: Type, v: Type -> Type   // returns a TYPE   → constructor (HKT)
+id  = (x: a) -> x: a                       // returns a VALUE → universal (∀)
+Map = (k: Type, v: Type) -> (… : Type)     // returns a TYPE  → constructor (Fω)
 ```
 
-- **Universal (∀):** the *caller* picks the type — `Id(Int)(3)`. Every generic.
-  `length : a: Type -> List(a) -> Int` can't inspect elements; the ∀ proves it.
-- **Type constructor / HKT:** give it types, it builds one. `Map(String, Int)`.
-  Being a parameter of kind `Type -> Type` is what Rust *lacks* (no HKT), which
-  is why `Iterator`/`Future`/`Option` each reimplement `map`.
+- **Universal (∀):** a *value* whose type quantifies over `a`. The variable is a
+  free lowercase name in type position, **implicitly** quantified and inferred
+  per call site — you never pass it (`id(5)`, not `id(Int)(5)`). `length :
+  (List(a)) -> Int` can't inspect elements; the ∀ proves it.
+- **Type constructor / HKT:** a type *function* — give it types, it builds one.
+  Its parameter is **explicit** (`(k: Type, …)`) because you apply it by name
+  (`Map(Str, Int)`), so its arity must be visible. Being able to take a
+  parameter of kind `Type -> Type` is what Rust *lacks* (no HKT), which is why
+  `Iterator`/`Future`/`Option` each reimplement `map`.
+
+The asymmetry is the point: a universal's variable is *quantified and inferred*
+(so it stays implicit and free); a type function's is *abstracted and applied*
+(so it is bound explicitly and its arity shows). Same `Type`-kinded-parameter
+machinery, opposite surface — because one is never written at the use site and
+the other always is.
 
 ---
 
@@ -57,12 +69,12 @@ interface. A closure is the everyday case — its captured environment's type is
 existential. So is `dyn Trait` / `impl Trait` (return) in Rust.
 
 ```
-Widget = exists a, (self: a, render: a -> Pixels)
-ui: List(Widget) = [button, slider, label]    // different types, one list
+Widget = exists a, (self: a, render: (a) -> Pixels)
+ui = [button, slider, label]: List(Widget)    // different types, one list
 ```
 
-∀ vs ∃ in one line: `a: Type -> a -> a` — caller picks `a`. `exists a, …` —
-producer picked `a`, caller can't see it.
+∀ vs ∃ in one line: `(x: a) -> a` — caller picks `a`. `exists a, …` — producer
+picked `a`, caller can't see it.
 
 ---
 
@@ -82,10 +94,8 @@ a sum **is** a product of one handler per case — so `match` is not a keyword,
 it's a product literal of functions, eliminated by calling it:
 
 ```
-Shape  = Circle | Square
-Circle = Float                  // branded scalar
-Square = Float
-area = r: Circle -> 3 * r^2, s: Square -> s^2     // : Shape -> Float
+Shape = Circle | Square
+area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)   // : Shape -> Int
 my_shape.area
 ```
 
@@ -118,12 +128,20 @@ formal backbone is System Fω, and only the laws stated here apply.
 
 ---
 
-## Open
+## Settled since this was written
 
-- ∀/∃ surface syntax — inline `a: Type ->` (no keyword) vs `forall`/glyph; is
-  implicit `a` allowed, or must every type var be a visible binder?
-- application direction — forward (`Map(K,V)`) vs reverse-pipe (`(K,V).Map`);
-  one operator or two. `.` also wants reverse-apply + `op=` mutation (`x .= f`).
-- float syntax if `.` is an operator (`3.14`).
+- **∀ surface:** a free lowercase name in type position is the type variable —
+  implicit, no `forall`, no keyword (`(x: a) -> a`). Type *functions* bind their
+  parameter explicitly (`(a: Type) -> …`) because they are applied by name.
+- **Bounds:** `& a: Ord` (a glyph, not `where`); same-vs-different type by
+  reusing or not reusing the variable name.
+- **Application direction:** forward, `Map(K, V)` — it is ordinary application,
+  which is what "types are values" buys.
+- **Statement terminator:** newline or `;`, interchangeably.
+
+## Still open
+
 - existential elimination (unpack) form.
-- statement terminator — newline vs `;`.
+- float syntax, blocked on the `.` operator overload (decimal vs projection vs
+  reverse-apply).
+- `.=` mutation (`x .= f`) — the `op=` rule applied to `.`.

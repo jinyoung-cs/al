@@ -1,8 +1,8 @@
 # ALDA
 
 The al static analyzer — type checker now, full linter later (the `clippy`/`ruff`
-of al). Today it is the `al check` pass; it will grow into linting, style
-enforcement, and diagnostics.
+of al). Today it is `alda check`; it will grow into linting, style enforcement,
+and diagnostics.
 
 ## The name
 
@@ -15,12 +15,13 @@ The backronym **al Diagnostics & Analysis** is secondary — a loose wink, not a
 justification. Lead with 알다/"to know"; the English expansion is just there to
 be cute.
 
-## CLI shape (eventual)
+## CLI
 
 ```
-alda check [--strict] <file>   // type check (today: `al check`)
-alda fmt <file>                // format
-alda lint <file>               // style + correctness lints
+alda run <file>                // run a program (bare `alda <file>` is shorthand)
+alda check [--strict] <file>   // type-check without running
+alda repl                      // interactive session
 ```
 
-`alda` reads clean as a CLI verb and collides with no well-known tool.
+Planned: `alda fmt` (format) and `alda lint` (style + correctness). `alda`
+reads clean as a CLI verb and collides with no well-known tool.

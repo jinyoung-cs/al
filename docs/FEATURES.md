@@ -18,7 +18,7 @@ a symbol. If it exists to organize or qualify code, it's a keyword.
 
 ## Types (gradual now; strict opt-in)
 
-Runtime stays **dynamic**. `al check` is a separate gradual pass; `al check
+Runtime stays **dynamic**. `alda check` is a separate gradual pass; `alda check
 --strict` **requires every bound function to annotate its parameters *and* its
 return type** (via trailing body ascription, `-> body: Ret`). Anonymous lambdas
 are exempt (types obvious from context, like Rust closures vs `fn` items); a
