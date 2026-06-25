@@ -173,6 +173,7 @@ pub fn check_program_strict(stmts: &[Expr]) -> Vec<TypeError> {
 
 fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
     let mut checker = Checker {
+        block_depth: 0,
         scope: Vec::new(),
         variant_of: std::collections::HashMap::new(),
         impls: std::collections::HashMap::new(),
@@ -197,6 +198,9 @@ fn check_with(stmts: &[Expr], strict: bool) -> Vec<TypeError> {
 struct Checker {
     /// Whether strict-mode annotation requirements are enforced.
     strict: bool,
+    /// Block nesting depth — 0 at the top level. Trait impls are top-level only,
+    /// so an impl-shaped binding at depth > 0 is rejected.
+    block_depth: usize,
     /// A stack of scope frames mapping names to their inferred types.
     scope: Vec<std::collections::HashMap<String, Type>>,
     /// Variant-tag -> owning sum type name, from `Shape = Circle | Square`.
@@ -272,23 +276,18 @@ impl Checker {
         }
     }
 
-    /// Register a trait impl from `name = value: Trait(Type)`. The trailing
-    /// ascription names the canonical impl for `(Trait, Type)`. A second impl for
-    /// the same pair is an overlap — the coherence error. The orphan rule (an
-    /// impl must live with the trait or the type) needs cross-module visibility
-    /// the single-file checker lacks, so it is not yet enforced here.
+    /// Register a trait impl from a top-level `name = record: Trait(Type)`. The
+    /// trailing ascription names the canonical impl for `(Trait, Type)`. A second
+    /// impl for the same pair is an overlap — the coherence error. Impls are
+    /// **top-level only** (this pre-pass runs over top-level statements), so the
+    /// impl set is a finite, statically-knowable list; a nested impl-shaped
+    /// ascription is rejected in `infer`. The orphan rule (an impl must live with
+    /// the trait or the type) needs the cross-module graph and stays deferred.
     fn register_impl(&mut self, stmt: &Expr) {
         let Expr::Bind(name, _, value) = stmt else {
             return;
         };
-        let Expr::Ascribe(_, ty) = value.as_ref() else {
-            return;
-        };
-        // `Trait(Type)` — an applied PascalCase head with one type argument.
-        let Expr::Apply(head, arg) = ty.as_ref() else {
-            return;
-        };
-        let (Expr::Tag(trait_name), Some(type_name)) = (head.as_ref(), type_arg_name(arg)) else {
+        let Some((trait_name, type_name)) = impl_shape(value) else {
             return;
         };
         let key = (trait_name.clone(), type_name.clone());
@@ -335,6 +334,16 @@ impl Checker {
     fn check_stmt(&mut self, stmt: &Expr) {
         match stmt {
             Expr::Bind(name, annotation, value) => {
+                // Trait impls are top-level only: an impl-shaped binding inside a
+                // block can't be registered (the impl set must be statically
+                // knowable), so reject it rather than silently ignore it.
+                if self.block_depth > 0
+                    && let Some((trait_name, type_name)) = impl_shape(value)
+                {
+                    self.error(format!(
+                        "impl `{trait_name}({type_name})` (binding `{name}`) must be a top-level item, not nested in a block"
+                    ));
+                }
                 // A constrained function `fn & a: Ord` wraps the lambda in a
                 // `Bound`; record its constraints under the binding name so call
                 // sites can require an impl, and see through it for strict checks.
@@ -448,9 +457,11 @@ impl Checker {
                     .map(|field| (field.label.clone(), self.infer(&field.value)))
                     .collect(),
             ),
-            // Blocks introduce a scope; the value is the last statement.
+            // Blocks introduce a scope; the value is the last statement. Bindings
+            // here are nested (block_depth > 0), so an impl-shaped one is rejected.
             Expr::Block(stmts) => {
                 self.push_frame();
+                self.block_depth += 1;
                 let mut last = Type::Unit;
                 for stmt in stmts {
                     match stmt {
@@ -458,6 +469,7 @@ impl Checker {
                         other => last = self.infer(other),
                     }
                 }
+                self.block_depth -= 1;
                 self.pop_frame();
                 last
             }
@@ -667,6 +679,27 @@ impl Checker {
 fn type_arg_name(arg: &Expr) -> Option<String> {
     match arg {
         Expr::Tag(name) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// If `value` is an impl — a *record* ascribed to a trait type `Trait(Type)`
+/// with a concrete type argument — return `(trait, type)`. Only a record value
+/// is an impl: `xs = [..]: List(Int)` ascribes a list, not a dictionary, so it
+/// is not registered. The trait/type are both PascalCase (an applied head with
+/// one concrete argument).
+fn impl_shape(value: &Expr) -> Option<(String, String)> {
+    let Expr::Ascribe(record, ty) = value else {
+        return None;
+    };
+    if !matches!(record.as_ref(), Expr::Record(_)) {
+        return None;
+    }
+    let Expr::Apply(head, arg) = ty.as_ref() else {
+        return None;
+    };
+    match (head.as_ref(), type_arg_name(arg)) {
+        (Expr::Tag(trait_name), Some(type_name)) => Some((trait_name.clone(), type_name)),
         _ => None,
     }
 }

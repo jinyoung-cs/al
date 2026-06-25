@@ -238,6 +238,20 @@ fn checker_impl_resolution_and_coherence() {
 }
 
 #[test]
+fn impls_are_top_level_only() {
+    // a record ascribed to a trait type nested in a block is rejected — impls
+    // must be top-level so the impl set is statically knowable
+    let nested = "f = () -> {\n  bad = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  bad\n}: Ord(Int)\nf(())";
+    let (ok, err) = check(nested);
+    assert!(
+        !ok && err.contains("must be a top-level item"),
+        "got: {err}"
+    );
+    // a *list* ascribed to List(Int) is not an impl — no spurious registration
+    assert!(check("xs = [1, 2, 3]: List(Int)\nxs").0);
+}
+
+#[test]
 fn checker_is_gradual() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);
