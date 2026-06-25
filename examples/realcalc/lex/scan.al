@@ -21,19 +21,19 @@ symbol = (c: Str) -> c.(
 
 // consume a run of digit chars from the front, returning (value, remaining).
 take_number = (chars: List, acc: Int) -> {
-  chars.empty ? (value = acc, rest = chars)
-  not(is_digit(chars.first)) ? (value = acc, rest = chars)
+  if chars.empty { ret (value = acc, rest = chars) }
+  if not(is_digit(chars.first)) { ret (value = acc, rest = chars) }
   chars.rest.take_number(acc * 10 + read(chars.first))
 }: (value: Int, rest: List)
 
 // scan a char list into tokens.
 scan_chars = (chars: List) -> {
-  chars.empty ? []
+  if chars.empty { ret [] }
   head = chars.first
-  (head == " ") ? chars.rest.scan_chars
-  is_digit(head) ? {
+  if head == " " { ret chars.rest.scan_chars }
+  if is_digit(head) {
     parsed = chars.take_number(0)
-    prepend(Num(parsed.value), parsed.rest.scan_chars)
+    ret prepend(Num(parsed.value), parsed.rest.scan_chars)
   }
   prepend(symbol(head), chars.rest.scan_chars)
 }: List

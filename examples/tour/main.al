@@ -28,13 +28,16 @@ fact = (n: Int) -> (n > 1).(
 ): Int
 fact_5 = fact(5)
 
-// ── guards: `cond ? value` flattens prevalidation, no nesting ─────────
+// ── if / else if / else, with `ret` for flat early-exit guards ────────
 classify = (n: Int) -> {
-  (n == 0) ? "zero"
-  (n < 0)  ? "negative"
+  if n == 0 { ret "zero" }
+  if n < 0  { ret "negative" }
   "positive"
 }: Str
 sign = classify(-7)
+
+// `if` is an expression too — and `is` matches a sum, binding its payload.
+checked = if Some(41) is Some(v) { v + 1 } else { 0 }
 
 // ── generics: a lowercase type variable is a fresh, per-call slot ─────
 // `id(5)` checks as Int, `id("hi")` as Str — resolved by local unification.
@@ -72,6 +75,7 @@ forced = twice(21)
   area = round_area,
   fact = fact_5,
   sign = sign,
+  checked = checked,
   echoed = echoed,
   add10 = add10,
   forced = forced

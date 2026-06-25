@@ -532,20 +532,19 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             let value = eval(inner, env)?;
             eval_try(value, env)
         }
-        // `cond ? value` — early-exit the enclosing function with `value` when
-        // cond is True; otherwise yield Unit and continue.
-        Expr::Guard(cond, value) => {
-            let is_true = match eval(cond, env)? {
-                Value::Tagged(tag, _) | Value::Ctor(tag) => tag == "True",
-                other => anyhow::bail!("`?` guard expects a Bool condition, found {other}"),
-            };
-            if is_true {
-                let result = eval(value, env)?;
-                PROPAGATING.with(|cell| *cell.borrow_mut() = Some(result));
-                anyhow::bail!("__propagate__");
-            }
-            Ok(Value::Unit)
+        // `ret expr` — early-return: park the value and unwind to the enclosing
+        // call boundary (the same machinery `try` propagation uses).
+        Expr::Ret(value) => {
+            let result = eval(value, env)?;
+            PROPAGATING.with(|cell| *cell.borrow_mut() = Some(result));
+            anyhow::bail!("__propagate__");
         }
+        Expr::If {
+            cond,
+            pattern,
+            then,
+            els,
+        } => eval_if(cond, pattern.as_deref(), then, els.as_deref(), env),
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, _annotation, value) => {
@@ -707,6 +706,43 @@ fn boolean(cond: bool) -> Value {
         if cond { "True" } else { "False" }.into(),
         Box::new(Value::Unit),
     )
+}
+
+/// `if cond { then } else { els }`. With a `pattern`, `cond` is a scrutinee
+/// matched against the constructor pattern (binding its payload in `then`'s
+/// scope); without one, `cond` must be a Bool. An absent, untaken `else` yields
+/// Unit. Branches evaluate in a child scope so pattern bindings don't leak.
+fn eval_if(
+    cond: &Expr,
+    pattern: Option<&Param>,
+    then: &Expr,
+    els: Option<&Expr>,
+    env: &Env,
+) -> anyhow::Result<Value> {
+    let scrutinee = eval(cond, env)?;
+    let taken = match pattern {
+        // `if scrut is Pat { … }` — match and bind in a fresh scope.
+        Some(param) => {
+            let branch = env.child();
+            if bind_param(param, &scrutinee, &branch).is_some() {
+                return eval(then, &branch);
+            }
+            false
+        }
+        // Plain Bool condition.
+        None => match &scrutinee {
+            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "True" => true,
+            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "False" => false,
+            other => anyhow::bail!("`if` condition must be a Bool, found {other}"),
+        },
+    };
+    if taken {
+        return eval(then, env);
+    }
+    match els {
+        Some(branch) => eval(branch, env),
+        None => Ok(Value::Unit),
+    }
 }
 
 /// `recv . rhs` — project a record member or a directory child by name;

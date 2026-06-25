@@ -18,12 +18,10 @@ gte = (a: A, b: A) -> not(a < b): Bool
 lte = (a: A, b: A) -> not(a > b): Bool
 neq = (a: A, b: A) -> not(a == b): Bool
 
-// ── conditionals = ordinary functions over a lazy block ──────────────
-// A `{ }` block in argument position is a thunk (deferred, forced on call), so
-// control flow needs no keyword: `if(cond, { body })` runs the block only when
-// the condition holds, yielding its value — Unit otherwise. Arguments are one
-// product `(cond, body)`, al's house style, not curried `if(cond)(body)`.
-if     = (cond: Bool, body: Fn) -> cond.(True -> body(()), False -> Unit): A
+// `unless(cond, { body })` runs the block only when the condition is false — an
+// ordinary function over a lazy `{ }` block (deferred, forced on call). `if` is
+// a keyword; `unless` stays a function, showing control flow needs no special
+// form. Arguments are one product `(cond, body)`, al's house style.
 unless = (cond: Bool, body: Fn) -> cond.(True -> Unit, False -> body(())): A
 
 // ── Result / Option ──────────────────────────────────────────────────

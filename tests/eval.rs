@@ -249,8 +249,8 @@ fn checker_rejects_unsound_programs() {
     assert!(!ok && err.contains("no field `z`"), "got: {err}");
     // a valid projection still passes and yields the field's type
     assert!(!check("p = (x = 1, y = 2)\nbad = p.x: Str").0);
-    // `?` on a non-sum value
-    let (ok, err) = check("bad = 5?");
+    // `try` on a non-sum value
+    let (ok, err) = check("bad = try 5");
     assert!(!ok && err.contains("expects a sum"), "got: {err}");
     // a match whose arms yield different concrete types
     let (ok, err) = check("f = (b: Bool) -> b.(True -> 1, False -> \"x\"): Int");
@@ -443,36 +443,64 @@ fn capture_group_thunk_is_lazy() {
 }
 
 #[test]
-fn try_operator_propagation() {
-    // ? unwraps Ok/Some
+fn try_propagation() {
+    // `try` unwraps Ok/Some
     assert_eq!(
-        run("f = () -> {\n  x = Ok(5)?\n  Ok(x + 1)\n}\nf(())"),
+        run("f = () -> {\n  x = try Ok(5)\n  Ok(x + 1)\n}\nf(())"),
         "Ok 6"
     );
-    // ? short-circuits Err to the enclosing function
+    // `try` short-circuits Err to the enclosing function
     assert_eq!(
-        run("f = () -> {\n  x = Err(\"e\")?\n  Ok(x)\n}\nf(())"),
+        run("f = () -> {\n  x = try Err(\"e\")\n  Ok(x)\n}\nf(())"),
         "Err \"e\""
     );
-    // ? short-circuits None
-    assert_eq!(run("f = () -> {\n  x = None?\n  Some(x)\n}\nf(())"), "None");
-    // a real error is not masked by the ? catch
+    // `try` short-circuits None
+    assert_eq!(
+        run("f = () -> {\n  x = try None\n  Some(x)\n}\nf(())"),
+        "None"
+    );
+    // a real error is not masked by the try catch
     let err = run_err("f = () -> {\n  x = first([])\n  Ok(x)\n}\nf(())");
     assert!(err.contains("first of empty list"), "got: {err}");
+    // `try` composes inline as an expression
+    assert_eq!(run("(try Ok(10)) + 5"), "15");
 }
 
 #[test]
 fn try_is_structural_by_tail_variant() {
-    // ? generalizes to any sum: it exits on the tail (last) variant, unwraps
+    // `try` generalizes to any sum: it exits on the tail (last) variant, unwraps
     // otherwise. Bool = True | False, so False is the exit case.
     assert_eq!(
-        run("f = () -> {\n  (1 < 2)?\n  Ok(\"passed\")\n}\nf(())"),
+        run("f = () -> {\n  try (1 < 2)\n  Ok(\"passed\")\n}\nf(())"),
         "Ok \"passed\""
     );
     assert_eq!(
-        run("f = () -> {\n  (1 > 2)?\n  Ok(\"passed\")\n}\nf(())"),
+        run("f = () -> {\n  try (1 > 2)\n  Ok(\"passed\")\n}\nf(())"),
         "False"
     );
+}
+
+#[test]
+fn if_else_and_ret() {
+    // if/else as an expression
+    assert_eq!(
+        run("r = if 1 < 2 { \"yes\" } else { \"no\" }\nr"),
+        "\"yes\""
+    );
+    // else-if chains
+    assert_eq!(
+        run(
+            "f = (n: Int) -> if n == 0 { \"z\" } else if n < 0 { \"neg\" } else { \"pos\" }: Str\nf(-3)"
+        ),
+        "\"neg\""
+    );
+    // `ret` early-exits the enclosing function; otherwise falls through
+    let body = "c = (n: Int) -> {\n  if n == 4 { ret \"hit\" }\n  \"miss\"\n}: Str\n";
+    assert_eq!(run(&format!("{body}c(4)")), "\"hit\"");
+    assert_eq!(run(&format!("{body}c(3)")), "\"miss\"");
+    // `is` matches a sum and binds its payload
+    assert_eq!(run("r = if Some(7) is Some(v) { v } else { 0 }\nr"), "7");
+    assert_eq!(run("r = if None is Some(v) { v } else { 0 }\nr"), "0");
 }
 
 #[test]
@@ -498,13 +526,13 @@ fn block_argument_is_a_lazy_thunk() {
 }
 
 #[test]
-fn std_if_unless_over_lazy_blocks() {
-    // `if`/`unless` are ordinary std functions forcing a lazy block argument
-    assert_eq!(run("r = if(1 < 2, { 42 })\nr"), "42");
-    assert_eq!(run("if(1 > 2, { 99 })"), "Unit");
+fn std_unless_over_lazy_block() {
+    // `unless` is an ordinary std function forcing a lazy block argument
+    // (`if` is now a keyword; `unless` shows control flow needs no special form)
     assert_eq!(run("unless(1 > 2, { 7 })"), "7");
+    assert_eq!(run("unless(1 < 2, { 7 })"), "Unit");
     // the untaken branch's block is never evaluated
-    assert_eq!(run("if(1 > 2, { first([]) })"), "Unit");
+    assert_eq!(run("unless(1 < 2, { first([]) })"), "Unit");
 }
 
 #[test]
@@ -798,7 +826,7 @@ fn tour_example_runs() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
         "(total = 10, dist = 25, evens = 220, area = 75, fact = 120, \
-         sign = \"negative\", echoed = \"al\", add10 = 15, forced = 42)"
+         sign = \"negative\", checked = 42, echoed = \"al\", add10 = 15, forced = 42)"
     );
 }
 

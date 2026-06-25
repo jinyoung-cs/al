@@ -612,23 +612,29 @@ impl Checker {
                 Type::Unknown
             }
             Expr::Try(inner) => {
-                // `expr?` unwraps a sum (or exits on its tail variant), so the
+                // `try expr` unwraps a sum (or exits on its tail variant), so the
                 // operand must be a sum. A `Named` type is a declared sum and a
                 // constructor types as its sum, so both pass; `Unknown`/`Var`
                 // stay gradual. A plain scalar/record is an error. The unwrapped
                 // payload type isn't known until sums carry payload types.
                 let inner_ty = self.infer(inner);
                 if !matches!(inner_ty, Type::Named(_) | Type::Unknown | Type::Var(_)) {
-                    self.error(format!("`?` expects a sum value, found {inner_ty}"));
+                    self.error(format!("`try` expects a sum value, found {inner_ty}"));
                 }
                 Type::Unknown
             }
-            Expr::Guard(cond, value) => {
-                let cond_ty = self.infer(cond);
-                self.require(&cond_ty, &Type::Bool, "`?` guard condition");
+            // `ret expr` early-returns; its own type is irrelevant here (it never
+            // yields a value locally), but recurse so nested errors surface.
+            Expr::Ret(value) => {
                 self.infer(value);
-                Type::Unit
+                Type::Unknown
             }
+            Expr::If {
+                cond,
+                pattern,
+                then,
+                els,
+            } => self.infer_if(cond, pattern.as_deref(), then, els.as_deref()),
             Expr::Sum(_) => Type::Unknown,
             Expr::Bind(..) => {
                 self.check_stmt(expr);
@@ -647,6 +653,45 @@ impl Checker {
                     }
                 }
                 self.infer(inner)
+            }
+        }
+    }
+
+    /// Type an `if`. A plain condition must be Bool; an `is`-pattern condition
+    /// is a sum (gradual) and binds its payload in the `then` branch. Both
+    /// branches must agree on a concrete result type; the `if`'s type is that
+    /// (or Unknown when there's no `else`, since the untaken path yields Unit).
+    fn infer_if(
+        &mut self,
+        cond: &Expr,
+        pattern: Option<&Param>,
+        then: &Expr,
+        els: Option<&Expr>,
+    ) -> Type {
+        let cond_ty = self.infer(cond);
+        match pattern {
+            None => self.require(&cond_ty, &Type::Bool, "`if` condition"),
+            // `is Pat` binds the payload; without payload-typed sums the binder
+            // is gradual, so just register it as Unknown in the branch scope.
+            Some(param) => {
+                if let Some(bind) = &param.bind {
+                    self.bind(bind, Type::Unknown);
+                }
+            }
+        }
+        let then_ty = self.infer(then);
+        match els {
+            None => Type::Unknown,
+            Some(branch) => {
+                let els_ty = self.infer(branch);
+                let gradual =
+                    |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_) | Type::Named(_));
+                if !gradual(&then_ty) && !gradual(&els_ty) && !compatible(&then_ty, &els_ty) {
+                    self.error(format!(
+                        "`if` branches disagree on result type: {then_ty} vs {els_ty}"
+                    ));
+                }
+                if gradual(&then_ty) { els_ty } else { then_ty }
             }
         }
     }

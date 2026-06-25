@@ -25,12 +25,21 @@ pub enum Expr {
     Apply(Box<Expr>, Box<Expr>),
     /// `recv . field-or-fn` — project if member exists, else reverse-apply.
     Dot(Box<Expr>, Box<Expr>),
-    /// `expr?` — unwrap a sum's head, or early-exit the enclosing function with
-    /// the tail variant.
+    /// `try expr` — unwrap a sum's head, or early-exit the enclosing function
+    /// with the tail variant (the Result/Option propagation form).
     Try(Box<Expr>),
-    /// `cond ? value` — a value-carrying guard: if `cond` is True, early-exit
-    /// the enclosing function with `value`; otherwise continue (yields Unit).
-    Guard(Box<Expr>, Box<Expr>),
+    /// `ret expr` — early-return: exit the enclosing function with `expr`.
+    Ret(Box<Expr>),
+    /// `if cond { then } else { els }`, or `if scrut is Pat { then } else { els }`.
+    /// `pattern` is `Some` for the `is`-form (matched against `cond`, binding its
+    /// payload); `None` for a plain Bool condition. `els` is the optional else
+    /// branch — another `If` for `else if`, or a block.
+    If {
+        cond: Box<Expr>,
+        pattern: Option<Box<Param>>,
+        then: Box<Expr>,
+        els: Option<Box<Expr>>,
+    },
     /// `label = value` or `label: Type = value`. The optional annotation is a
     /// type expression (types are expressions in al); the runtime ignores it,
     /// the checker uses it.

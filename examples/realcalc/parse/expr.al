@@ -23,7 +23,7 @@ term = (toks: List) -> {
 }: (value: Int, rest: List)
 
 more_term = (acc: Int, toks: List) -> {
-  toks.empty ? (value = acc, rest = toks)
+  if toks.empty { ret (value = acc, rest = toks) }
   toks.first.(
     Times -> {
       right = toks.rest.factor
@@ -40,7 +40,7 @@ expr = (toks: List) -> {
 }: (value: Int, rest: List)
 
 more_expr = (acc: Int, toks: List) -> {
-  toks.empty ? (value = acc, rest = toks)
+  if toks.empty { ret (value = acc, rest = toks) }
   toks.first.(
     Plus -> {
       right = toks.rest.term

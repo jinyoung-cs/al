@@ -24,6 +24,7 @@ pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
         pos: 0,
         close_of,
         depth: 0,
+        no_block_arg: false,
     }
     .program()
 }
@@ -52,6 +53,9 @@ struct Parser {
     pos: usize,
     close_of: Vec<Option<usize>>,
     depth: usize,
+    /// While parsing an `if`/`else if` condition, a `{` opens the branch block,
+    /// so application must not swallow it as a (lazy-block) argument.
+    no_block_arg: bool,
 }
 
 enum Segment {
@@ -640,23 +644,24 @@ impl Parser {
 
     /// Application (`f x`, `f(x)`) and projection / reverse-apply (`a.b`); UFCS
     /// (`recv.f(args)` = `f(recv, args)`) is resolved at eval time. Also `?`:
-    /// `expr?` is a Try (unwrap/propagate a sum); `cond ? value` is a Guard
-    /// (early-exit with `value` when `cond` is True).
     fn postfix(&mut self) -> anyhow::Result<Expr> {
         let mut expr = self.atom()?;
         loop {
             if self.eat(&Tok::Dot) {
                 let rhs = self.atom()?;
                 expr = Expr::Dot(Box::new(expr), Box::new(rhs));
-            } else if self.eat(&Tok::Question) {
-                // `cond ? value` — guard with a value; `expr?` — bare try.
-                if self.starts_atom() {
-                    let value = self.add_sub()?;
-                    expr = Expr::Guard(Box::new(expr), Box::new(value));
-                } else {
-                    expr = Expr::Try(Box::new(expr));
-                }
             } else if self.starts_atom() {
+                // In a condition, a `{` opens the branch block and `is`/`else`
+                // are keywords — none are application arguments, so stop.
+                let blocks_arg = self.no_block_arg
+                    && match self.peek() {
+                        Tok::LBrace => true,
+                        Tok::Ident(name) => name == "is" || name == "else",
+                        _ => false,
+                    };
+                if blocks_arg {
+                    break;
+                }
                 let arg = thunk_blocks(self.atom()?);
                 expr = Expr::Apply(Box::new(expr), Box::new(arg));
             } else {
@@ -664,6 +669,85 @@ impl Parser {
             }
         }
         Ok(expr)
+    }
+
+    /// `if cond { then }`, `if scrut is Pat { then }`, with optional
+    /// `else { els }` or `else if …`. Branches are blocks; the condition is an
+    /// expression up to `is` or the opening `{`.
+    fn if_expr(&mut self) -> anyhow::Result<Expr> {
+        self.pos += 1; // `if`
+        let saved = self.no_block_arg;
+        self.no_block_arg = true;
+        let cond = self.compare()?;
+        self.no_block_arg = saved;
+        // `is Pattern` — match the scrutinee against a constructor, binding its
+        // payload (`if opt is Some(v) { … }`). Reuses the arm-parameter parser.
+        let pattern = if matches!(self.peek(), Tok::Ident(name) if name == "is") {
+            self.pos += 1;
+            Some(Box::new(self.pattern()?))
+        } else {
+            None
+        };
+        let then = self.block()?;
+        let els = if matches!(self.peek(), Tok::Ident(name) if name == "else") {
+            self.pos += 1;
+            // `else if …` chains; a bare `else { … }` is the final block.
+            if matches!(self.peek(), Tok::Ident(name) if name == "if") {
+                Some(Box::new(self.if_expr()?))
+            } else {
+                Some(Box::new(self.block()?))
+            }
+        } else {
+            None
+        };
+        Ok(Expr::If {
+            cond: Box::new(cond),
+            pattern,
+            then: Box::new(then),
+            els,
+        })
+    }
+
+    /// An `is`-pattern: a PascalCase constructor, bare (`Some`) or binding its
+    /// payload (`Some(v)`). Produces a `Param` mirroring a match arm — `tag` is
+    /// the constructor, `bind` the optional payload binder — so the runtime
+    /// dispatch path is shared with `.( … )` matches.
+    fn pattern(&mut self) -> anyhow::Result<Param> {
+        let Tok::Ident(tag) = self.bump() else {
+            anyhow::bail!("expected a constructor pattern after `is`");
+        };
+        anyhow::ensure!(
+            tag.chars().next().is_some_and(char::is_uppercase),
+            "an `is` pattern must be a PascalCase constructor, found `{tag}`"
+        );
+        // Optional payload binder: `Some(v)`.
+        let bind = if self.eat(&Tok::LParen) {
+            let Tok::Ident(name) = self.bump() else {
+                anyhow::bail!("expected a binder name in a constructor pattern");
+            };
+            self.expect(&Tok::RParen)?;
+            Some(name)
+        } else {
+            None
+        };
+        Ok(Param {
+            bind,
+            tag: Some(tag),
+            lit: None,
+            type_hint: false,
+            ann: None,
+        })
+    }
+
+    /// Parse a `{ … }` block as a `Block` expression. Errors if the next token
+    /// is not `{` — branches of `if` must be braced.
+    fn block(&mut self) -> anyhow::Result<Expr> {
+        anyhow::ensure!(
+            matches!(self.peek(), Tok::LBrace),
+            "expected `{{` to open a block, found {}",
+            self.peek()
+        );
+        self.atom()
     }
 
     fn starts_atom(&self) -> bool {
@@ -684,6 +768,22 @@ impl Parser {
     }
 
     fn atom_inner(&mut self) -> anyhow::Result<Expr> {
+        // Control-flow keywords are prefix expression-starters: `if`, `try`,
+        // `ret`. They live at atom level so they compose — `(try f(x)) + 5`.
+        if let Tok::Ident(name) = self.peek() {
+            match name.as_str() {
+                "if" => return self.if_expr(),
+                "try" => {
+                    self.pos += 1;
+                    return Ok(Expr::Try(Box::new(self.postfix()?)));
+                }
+                "ret" => {
+                    self.pos += 1;
+                    return Ok(Expr::Ret(Box::new(self.bounded()?)));
+                }
+                _ => {}
+            }
+        }
         match self.bump() {
             Tok::Int(value) => Ok(Expr::Int(value)),
             Tok::Str(value) => Ok(Expr::Str(value)),

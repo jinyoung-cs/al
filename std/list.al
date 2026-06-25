@@ -37,14 +37,14 @@ last = (xs: List) -> xs.rest.empty.(
 ): A
 
 any = (xs: List, pred: Fn) -> {
-  xs.empty ? False
-  pred(xs.first) ? True
+  if xs.empty { ret False }
+  if pred(xs.first) { ret True }
   xs.rest.any(pred)
 }: Bool
 
 all = (xs: List, pred: Fn) -> {
-  xs.empty ? True
-  not(pred(xs.first)) ? False
+  if xs.empty { ret True }
+  if not(pred(xs.first)) { ret False }
   xs.rest.all(pred)
 }: Bool
 
