@@ -35,14 +35,19 @@
 ; distinctly from value math, reinforcing the symbol layer
 ["->" "|" ":" "&"] @keyword
 [","] @punctuation.delimiter
-; binding + projection + try/guard
-["=" "." "?"] @operator
+; binding + projection
+["=" "."] @operator
 
 ; ── three bracket families, visibly distinct ─────────────────────────
 ; `()` grouping/products, `[]` lists + capture groups, `{}` blocks
 ["(" ")"] @operator
 ["[" "]"] @type
 ["{" "}"] @function
+
+; ── control-flow keywords ────────────────────────────────────────────
+["if" "else" "is" "ret" "try"] @keyword.control
+; payload binder in `if x is Some(v)`
+(tag_payload_pattern bind: (identifier) @variable.parameter)
 
 ; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword

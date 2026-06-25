@@ -104,7 +104,8 @@ module.exports = grammar({
       $.unary_expr,
       $.application,
       $.dot_expr,
-      $.guard_expr,
+      $.if_expr,
+      $.ret_expr,
       $.try_expr,
       $.lambda_expr,
       $._atom,
@@ -124,10 +125,24 @@ module.exports = grammar({
 
     unary_expr: $ => prec.right(9, seq('-', field('operand', $._expr))),
 
+    // A `{ }` block is never a *bare* application argument (a lazy-block
+    // argument rides inside a record/paren, parsed as a field value). Excluding
+    // it here keeps `if cond { then }` from reading the block as an argument of
+    // the condition.
     application: $ => prec.left(10, seq(
       field('function', $._expr),
-      field('argument', $._atom),
+      field('argument', $._arg_atom),
     )),
+
+    _arg_atom: $ => choice(
+      $.integer,
+      $.string,
+      $.unit,
+      $.list,
+      $.paren_expr,
+      $.type_identifier,
+      $.identifier,
+    ),
 
     dot_expr: $ => prec.left(10, seq(
       field('object', $._expr),
@@ -135,9 +150,26 @@ module.exports = grammar({
       field('field', $._expr),
     )),
 
-    // `cond ? value` (guard) and `expr ?` (try).
-    guard_expr: $ => prec.left(2, seq(field('cond', $._expr), '?', field('value', $._expr))),
-    try_expr: $ => prec.left(2, seq($._expr, '?')),
+    // `if cond { … }`, `if scrut is Pat { … }`, with `else if` / `else { … }`.
+    if_expr: $ => prec.right(2, seq(
+      'if',
+      field('cond', $._expr),
+      optional(seq('is', field('pattern', choice($.tag_pattern, $.tag_payload_pattern)))),
+      field('then', $.block),
+      optional(seq('else', field('else', choice($.if_expr, $.block)))),
+    )),
+
+    // `ret expr` — early return; `try expr` — unwrap / propagate a sum.
+    ret_expr: $ => prec.right(2, seq('ret', field('value', $._expr))),
+    try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
+
+    // `Some(v)` — a constructor pattern binding its payload (used after `is`).
+    tag_payload_pattern: $ => seq(
+      field('tag', $.type_identifier),
+      '(',
+      field('bind', $.identifier),
+      ')',
+    ),
 
     // A lambda: optional capture group, then a pattern or parenthesized param
     // list, then `-> body`.
