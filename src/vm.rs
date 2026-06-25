@@ -359,16 +359,16 @@ fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
             Op::Call => {
                 let arg = stack.pop().expect("call arg underflow");
                 let callee = stack.pop().expect("call callee underflow");
-                push_flow!(stack, eval::apply(callee, arg));
+                push_flow!(stack, vm_apply(callee, arg));
             }
             Op::Dot(rhs) => {
                 let receiver = stack.pop().expect("dot underflow");
-                push_flow!(stack, eval::dot_value(receiver, rhs, env));
+                push_flow!(stack, vm_dot(receiver, rhs, env));
             }
             Op::DotCall(name) => {
                 let arg = stack.pop().expect("dotcall arg underflow");
                 let receiver = stack.pop().expect("dotcall recv underflow");
-                push_flow!(stack, eval::dot_call_value(receiver, name, arg, env));
+                push_flow!(stack, vm_dot_call(receiver, name, arg, env));
             }
             Op::Bind(name) => {
                 let value = stack.pop().expect("bind underflow");
@@ -448,6 +448,93 @@ fn make_closure(arms: &Rc<Vec<Arm>>, env: &Env) -> anyhow::Result<Value> {
         env.clone()
     };
     Ok(Value::Closure(Rc::clone(arms), closure_env))
+}
+
+/// The VM's function-call boundary. A closure runs its matched arm's body *on
+/// the VM* (compile + `exec`), so recursion and nested calls stay in bytecode
+/// rather than dropping back to the tree-walker. Natives and constructors are
+/// applied directly. An early-exit from the body becomes this call's value.
+fn vm_apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
+    match head {
+        Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
+        Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
+        Value::Closure(arms, captured) => {
+            for arm in arms.iter() {
+                let Some(scope) = eval::bind_arm(arm, &arg, &captured) else {
+                    continue;
+                };
+                let _frame = scope.enter_call()?;
+                return Ok(Flow::Value(match run_expr(&arm.body, &scope)? {
+                    Flow::Value(value) | Flow::Propagate(value) => value,
+                }));
+            }
+            anyhow::bail!("no matching case for argument {arg}")
+        }
+        other => anyhow::bail!("cannot call {other} — not a function"),
+    }
+}
+
+/// `recv . rhs` on the VM: positional/labeled projection and module-child
+/// resolution as in the tree-walker, but reverse-apply (`rhs(recv)`) routes
+/// through `vm_apply` so the applied function's body also runs on the VM.
+fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
+    if let Expr::Int(index) = rhs
+        && let Value::Record(members) = &receiver
+    {
+        let value = usize::try_from(*index)
+            .ok()
+            .and_then(|idx| members.get(idx))
+            .map(|(_, value)| value.clone())
+            .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"))?;
+        return Ok(Flow::Value(value));
+    }
+    if let Expr::Var(label) | Expr::Tag(label) = rhs {
+        match &receiver {
+            Value::Record(members) => {
+                let value = members
+                    .iter()
+                    .find(|(name, _)| name.as_deref() == Some(label))
+                    .map(|(_, value)| value.clone())
+                    .ok_or_else(|| anyhow::anyhow!("record has no field {label}"))?;
+                return Ok(Flow::Value(value));
+            }
+            Value::Dir(path) => {
+                let value = eval::resolve_child(path, label, env, true)?
+                    .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()))?;
+                return Ok(Flow::Value(value));
+            }
+            Value::Unit => anyhow::bail!(
+                "cannot read field {label} of () — a module with no trailing expression is Unit; add an export line"
+            ),
+            _ => {}
+        }
+    }
+    let callee = match run_expr(rhs, env)? {
+        Flow::Value(value) => value,
+        propagate @ Flow::Propagate(_) => return Ok(propagate),
+    };
+    vm_apply(callee, receiver)
+}
+
+/// `recv.member(arg)` on the VM: module member / record field / UFCS dispatch,
+/// applying via `vm_apply`.
+fn vm_dot_call(receiver: Value, member: &str, arg: Value, env: &Env) -> anyhow::Result<Flow> {
+    match &receiver {
+        Value::Dir(path) => {
+            let callee = eval::resolve_child(path, member, env, true)?
+                .ok_or_else(|| anyhow::anyhow!("no module {member} in {}", path.display()))?;
+            vm_apply(callee, arg)
+        }
+        Value::Record(_) => {
+            let projected = eval::project_member(&receiver, member)
+                .ok_or_else(|| anyhow::anyhow!("record has no field {member}"))?;
+            vm_apply(projected, arg)
+        }
+        _ => {
+            let callee = eval::resolve_name(member, env)?;
+            vm_apply(callee, eval::prepend_arg(receiver, arg))
+        }
+    }
 }
 
 fn neg(value: Value) -> anyhow::Result<Value> {

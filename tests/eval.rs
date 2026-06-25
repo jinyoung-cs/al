@@ -943,6 +943,10 @@ fn vm_matches_tree_walker() {
         // sums, construction, display
         "Shape = Circle | Square\narea = (r: Circle -> 3 * r, s: Square -> s)\nCircle(5).area",
         "Some(Some(1))",
+        // recursion runs *in* the VM (bodies compile, not delegate)
+        "fib = (n: Int) -> if n < 2 { n } else { fib(n - 1) + fib(n - 2) }: Int\nfib(15)",
+        // a function body that itself calls higher-order std + UFCS chains
+        "sq = (xs: List) -> xs.map((n) -> n * n): List\nsq([1, 2, 3]).sum_list",
     ];
     for src in snippets {
         assert_eq!(run_vm(src), run(src), "VM/tree-walker mismatch for:\n{src}");

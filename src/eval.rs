@@ -120,6 +120,18 @@ impl<'a> DepthGuard<'a> {
     }
 }
 
+/// A standalone call-depth guard the VM uses to run closure bodies under the
+/// same recursion limit as the tree-walker. Holds an `Env` (cheap `Rc` clones)
+/// and decrements the shared depth counter on drop.
+pub(crate) struct CallGuard(Env);
+
+impl Drop for CallGuard {
+    fn drop(&mut self) {
+        let depth = self.0.ctx.depth.get();
+        self.0.ctx.depth.set(depth - 1);
+    }
+}
+
 impl Drop for DepthGuard<'_> {
     fn drop(&mut self) {
         self.0.depth.set(self.0.depth.get() - 1);
@@ -311,6 +323,19 @@ impl Env {
     /// Register a sum's tail (last) variant — the `try` exit case. Idempotent.
     pub(crate) fn register_tail(&self, tag: &str) {
         self.ctx.tail_tags.borrow_mut().insert(tag.to_string());
+    }
+
+    /// Enter a call frame: bump the shared depth counter (erroring past
+    /// `MAX_DEPTH`) and return a guard that decrements it on drop. The VM uses
+    /// this to run closure bodies under the same recursion bound as `apply`.
+    pub(crate) fn enter_call(&self) -> anyhow::Result<CallGuard> {
+        let depth = self.ctx.depth.get() + 1;
+        anyhow::ensure!(
+            depth <= MAX_DEPTH,
+            "call depth exceeded {MAX_DEPTH} — likely unbounded recursion"
+        );
+        self.ctx.depth.set(depth);
+        Ok(CallGuard(self.clone()))
     }
 
     pub(crate) fn resolve_ambient(&self, name: &str) -> anyhow::Result<Option<Value>> {
@@ -838,7 +863,7 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
 /// `recv . rhs` with the receiver already evaluated: positional/labeled
 /// projection, module-child resolution, else reverse-apply (`rhs(recv)`). Shared
 /// by the tree-walker (`eval_dot`) and the VM (`Op::Dot`).
-pub(crate) fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
+fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     // `record.0` / `record.1` — positional projection by index.
     if let Expr::Int(index) = rhs
         && let Value::Record(members) = &receiver
@@ -884,32 +909,6 @@ pub(crate) fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Resul
 }
 
 /// `recv.member(arg)` with `recv` and `arg` already evaluated: module member
-/// call, record-field call, else UFCS (`member(recv, arg)`). Shared by the
-/// tree-walker's `Apply` arm and the VM (`Op::DotCall`).
-pub(crate) fn dot_call_value(
-    receiver: Value,
-    member: &str,
-    arg: Value,
-    env: &Env,
-) -> anyhow::Result<Flow> {
-    match &receiver {
-        Value::Dir(path) => {
-            let callee = resolve_child(path, member, env, true)?
-                .ok_or_else(|| anyhow::anyhow!("no module {member} in {}", path.display()))?;
-            apply(callee, arg)
-        }
-        Value::Record(_) => {
-            let projected = project_member(&receiver, member)
-                .ok_or_else(|| anyhow::anyhow!("record has no field {member}"))?;
-            apply(projected, arg)
-        }
-        _ => {
-            let callee = resolve_name(member, env)?;
-            apply(callee, prepend_arg(receiver, arg))
-        }
-    }
-}
-
 /// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; a
 /// PascalCase name with no binding falls back to a bare constructor. Used by
 /// UFCS dispatch (the method name) and the VM's `LoadVar`/`LoadTag` share this.
