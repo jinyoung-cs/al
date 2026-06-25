@@ -143,6 +143,35 @@ fn typed_sum_payloads() {
 }
 
 #[test]
+fn maps() {
+    // build from pairs, get present/missing, set, has, keys, overwrite
+    assert_eq!(run("Map([])"), "Map{}");
+    assert_eq!(
+        run("m = Map([(\"a\", 1), (\"b\", 2)])\nm.get(\"a\")"),
+        "Some 1"
+    );
+    assert_eq!(run("m = Map([(\"a\", 1)])\nm.get(\"z\")"), "None");
+    assert_eq!(run("m = Map([]).set(\"k\", 42)\nm.get(\"k\")"), "Some 42");
+    assert_eq!(
+        run("m = Map([(\"x\", 1)])\nm.has(\"x\").(True -> 1, False -> 0)"),
+        "1"
+    );
+    assert_eq!(run("Map([(\"a\", 1), (\"b\", 2)]).keys"), "[\"a\", \"b\"]");
+    assert_eq!(
+        run("m = Map([(\"a\", 1)]).set(\"a\", 9)\nm.get(\"a\")"),
+        "Some 9"
+    );
+    assert_eq!(run("kind(Map([]))"), "Map");
+    // structural equality, order-independent
+    assert_eq!(
+        run(
+            "(Map([(\"a\", 1), (\"b\", 2)]) == Map([(\"b\", 2), (\"a\", 1)])).(True -> 1, False -> 0)"
+        ),
+        "1"
+    );
+}
+
+#[test]
 fn string_builtins() {
     assert_eq!(run(r#"size("hello")"#), "5");
     assert_eq!(run(r#"split("a,b,c", ",")"#), "[\"a\", \"b\", \"c\"]");
@@ -1070,6 +1099,8 @@ fn vm_matches_tree_walker() {
         // a bounded call resolving + running through a trait dictionary
         "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
          min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(9, 4)",
+        // a map round-trip
+        "m = Map([(\"a\", 1)]).set(\"b\", 2)\nm.get(\"b\")",
         // a block (with its own bindings) as the then-branch of an is-pattern,
         // shadowing an outer name — the branch scope must not leak (regression)
         "f = (n: Int) -> {\n  v = 777\n  if Some(99) is Some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",

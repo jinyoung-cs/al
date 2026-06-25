@@ -26,6 +26,11 @@ pub fn install(env: &Env) {
         ("read_float", read_float),
         ("read_file", read_file),
         ("kind", kind),
+        ("Map", map_new),
+        ("set", map_set),
+        ("get", map_get),
+        ("has", map_has),
+        ("keys", map_keys),
     ];
     for (name, func) in natives {
         env.set((*name).to_string(), Value::Native(name, *func));
@@ -213,6 +218,96 @@ fn two_strs<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Va
     Ok((a, b))
 }
 
+/// `Map(pairs)` — build a map from a list of `(key, value)` pairs (a list of
+/// two-member records). `Map([])` is the empty map. A later pair for an existing
+/// key overwrites the earlier one.
+fn map_new(arg: Value) -> anyhow::Result<Value> {
+    let pairs = as_list(&arg)?;
+    let mut entries: Vec<(Value, Value)> = Vec::new();
+    for pair in pairs.iter() {
+        let Value::Record(members) = pair else {
+            anyhow::bail!("Map expects a list of (key, value) pairs, found {pair}");
+        };
+        let [(_, key), (_, value)] = members.as_slice() else {
+            anyhow::bail!("Map pair must have exactly two members, found {pair}");
+        };
+        insert(&mut entries, key.clone(), value.clone());
+    }
+    Ok(Value::Map(Rc::new(entries)))
+}
+
+/// `set(m, k, v)` — a new map with key `k` bound to `v` (overwriting any prior).
+fn map_set(arg: Value) -> anyhow::Result<Value> {
+    let Value::Record(members) = &arg else {
+        anyhow::bail!("set expects (map, key, value), found {arg}");
+    };
+    let [(_, map), (_, key), (_, value)] = members.as_slice() else {
+        anyhow::bail!("set expects exactly three arguments (map, key, value)");
+    };
+    let mut entries = as_map(map)?.as_ref().clone();
+    insert(&mut entries, key.clone(), value.clone());
+    Ok(Value::Map(Rc::new(entries)))
+}
+
+/// `get(m, k)` — `Some(value)` if `k` is present, else `None`.
+fn map_get(arg: Value) -> anyhow::Result<Value> {
+    let (map, key) = two_args(&arg, "get")?;
+    let found = as_map(map)?
+        .iter()
+        .find(|(k, _)| crate::eval::value_eq(k, key))
+        .map(|(_, v)| v.clone());
+    Ok(match found {
+        Some(value) => Value::Tagged("Some".into(), Box::new(value)),
+        None => Value::Ctor("None".into()),
+    })
+}
+
+/// `has(m, k)` — whether key `k` is present.
+fn map_has(arg: Value) -> anyhow::Result<Value> {
+    let (map, key) = two_args(&arg, "has")?;
+    Ok(boolean(
+        as_map(map)?
+            .iter()
+            .any(|(k, _)| crate::eval::value_eq(k, key)),
+    ))
+}
+
+/// `keys(m)` — the map's keys, in insertion order.
+fn map_keys(arg: Value) -> anyhow::Result<Value> {
+    let keys = as_map(&arg)?.iter().map(|(k, _)| k.clone()).collect();
+    Ok(Value::List(Rc::new(keys)))
+}
+
+fn as_map(value: &Value) -> anyhow::Result<&Rc<Vec<(Value, Value)>>> {
+    match value {
+        Value::Map(entries) => Ok(entries),
+        other => anyhow::bail!("expected a map, found {other}"),
+    }
+}
+
+/// Insert/overwrite a key in an entry list, preserving insertion order.
+fn insert(entries: &mut Vec<(Value, Value)>, key: Value, value: Value) {
+    if let Some(slot) = entries
+        .iter_mut()
+        .find(|(k, _)| crate::eval::value_eq(k, &key))
+    {
+        slot.1 = value;
+    } else {
+        entries.push((key, value));
+    }
+}
+
+/// Destructure a two-argument record, for binary builtins over mixed types.
+fn two_args<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Value)> {
+    let Value::Record(members) = arg else {
+        anyhow::bail!("{name} expects two arguments, found {arg}");
+    };
+    let [(_, a), (_, b)] = members.as_slice() else {
+        anyhow::bail!("{name} expects exactly two arguments");
+    };
+    Ok((a, b))
+}
+
 /// The PascalCase type name of a value, as a constructor — uniform with user
 /// types: `Int`, `Str`, `Char`, `Unit`, `List`, `Record`, `Fn`, or a sum's tag.
 fn kind(arg: Value) -> anyhow::Result<Value> {
@@ -223,6 +318,7 @@ fn kind(arg: Value) -> anyhow::Result<Value> {
         Value::Str(_) => "Str",
         Value::Unit => "Unit",
         Value::List(_) => "List",
+        Value::Map(_) => "Map",
         Value::Record(_) => "Record",
         Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
         Value::Sum(_) => "Type",
