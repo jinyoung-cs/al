@@ -37,6 +37,16 @@ sign = classify(-7)
 // `is` matches a sum and binds its payload.
 checked = if Some(41) is Some(v) { v + 1 } else { 0 }
 
+// ── try: unwrap a sum, or propagate its tail variant (Err/None) ───────
+// `try x` yields x's payload when present; on the tail variant it early-exits
+// the enclosing function with that variant — flat error handling, no nesting.
+halve = (n: Int) -> (n % 2 == 0).(True -> Ok(n / 2), False -> Err("odd")): Result
+quarter = (n: Int) -> {
+  half = try halve(n)
+  halve(half)
+}: Result
+quartered = quarter(20)
+
 // ── generics: a lowercase type variable is a fresh, per-call slot ─────
 // `id(5)` checks as Int, `id("hi")` as Str — resolved by local unification.
 id = (x: a) -> x: a
@@ -74,6 +84,7 @@ forced = twice(21)
   fact = fact_5,
   sign = sign,
   checked = checked,
+  quartered = quartered,
   echoed = echoed,
   add10 = add10,
   forced = forced
