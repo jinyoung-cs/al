@@ -10,6 +10,29 @@ use crate::ast::BinOp;
 use crate::ast::Expr;
 use crate::ast::Param;
 
+/// The result of evaluating an expression: an ordinary value, or an in-flight
+/// early-exit (`ret` / a `try` on a sum's tail variant) carrying the value to
+/// return from the enclosing function. Control flow rides this channel — never
+/// the error channel — so a real `Err` stays a real error and propagation can't
+/// be confused with (or corrupted by) failure handling.
+enum Flow {
+    Value(Value),
+    Propagate(Value),
+}
+
+/// Evaluate `expr`, short-circuiting the enclosing function on an early-exit:
+/// in *value position* a `Flow::Propagate` is re-raised up the call stack until
+/// `apply` (the function-call boundary) turns it into the call's result. Like
+/// `?` for `Flow`, but propagating the variant rather than an error.
+macro_rules! value {
+    ($expr:expr) => {
+        match $expr? {
+            Flow::Value(value) => value,
+            propagate @ Flow::Propagate(_) => return Ok(propagate),
+        }
+    };
+}
+
 #[derive(Clone, Debug)]
 pub enum Value {
     Int(i64),
@@ -382,6 +405,17 @@ impl Drop for LoadGuard<'_> {
 /// capture by value. Returns the final value and the resulting scope (the REPL
 /// and prelude thread this across calls so their bindings persist).
 pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
+    let (flow, scope) = eval_program_flow(stmts, env)?;
+    let value = match flow {
+        Flow::Value(value) | Flow::Propagate(value) => value,
+    };
+    Ok((value, scope))
+}
+
+/// As `eval_program`, but surfaces an in-flight early-exit (`ret` / a tail-
+/// variant `try`) as `Flow::Propagate` so it can keep unwinding to the enclosing
+/// function. A statement-level early-exit stops evaluating the rest of the block.
+fn eval_program_flow(stmts: &[Expr], env: &Env) -> anyhow::Result<(Flow, Env)> {
     let mut current = env.clone();
     let mut last = Value::Unit;
     for stmt in stmts {
@@ -396,14 +430,19 @@ pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
                 if current.has_local(name) {
                     current = current.child();
                 }
-                let value = eval(value_expr, &current)?;
-                current.set(name.clone(), value);
+                match eval(value_expr, &current)? {
+                    Flow::Value(value) => current.set(name.clone(), value),
+                    propagate @ Flow::Propagate(_) => return Ok((propagate, current)),
+                }
                 last = Value::Unit;
             }
-            other => last = eval(other, &current)?,
+            other => match eval(other, &current)? {
+                Flow::Value(value) => last = value,
+                propagate @ Flow::Propagate(_) => return Ok((propagate, current)),
+            },
         }
     }
-    Ok((last, current))
+    Ok((Flow::Value(last), current))
 }
 
 /// Lex, parse, and evaluate source in `env`, returning the value and the
@@ -414,36 +453,40 @@ pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<(Value, Env)> {
     eval_program(&stmts, env)
 }
 
-fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
-    match expr {
+fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
+    let value = match expr {
         // Type ascription and trait bounds are checker-only — the runtime
         // evaluates the inner value.
-        Expr::Ascribe(value, _) | Expr::Bound(value, _) => eval(value, env),
-        Expr::Unit => Ok(Value::Unit),
-        Expr::Int(value) => Ok(Value::Int(*value)),
-        Expr::Str(value) => Ok(Value::Str(value.clone())),
+        Expr::Ascribe(value, _) | Expr::Bound(value, _) => return eval(value, env),
+        Expr::Unit => Value::Unit,
+        Expr::Int(value) => Value::Int(*value),
+        Expr::Str(value) => Value::Str(value.clone()),
         // Scope chain first, then the project root tree (ambient module names).
         Expr::Var(name) => match env.get(name) {
-            Some(value) => Ok(value),
+            Some(value) => value,
             None => env
                 .resolve_ambient(name)?
-                .ok_or_else(|| anyhow::anyhow!("unbound variable {name}")),
+                .ok_or_else(|| anyhow::anyhow!("unbound variable {name}"))?,
         },
         // A PascalCase name resolves to a binding, then an ambient module, else
         // stands for its own bare constructor.
         Expr::Tag(name) => match env.get(name) {
-            Some(value) => Ok(value),
-            None => Ok(env
+            Some(value) => value,
+            None => env
                 .resolve_ambient(name)?
-                .unwrap_or_else(|| Value::Ctor(name.clone()))),
+                .unwrap_or_else(|| Value::Ctor(name.clone())),
         },
-        Expr::Bin(op, lhs, rhs) => eval_bin(*op, eval(lhs, env)?, eval(rhs, env)?),
+        Expr::Bin(op, lhs, rhs) => {
+            let lhs = value!(eval(lhs, env));
+            let rhs = value!(eval(rhs, env));
+            eval_bin(*op, lhs, rhs)?
+        }
         Expr::Record(fields) => {
-            let members = fields
-                .iter()
-                .map(|field| Ok((field.label.clone(), eval(&field.value, env)?)))
-                .collect::<anyhow::Result<_>>()?;
-            Ok(Value::Record(members))
+            let mut members = Vec::with_capacity(fields.len());
+            for field in fields {
+                members.push((field.label.clone(), value!(eval(&field.value, env))));
+            }
+            Value::Record(members)
         }
         Expr::Sum(variants) => {
             let tags: Vec<String> = variants
@@ -453,25 +496,25 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
                     other => anyhow::bail!("sum variant must be a constructor, found {other:?}"),
                 })
                 .collect::<anyhow::Result<_>>()?;
-            // The last variant is the sum's "tail" — its `?` exit case.
+            // The last variant is the sum's "tail" — its `try` exit case.
             if let Some(tail) = tags.last() {
                 env.ctx.tail_tags.borrow_mut().insert(tail.clone());
             }
-            Ok(Value::Sum(tags))
+            Value::Sum(tags)
         }
         Expr::List(items) => {
-            let values = items
-                .iter()
-                .map(|item| eval(item, env))
-                .collect::<anyhow::Result<_>>()?;
-            Ok(Value::List(Rc::new(values)))
+            let mut values = Vec::with_capacity(items.len());
+            for item in items {
+                values.push(value!(eval(item, env)));
+            }
+            Value::List(Rc::new(values))
         }
-        Expr::Neg(inner) => match eval(inner, env)? {
-            Value::Int(value) => Ok(Value::Int(
+        Expr::Neg(inner) => match value!(eval(inner, env)) {
+            Value::Int(value) => Value::Int(
                 value
                     .checked_neg()
                     .context("integer overflow in negation")?,
-            )),
+            ),
             other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
         Expr::Lambda(arms) => {
@@ -491,7 +534,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             } else {
                 env.clone()
             };
-            Ok(Value::Closure(Rc::new(arms.clone()), closure_env))
+            Value::Closure(Rc::new(arms.clone()), closure_env)
         }
         Expr::Apply(head, arg) => {
             // UFCS: `recv.f(args)` calls `f(recv, args)` when `recv` is an
@@ -501,7 +544,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
             if let Expr::Dot(recv, func) = head.as_ref()
                 && let Expr::Var(name) | Expr::Tag(name) = func.as_ref()
             {
-                let receiver = eval(recv, env)?;
+                let receiver = value!(eval(recv, env));
                 match &receiver {
                     // Module member: `std.list.take(xs, 3)` — resolve `take`
                     // inside the module, then apply the original args normally.
@@ -509,53 +552,52 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Value> {
                         let member = resolve_child(path, name, env, true)?.ok_or_else(|| {
                             anyhow::anyhow!("no module {name} in {}", path.display())
                         })?;
-                        return apply(member, eval(arg, env)?);
+                        return apply(member, value!(eval(arg, env)));
                     }
                     // Record field that is a function: project then apply.
                     Value::Record(_) => {
                         if let Some(projected) = project_member(&receiver, name) {
-                            return apply(projected, eval(arg, env)?);
+                            return apply(projected, value!(eval(arg, env)));
                         }
                         anyhow::bail!("record has no field {name}");
                     }
                     // Ordinary value: UFCS — `f(recv, arg)`.
                     _ => {
-                        let callee = eval(func, env)?;
-                        return apply(callee, prepend_arg(receiver, eval(arg, env)?));
+                        let callee = value!(eval(func, env));
+                        return apply(callee, prepend_arg(receiver, value!(eval(arg, env))));
                     }
                 }
             }
-            apply(eval(head, env)?, eval(arg, env)?)
+            let head = value!(eval(head, env));
+            let arg = value!(eval(arg, env));
+            return apply(head, arg);
         }
-        Expr::Dot(recv, rhs) => eval_dot(recv, rhs, env),
+        Expr::Dot(recv, rhs) => return eval_dot(recv, rhs, env),
         Expr::Try(inner) => {
-            let value = eval(inner, env)?;
-            eval_try(value, env)
+            let value = value!(eval(inner, env));
+            return eval_try(value, env);
         }
-        // `ret expr` — early-return: park the value and unwind to the enclosing
-        // call boundary (the same machinery `try` propagation uses).
-        Expr::Ret(value) => {
-            let result = eval(value, env)?;
-            PROPAGATING.with(|cell| *cell.borrow_mut() = Some(result));
-            anyhow::bail!("__propagate__");
-        }
+        // `ret expr` — early-return: hand the value back as a `Propagate` that
+        // unwinds to the enclosing call boundary, where `apply` returns it.
+        Expr::Ret(value) => return Ok(Flow::Propagate(value!(eval(value, env)))),
         Expr::If {
             cond,
             pattern,
             then,
             els,
-        } => eval_if(cond, pattern.as_deref(), then, els.as_deref(), env),
+        } => return eval_if(cond, pattern.as_deref(), then, els.as_deref(), env),
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, _annotation, value) => {
-            let value = eval(value, env)?;
+            let value = value!(eval(value, env));
             env.set(name.clone(), value);
-            Ok(Value::Unit)
+            Value::Unit
         }
         // A block is its own scope; its bindings don't escape, so discard the
-        // returned env and keep only the value.
-        Expr::Block(stmts) => Ok(eval_program(stmts, &env.child())?.0),
-    }
+        // returned env and keep only the value (or propagate an early-exit).
+        Expr::Block(stmts) => return eval_program_flow(stmts, &env.child()).map(|(flow, _)| flow),
+    };
+    Ok(Flow::Value(value))
 }
 
 fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
@@ -718,8 +760,8 @@ fn eval_if(
     then: &Expr,
     els: Option<&Expr>,
     env: &Env,
-) -> anyhow::Result<Value> {
-    let scrutinee = eval(cond, env)?;
+) -> anyhow::Result<Flow> {
+    let scrutinee = value!(eval(cond, env));
     let taken = match pattern {
         // `if scrut is Pat { … }` — match and bind in a fresh scope.
         Some(param) => {
@@ -741,7 +783,7 @@ fn eval_if(
     }
     match els {
         Some(branch) => eval(branch, env),
-        None => Ok(Value::Unit),
+        None => Ok(Flow::Value(Value::Unit)),
     }
 }
 
@@ -770,17 +812,18 @@ fn prepend_arg(receiver: Value, arg: Value) -> Value {
     }
 }
 
-fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
-    let receiver = eval(recv, env)?;
+fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
+    let receiver = value!(eval(recv, env));
     // `record.0` / `record.1` — positional projection by index.
     if let Expr::Int(index) = rhs
         && let Value::Record(members) = &receiver
     {
-        return usize::try_from(*index)
+        let value = usize::try_from(*index)
             .ok()
             .and_then(|idx| members.get(idx))
             .map(|(_, value)| value.clone())
-            .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"));
+            .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"))?;
+        return Ok(Flow::Value(value));
     }
     if let Expr::Var(label) | Expr::Tag(label) = rhs {
         match &receiver {
@@ -789,16 +832,18 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
             // fallthrough turned typos into stray function calls. Pipe a record
             // into a function with explicit application, `f(record)`.
             Value::Record(members) => {
-                return members
+                let value = members
                     .iter()
                     .find(|(name, _)| name.as_deref() == Some(label))
                     .map(|(_, value)| value.clone())
-                    .ok_or_else(|| anyhow::anyhow!("record has no field {label}"));
+                    .ok_or_else(|| anyhow::anyhow!("record has no field {label}"))?;
+                return Ok(Flow::Value(value));
             }
             // `dir.child` resolves a `.al` module or nested subdirectory.
             Value::Dir(path) => {
-                return resolve_child(path, label, env, true)?
-                    .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()));
+                let value = resolve_child(path, label, env, true)?
+                    .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()))?;
+                return Ok(Flow::Value(value));
             }
             // Projecting a field off Unit is the common "bind-only module"
             // mistake — give a clear message instead of trying to pipe.
@@ -810,56 +855,46 @@ fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Value> {
             _ => {}
         }
     }
-    apply(eval(rhs, env)?, receiver)
+    apply(value!(eval(rhs, env)), receiver)
 }
 
-thread_local! {
-    /// The Err/None value of a `?` propagation in flight. `Value` holds `Rc`
-    /// (not Send), so it can't ride inside an `anyhow::Error`; instead `?`
-    /// parks the value here and raises a marker error, and the enclosing
-    /// closure call takes it back out.
-    static PROPAGATING: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
-}
-
-/// `expr?` on a sum value: if it occupies the *tail* variant (the last-declared
-/// constructor of its sum), early-exit the enclosing function with the whole
-/// value; otherwise unwrap the head payload. Generalizes Err/None propagation
-/// to any sum's failure case — structurally, by tail position, not by name.
-fn eval_try(value: Value, env: &Env) -> anyhow::Result<Value> {
+/// `try expr` on a sum value: if it occupies the *tail* variant (the last-
+/// declared constructor of its sum), early-exit the enclosing function with the
+/// whole value (a `Flow::Propagate`); otherwise unwrap the head payload.
+/// Generalizes Err/None propagation to any sum's failure case — structurally,
+/// by tail position, not by name.
+fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
     let tag = match &value {
         Value::Tagged(tag, _) | Value::Ctor(tag) => tag.clone(),
-        other => anyhow::bail!("`?` expects a sum value, found {other}"),
+        other => anyhow::bail!("`try` expects a sum value, found {other}"),
     };
     if env.ctx.tail_tags.borrow().contains(&tag) {
-        PROPAGATING.with(|cell| *cell.borrow_mut() = Some(value));
-        anyhow::bail!("__propagate__");
+        return Ok(Flow::Propagate(value));
     }
     // Non-tail: unwrap the payload (a bare constructor yields Unit).
-    match value {
-        Value::Tagged(_, payload) => Ok(*payload),
-        _ => Ok(Value::Unit),
-    }
+    Ok(Flow::Value(match value {
+        Value::Tagged(_, payload) => *payload,
+        _ => Value::Unit,
+    }))
 }
 
-fn apply(head: Value, arg: Value) -> anyhow::Result<Value> {
+/// Apply `head` to `arg`. This is the function-call boundary, so an early-exit
+/// unwinding from the body (`Flow::Propagate`) stops here and becomes the
+/// call's value — `ret` returns from *this* function, not its caller.
+fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
-        Value::Native(_, func) => func(arg),
-        Value::Ctor(tag) => Ok(Value::Tagged(tag, Box::new(arg))),
+        Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
+        Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
         Value::Closure(arms, captured) => {
             for arm in arms.iter() {
                 let Some(scope) = bind_arm(arm, &arg, &captured) else {
                     continue;
                 };
                 let _frame = DepthGuard::enter(&scope.ctx)?;
-                // A `?` propagation from the body becomes this call's result:
-                // the parked Err/None flows out as the enclosing function's value.
-                return match eval(&arm.body, &scope) {
-                    Err(error) => match PROPAGATING.with(|cell| cell.borrow_mut().take()) {
-                        Some(value) => Ok(value),
-                        None => Err(error),
-                    },
-                    ok => ok,
-                };
+                // An early-exit from the body resolves to this call's value.
+                return Ok(Flow::Value(match eval(&arm.body, &scope)? {
+                    Flow::Value(value) | Flow::Propagate(value) => value,
+                }));
             }
             anyhow::bail!("no matching case for argument {arg}")
         }

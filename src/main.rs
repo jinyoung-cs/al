@@ -30,8 +30,9 @@ const STD_CORE: &str = include_str!("../std/core.al");
 
 /// Stack size for the interpreter thread. The tree-walker recurses in Rust per
 /// al-level call, so a generous native stack lets legitimate deep recursion run
-/// up to the MAX_DEPTH guard rather than overflowing first.
-const STACK_SIZE: usize = 1024 * 1024 * 1024;
+/// up to the MAX_DEPTH guard rather than overflowing first. (Virtual on 64-bit
+/// — only the pages actually touched are committed.)
+const STACK_SIZE: usize = 4 * 1024 * 1024 * 1024;
 
 fn main() -> anyhow::Result<()> {
     std::thread::Builder::new()
