@@ -7,7 +7,7 @@
 // `=` binds a value; a trailing `: Type` ascribes it. `:` always means
 // "has type", `=` always "has value".
 answer = 42: Int
-add = (a: Int, b: Int) -> (a + b): Int
+add = (a: Int, b: Int) -> a + b: Int
 total = add(6, 4)
 
 // ── records: `=` fields, `.` projection ──────────────────────────────
@@ -19,16 +19,14 @@ evens = range(1, 11).filter((n) -> n % 2 == 0).map((n) -> n * n)
 evens_sum = evens.sum_list
 
 // ── sums + match: a match is a product of handler arms, run by calling ─
-// Comparison yields True/False tags, so a conditional is just a match.
 area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)
 round_area = Circle(5).area
-fact = (n: Int) -> (n > 1).(
-  True  -> n * fact(n - 1),
-  False -> 1
-): Int
+
+// ── control flow is keywords: if / else if / else, an expression ──────
+fact = (n: Int) -> if n > 1 { n * fact(n - 1) } else { 1 }: Int
 fact_5 = fact(5)
 
-// ── if / else if / else, with `ret` for flat early-exit guards ────────
+// `ret` early-exits, flattening prevalidation guards (no nesting).
 classify = (n: Int) -> {
   if n == 0 { ret "zero" }
   if n < 0  { ret "negative" }
@@ -36,7 +34,7 @@ classify = (n: Int) -> {
 }: Str
 sign = classify(-7)
 
-// `if` is an expression too — and `is` matches a sum, binding its payload.
+// `is` matches a sum and binds its payload.
 checked = if Some(41) is Some(v) { v + 1 } else { 0 }
 
 // ── generics: a lowercase type variable is a fresh, per-call slot ─────
@@ -62,7 +60,7 @@ adder = (base: Int) -> {
 add10 = adder(10)(5)
 
 twice = (seed: Int) -> {
-  thunk = [seed]() -> (seed * 2): Int
+  thunk = [seed]() -> seed * 2: Int
   thunk(())
 }: Int
 forced = twice(21)
