@@ -1,9 +1,10 @@
 //! Recursive-descent parser. Precedence, loosest → tightest:
-//! binding `=`  <  `,` (record / match-arms)  <  `== < >`  <  `+ -`  <  `* /`
-//! <  `^`  <  application & `.`  <  atom.
+//! binding `=`  <  trait bound `&`  <  `,` (record / match-arms)  <  `== < >`
+//! <  `+ -`  <  `* /`  <  `^`  <  application & `.`  <  atom.
 //!
-//! MVP limitations: lambda params are a single `ident` or `ident: Tag`
-//! (no product params); type annotations after `:` are parsed and discarded.
+//! Type annotations after `:` are kept (the checker reads them); a parameter
+//! may be `ident: Type`, a destructured product `(a, b: T) -> …`, or carry an
+//! explicit capture group `[a, b](…) -> …`.
 
 use crate::ast::Arm;
 use crate::ast::BinOp;

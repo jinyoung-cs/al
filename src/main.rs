@@ -1,4 +1,5 @@
-//! al — a small symbolic language. Untyped value-fragment interpreter.
+//! `alda` — the al command line. A tree-walking interpreter plus ALDA, the
+//! static analyzer (`alda check`). Subcommands: `run`, `check`, `repl`.
 
 mod ast;
 mod builtins;
@@ -10,6 +11,18 @@ mod types;
 use std::io::Write as _;
 
 use anyhow::Context as _;
+
+const USAGE: &str = "\
+alda — the al toolchain (알다, \"to know\")
+
+usage:
+  alda <file.al>            run a program (shorthand for `alda run`)
+  alda run <file.al>        run a program
+  alda check [--strict] <file.al>
+                            type-check without running; --strict requires full
+                            annotations on every bound function
+  alda repl                 start an interactive session
+  alda --help | --version";
 
 /// The always-loaded core of the standard library (Bool, Result, Option, the
 /// list combinators). Embedded so it's available without a project on disk;
@@ -32,8 +45,17 @@ fn main() -> anyhow::Result<()> {
 fn run() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
+        None => repl(),
+        Some("repl") => repl(),
+        Some("--help" | "-h") => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Some("--version" | "-V") => {
+            println!("alda {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         Some("check") => {
-            // `al check [--strict] <file.al>`
             let mut strict = false;
             let mut path = None;
             for arg in args {
@@ -44,11 +66,19 @@ fn run() -> anyhow::Result<()> {
             }
             match path {
                 Some(path) => check_file(&path, strict),
-                None => anyhow::bail!("usage: al check [--strict] <file.al>"),
+                None => anyhow::bail!("usage: alda check [--strict] <file.al>"),
             }
         }
+        Some("run") => match args.next() {
+            Some(path) => run_file(&path),
+            None => anyhow::bail!("usage: alda run <file.al>"),
+        },
+        // A bare path is shorthand for `run`. An unknown `--flag` is an error
+        // (rather than a mystifying "file not found").
+        Some(arg) if arg.starts_with('-') => {
+            anyhow::bail!("unknown option `{arg}`\n\n{USAGE}")
+        }
         Some(path) => run_file(path),
-        None => repl(),
     }
 }
 
@@ -117,7 +147,14 @@ fn repl() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
     let mut buffer = String::new();
     loop {
-        print!("{}", if buffer.is_empty() { "al> " } else { "..> " });
+        print!(
+            "{}",
+            if buffer.is_empty() {
+                "alda> "
+            } else {
+                "....> "
+            }
+        );
         std::io::stdout().flush()?;
         let mut line = String::new();
         if stdin.read_line(&mut line)? == 0 {

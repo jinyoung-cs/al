@@ -19,9 +19,8 @@ pub enum Type {
     Bool,
     Unit,
     List(Box<Type>),
-    /// A function from one (possibly product) argument to a result. Not yet
-    /// inferred (lambdas are gradual) but part of the type vocabulary.
-    #[allow(dead_code, reason = "constructed once lambda inference lands")]
+    /// A function from one (possibly product) argument to a result. Built from a
+    /// single-arm lambda and from `(a) -> b` annotations; unified at call sites.
     Fn(Box<Type>, Box<Type>),
     /// A record: labeled members (order-independent) and positional members.
     Record(Vec<(Option<String>, Type)>),

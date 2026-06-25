@@ -2,6 +2,12 @@
 name = "al"
 version = "0.1.0"
 edition = "2024"
+description = "al — a small symbolic language; one algebra over values and types"
+
+# The CLI is `alda` (알다, Korean "to know"): check, run, repl, fmt.
+[[bin]]
+name = "alda"
+path = "src/main.rs"
 
 [dependencies]
 # error handling

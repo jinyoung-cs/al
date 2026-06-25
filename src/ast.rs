@@ -1,4 +1,5 @@
-//! al expression tree. Untyped value fragment only.
+//! The al expression tree. Types are expressions too — an annotation is just
+//! an `Expr` in type position — so one tree spans values and types.
 
 #[derive(Clone, Debug)]
 pub enum Expr {

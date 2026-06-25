@@ -7,7 +7,7 @@ fn run(src: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("snippet.al");
     std::fs::write(&path, src).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
         .unwrap();
@@ -27,7 +27,7 @@ fn run_in_project(tag: &str, src: &str) -> String {
         .join("target")
         .join(format!("snippet_{tag}.al"));
     std::fs::write(&path, src).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
         .unwrap();
@@ -45,7 +45,7 @@ fn run_err(src: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("snippet.al");
     std::fs::write(&path, src).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
         .unwrap();
@@ -75,7 +75,7 @@ fn check_mode(src: &str, strict: bool) -> (bool, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("snippet.al");
     std::fs::write(&path, src).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_al"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_alda"));
     cmd.arg("check");
     if strict {
         cmd.arg("--strict");
@@ -120,7 +120,7 @@ fn all_library_and_examples_pass_strict() {
     ];
     for file in files {
         let path = format!("{root}/{file}");
-        let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        let output = Command::new(env!("CARGO_BIN_EXE_alda"))
             .arg("check")
             .arg("--strict")
             .arg(&path)
@@ -687,7 +687,7 @@ fn folder_self_module_resolves_by_name() {
     )
     .unwrap();
     std::fs::write(root.join("main.al"), "geo(4)").unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(root.join("main.al"))
         .output()
         .unwrap();
@@ -705,7 +705,7 @@ fn dumb_by_default_without_prelude() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("x.al");
     std::fs::write(&path, "std.math.gcd(4)(6)").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
         .unwrap();
@@ -718,7 +718,7 @@ fn multifolder_project() {
     // project's own subdirectories resolve ambiently (not pod-gated).
     let root = env!("CARGO_MANIFEST_DIR");
     let path = format!("{root}/examples/realcalc/main.al");
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
         .unwrap();
@@ -740,7 +740,7 @@ fn tour_example_runs() {
     // in any one (records, match, generics, capture) surfaces here.
     let root = env!("CARGO_MANIFEST_DIR");
     let path = format!("{root}/examples/tour/main.al");
-    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+    let output = Command::new(env!("CARGO_BIN_EXE_alda"))
         .arg(&path)
         .output()
         .unwrap();
