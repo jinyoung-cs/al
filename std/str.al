@@ -16,4 +16,11 @@ rep = (s: Str, n: Int) -> (n == 0).(
 // is the string empty?
 blank = (s: Str) -> s.size == 0: Bool
 
-size, flip, rep, blank
+// split a string into its lines (on newline) — pairs with the `read_file`
+// builtin for line-oriented file processing.
+lines = (s: Str) -> s.split("\n"): List
+
+// the first n characters of a string.
+take = (s: Str, n: Int) -> s.slice(0, n): Str
+
+size, flip, rep, blank, lines, take

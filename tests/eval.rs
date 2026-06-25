@@ -120,6 +120,50 @@ fn all_library_and_examples_pass_check() {
 }
 
 #[test]
+fn string_builtins() {
+    assert_eq!(run(r#"size("hello")"#), "5");
+    assert_eq!(run(r#"split("a,b,c", ",")"#), "[\"a\", \"b\", \"c\"]");
+    assert_eq!(run(r#"split("abc", "")"#), "[\"a\", \"b\", \"c\"]");
+    assert_eq!(run(r#"slice("hello", 1, 4)"#), "\"ell\"");
+    assert_eq!(run(r#"slice("hi", 0, 99)"#), "\"hi\""); // clamps to bounds
+    assert_eq!(run(r#"slice("hi", 3, 1)"#), "\"\""); // reversed → empty
+    assert_eq!(run(r#"read_float("3.14")"#), "3.14");
+    // a non-float reads as Unit — observe it via `kind` (a bare Unit prints
+    // as nothing at top level)
+    assert_eq!(run("x = read_float(\"nope\")\nkind(x)"), "Unit");
+}
+
+#[test]
+fn read_file_builtin() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data.txt");
+    std::fs::write(&data, "line one\nline two\n").unwrap();
+    let prog = dir.path().join("p.al");
+    std::fs::write(&prog, format!("read_file({:?})", data.to_str().unwrap())).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_alda"))
+        .arg(&prog)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().trim(),
+        "\"line one\\nline two\\n\""
+    );
+    // a missing file is a clean error, not a crash
+    std::fs::write(&prog, "read_file(\"/no/such/file/here.al\")").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_alda"))
+        .arg(&prog)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("read_file"));
+}
+
+#[test]
 fn floats() {
     // literals keep a decimal so they read distinctly from Int
     assert_eq!(run("3.14"), "3.14");

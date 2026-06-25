@@ -19,7 +19,12 @@ pub fn install(env: &Env) {
         ("show", show),
         ("chars", chars),
         ("join", join),
+        ("size", size),
+        ("split", split),
+        ("slice", slice),
         ("read", read_int),
+        ("read_float", read_float),
+        ("read_file", read_file),
         ("kind", kind),
     ];
     for (name, func) in natives {
@@ -111,6 +116,54 @@ fn join(arg: Value) -> anyhow::Result<Value> {
     Ok(Value::Str(out))
 }
 
+/// The number of characters in a string.
+fn size(arg: Value) -> anyhow::Result<Value> {
+    let Value::Str(text) = &arg else {
+        anyhow::bail!("size expects a string, found {arg}");
+    };
+    Ok(Value::Int(text.chars().count() as i64))
+}
+
+/// `split(text, sep)` — split `text` on each occurrence of `sep`, yielding a
+/// list of the pieces. An empty separator splits into single characters.
+fn split(arg: Value) -> anyhow::Result<Value> {
+    let (Value::Str(text), Value::Str(sep)) = two_strs(&arg, "split")? else {
+        unreachable!("two_strs guarantees two strings")
+    };
+    let pieces: Vec<Value> = if sep.is_empty() {
+        text.chars().map(|ch| Value::Str(ch.to_string())).collect()
+    } else {
+        text.split(sep.as_str())
+            .map(|piece| Value::Str(piece.to_string()))
+            .collect()
+    };
+    Ok(Value::List(Rc::new(pieces)))
+}
+
+/// `slice(text, start, end)` — the substring over the half-open character range
+/// `[start, end)`, clamped to the string's bounds. Negative or reversed ranges
+/// yield the empty string.
+fn slice(arg: Value) -> anyhow::Result<Value> {
+    let Value::Record(members) = &arg else {
+        anyhow::bail!("slice expects (text, start, end), found {arg}");
+    };
+    let [(_, text), (_, start), (_, end)] = members.as_slice() else {
+        anyhow::bail!("slice expects exactly three arguments (text, start, end)");
+    };
+    let (Value::Str(text), Value::Int(start), Value::Int(end)) = (text, start, end) else {
+        anyhow::bail!("slice expects (Str, Int, Int), found {arg}");
+    };
+    let len = text.chars().count() as i64;
+    let lo = (*start).clamp(0, len) as usize;
+    let hi = (*end).clamp(0, len) as usize;
+    let out: String = if lo >= hi {
+        String::new()
+    } else {
+        text.chars().skip(lo).take(hi - lo).collect()
+    };
+    Ok(Value::Str(out))
+}
+
 /// Read a string as an integer, or `Unit` if it is not a valid integer.
 fn read_int(arg: Value) -> anyhow::Result<Value> {
     let Value::Str(text) = &arg else {
@@ -121,6 +174,43 @@ fn read_int(arg: Value) -> anyhow::Result<Value> {
         .parse::<i64>()
         .map(Value::Int)
         .unwrap_or(Value::Unit))
+}
+
+/// Read a string as a float, or `Unit` if it is not a valid float.
+fn read_float(arg: Value) -> anyhow::Result<Value> {
+    let Value::Str(text) = &arg else {
+        anyhow::bail!("read_float expects a Str, found {arg}");
+    };
+    Ok(text
+        .trim()
+        .parse::<f64>()
+        .map(Value::Float)
+        .unwrap_or(Value::Unit))
+}
+
+/// `read_file(path)` — the file's contents as a string. Errors if the path
+/// can't be read (missing, no permission, not UTF-8).
+fn read_file(arg: Value) -> anyhow::Result<Value> {
+    let Value::Str(path) = &arg else {
+        anyhow::bail!("read_file expects a Str path, found {arg}");
+    };
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| anyhow::anyhow!("read_file {path:?}: {err}"))?;
+    Ok(Value::Str(text))
+}
+
+/// Destructure a two-argument record of strings, for binary string builtins.
+fn two_strs<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Value)> {
+    let Value::Record(members) = arg else {
+        anyhow::bail!("{name} expects two string arguments, found {arg}");
+    };
+    let [(_, a), (_, b)] = members.as_slice() else {
+        anyhow::bail!("{name} expects exactly two arguments");
+    };
+    if !matches!((a, b), (Value::Str(_), Value::Str(_))) {
+        anyhow::bail!("{name} expects two strings, found {arg}");
+    }
+    Ok((a, b))
 }
 
 /// The PascalCase type name of a value, as a constructor — uniform with user
