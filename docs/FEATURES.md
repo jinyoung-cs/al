@@ -157,9 +157,20 @@ folders freely (`lex/`, `parse/` — see `examples/realcalc/`): `lex.scan.scan(s
 the project (reached by walking up) and stay prelude-gated — al is dumb about
 *dependencies*, not about its own code.
 
-Open: a folder's own bindings (a `mod.al`-style self file, to avoid the
-doubled `lex.scan.scan`); type members in records (needs the type layer); real
-pod fetching/versioning beyond local std.
+### Folder self-module — `name.al`, not `mod.al` (DONE)
+
+A folder may carry a **same-named** file that *is* the folder's module: `geo/`
+with `geo/geo.al` resolves `geo` to that file's module value, not a directory of
+files. So `geo.area` projects the self-module's own exports — the file is the
+folder's public surface and encapsulation boundary, re-exporting siblings as it
+chooses. This is al's answer to Rust's `mod.rs`/`mod.al`, but named after the
+folder (never the fixed `mod.al`) and **never required**: a folder without a
+self file stays an ambient `Dir` where each `.al` resolves directly
+(`lex.scan.scan`, as in `examples/realcalc/`). Enforced from day one — only
+`name.al` is recognized; there is no `mod.al` special case.
+
+Open: type members in records (needs the type layer); real pod
+fetching/versioning beyond local std.
 
 ## Generics — type variables, containers, bounds (BUILT)
 

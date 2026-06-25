@@ -290,11 +290,13 @@ impl Env {
     }
 }
 
-/// Resolve `name` as a child of directory `dir`: a `name.al` file evaluates to
-/// its module value (cached by canonical path); a `name/` subdirectory becomes
-/// a lazy `Dir` when `allow_dir` is set. `Ok(None)` means "not found here"; a
-/// module that fails to parse/evaluate propagates as `Err` rather than being
-/// swallowed.
+/// Resolve `name` as a child of directory `dir`, in precedence order — a
+/// sibling `name.al` file (its module value); else a `name/` subdirectory with
+/// a same-named `name/name.al` self-module (so `lex.scan` works without the
+/// `lex.scan.scan` doubling — al's `mod.al` analogue, named after the folder,
+/// never required); else a bare `name/` subdirectory as a lazy `Dir` (when
+/// `allow_dir`). `Ok(None)` means "not found here"; a module that fails to
+/// parse/evaluate propagates as `Err` rather than being swallowed.
 fn resolve_child(
     dir: &std::path::Path,
     name: &str,
@@ -307,6 +309,12 @@ fn resolve_child(
     }
     let subdir = dir.join(name);
     if allow_dir && subdir.is_dir() {
+        // A folder with a same-named `name.al` is its own module — the folder's
+        // public surface is that file, not a directory of files.
+        let self_module = subdir.join(format!("{name}.al"));
+        if self_module.is_file() {
+            return Ok(Some(load_module(&self_module, env)?));
+        }
         return Ok(Some(Value::Dir(Rc::new(subdir))));
     }
     Ok(None)

@@ -654,6 +654,38 @@ fn std_str_and_list_extras() {
 }
 
 #[test]
+fn folder_self_module_resolves_by_name() {
+    // a folder `geo/` containing a same-named `geo/geo.al` resolves `geo` to
+    // that self-module (al's `mod.al` analogue, named after the folder) — so
+    // `geo(...)` is the module, not a Dir of files. A folder without it stays a
+    // Dir (realcalc relies on that, covered elsewhere).
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join(".seed.al"),
+        "name = \"demo\"\nprelude = []\nname, prelude",
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("geo")).unwrap();
+    std::fs::write(
+        root.join("geo/geo.al"),
+        "square = (s: Int) -> s * s: Int\nsquare",
+    )
+    .unwrap();
+    std::fs::write(root.join("main.al"), "geo(4)").unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_al"))
+        .arg(root.join("main.al"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "16");
+}
+
+#[test]
 fn dumb_by_default_without_prelude() {
     // std must be opt-in: a snippet in a tempdir (no .seed.al) can't see std.
     let dir = tempfile::tempdir().unwrap();
@@ -689,20 +721,25 @@ fn multifolder_project() {
 }
 
 #[test]
-fn example_programs_run() {
+fn tour_example_runs() {
+    // the tour walks every core feature; assert its full output so a regression
+    // in any one (records, match, generics, capture) surfaces here.
     let root = env!("CARGO_MANIFEST_DIR");
-    for name in ["tour"] {
-        let path = format!("{root}/examples/{name}/main.al");
-        let output = Command::new(env!("CARGO_BIN_EXE_al"))
-            .arg(&path)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{name}.al failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
+    let path = format!("{root}/examples/tour/main.al");
+    let output = Command::new(env!("CARGO_BIN_EXE_al"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "tour failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        "(total = 10, dist = 25, evens = 220, area = 75, fact = 120, \
+         sign = \"negative\", echoed = \"al\", add10 = 15, forced = 42)"
+    );
 }
 
 #[test]
