@@ -657,7 +657,7 @@ impl Parser {
                     expr = Expr::Try(Box::new(expr));
                 }
             } else if self.starts_atom() {
-                let arg = self.atom()?;
+                let arg = thunk_blocks(self.atom()?);
                 expr = Expr::Apply(Box::new(expr), Box::new(arg));
             } else {
                 break;
@@ -725,5 +725,36 @@ impl Parser {
             }
             other => anyhow::bail!("unexpected {other}"),
         }
+    }
+}
+
+/// Wrap any `{ }` block in argument position into a nullary lambda `() -> block`
+/// — a thunk the callee forces by calling. A function is already a thunk, so a
+/// lazy block argument is just an unevaluated function; `if`/`unless` and the
+/// like are ordinary functions. Applies to a bare block argument and to a block
+/// sitting as a field of a product argument (`if(cond, { body })`); a block in
+/// any other position (binding RHS, function body) stays an eager block.
+fn thunk_blocks(arg: Expr) -> Expr {
+    fn into_thunk(expr: Expr) -> Expr {
+        match expr {
+            block @ Expr::Block(_) => Expr::Lambda(vec![Arm {
+                captures: None,
+                params: Vec::new(),
+                body: Box::new(block),
+            }]),
+            other => other,
+        }
+    }
+    match arg {
+        Expr::Record(fields) => Expr::Record(
+            fields
+                .into_iter()
+                .map(|field| Field {
+                    label: field.label,
+                    value: into_thunk(field.value),
+                })
+                .collect(),
+        ),
+        other => into_thunk(other),
     }
 }

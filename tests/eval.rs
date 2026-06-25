@@ -452,6 +452,29 @@ fn positional_projection_and_unit_arm() {
 }
 
 #[test]
+fn block_argument_is_a_lazy_thunk() {
+    // a `{ }` block passed as an argument is deferred, forced by the callee
+    assert_eq!(run("force = (t) -> t(())\nforce({ 7 + 8 })"), "15");
+    // it is lazy: a block in the untaken branch never runs (no panic on the
+    // error inside it, because it is never forced)
+    let src = "pick = (c, a, b) -> c.(True -> a(()), False -> b(()))\n\
+               pick(1 < 2, { 10 }, { first([]) })";
+    assert_eq!(run(src), "10");
+    // a block as a binding RHS or function body stays eager (not a thunk)
+    assert_eq!(run("x = { 2 * 3 }\nx"), "6");
+}
+
+#[test]
+fn std_if_unless_over_lazy_blocks() {
+    // `if`/`unless` are ordinary std functions forcing a lazy block argument
+    assert_eq!(run("r = if(1 < 2, { 42 })\nr"), "42");
+    assert_eq!(run("if(1 > 2, { 99 })"), "Unit");
+    assert_eq!(run("unless(1 > 2, { 7 })"), "7");
+    // the untaken branch's block is never evaluated
+    assert_eq!(run("if(1 > 2, { first([]) })"), "Unit");
+}
+
+#[test]
 fn record_field_with_bare_lambda() {
     // `label = var -> body` is a record field holding a lambda value.
     assert_eq!(
