@@ -973,8 +973,8 @@ fn tour_example_runs() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
         "(total = 10, dist = 25, evens = 220, area = 75, fact = 120, \
-         sign = \"negative\", checked = 42, quartered = Ok 5, echoed = \"al\", \
-         add10 = 15, forced = 42)"
+         sign = \"negative\", checked = 42, quartered = Ok 5, smaller = 3, \
+         echoed = \"al\", add10 = 15, forced = 42)"
     );
 }
 

@@ -1,6 +1,6 @@
 id = "al"
 name = "al"
-version = "0.3.0"
+version = "0.4.0"
 schema_version = 1
 description = "Syntax highlighting for the al programming language."
 repository = ""

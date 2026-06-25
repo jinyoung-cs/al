@@ -54,14 +54,14 @@ echoed = id("al")
 
 // ── traits = record dictionaries; a bound `& a: Ord` is implicit ──────
 // `Ord` is the dictionary's *type*; `int_ord` is an impl, registered by its
-// trailing ascription. `alda check` resolves the bound to this impl by the
-// argument types; implicit dictionary threading at runtime is still to come,
-// so this section type-checks rather than runs.
+// trailing ascription. `min(3, 5)` resolves that impl by the argument type and
+// threads it in, so `x.lt(y)` dispatches through the dictionary — it runs.
 int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)
 min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord
+smaller = min(3, 5)
 
 // ── capture groups: `[...]` lists what a closure closes over ──────────
 // Explicit value capture; a thunk `[caps]() -> body` defers until forced.
@@ -87,6 +87,7 @@ forced = twice(21)
   sign = sign,
   checked = checked,
   quartered = quartered,
+  smaller = smaller,
   echoed = echoed,
   add10 = add10,
   forced = forced
