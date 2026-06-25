@@ -50,6 +50,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -59,6 +63,120 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expr",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "sum_type_expr",
+            "named": true
+          },
+          {
+            "type": "try_expr",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "ascribe_expr",
+    "named": true,
+    "fields": {
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "function_type",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "paren_type",
+            "named": true
+          },
+          {
+            "type": "record_type",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "application",
+            "named": true
+          },
+          {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
+            "type": "binary_expr",
+            "named": true
+          },
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -122,6 +240,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -131,6 +253,10 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -230,6 +356,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -239,6 +369,10 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -327,6 +461,26 @@
         "required": false,
         "types": [
           {
+            "type": "function_type",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "paren_type",
+            "named": true
+          },
+          {
+            "type": "record_type",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          },
+          {
             "type": "type_identifier",
             "named": true
           }
@@ -337,71 +491,7 @@
         "required": true,
         "types": [
           {
-            "type": "application",
-            "named": true
-          },
-          {
-            "type": "binary_expr",
-            "named": true
-          },
-          {
-            "type": "block",
-            "named": true
-          },
-          {
-            "type": "dot_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "lambda_expr",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "match_arms_expr",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "record_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
-            "named": true
-          },
-          {
-            "type": "type_identifier",
-            "named": true
-          },
-          {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unit",
+            "type": "bounded_value",
             "named": true
           }
         ]
@@ -421,6 +511,10 @@
           "named": true
         },
         {
+          "type": "ascribe_expr",
+          "named": true
+        },
+        {
           "type": "binary_expr",
           "named": true
         },
@@ -434,6 +528,10 @@
         },
         {
           "type": "dot_expr",
+          "named": true
+        },
+        {
+          "type": "guard_expr",
           "named": true
         },
         {
@@ -492,15 +590,19 @@
     }
   },
   {
-    "type": "dot_expr",
+    "type": "bounded_value",
     "named": true,
     "fields": {
-      "field": {
+      "value": {
         "multiple": false,
         "required": true,
         "types": [
           {
             "type": "application",
+            "named": true
+          },
+          {
+            "type": "ascribe_expr",
             "named": true
           },
           {
@@ -513,6 +615,149 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expr",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "match_arms_expr",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "sum_type_expr",
+            "named": true
+          },
+          {
+            "type": "try_expr",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "constraint",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "capture_group",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "constraint",
+    "named": true,
+    "fields": {
+      "trait": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "var": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "dot_expr",
+    "named": true,
+    "fields": {
+      "field": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "application",
+            "named": true
+          },
+          {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
+            "type": "binary_expr",
+            "named": true
+          },
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -570,6 +815,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -579,6 +828,10 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -652,6 +905,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -661,6 +918,222 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expr",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "sum_type_expr",
+            "named": true
+          },
+          {
+            "type": "try_expr",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "function_type",
+    "named": true,
+    "fields": {
+      "param": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "paren_type",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "result": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "function_type",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "paren_type",
+            "named": true
+          },
+          {
+            "type": "record_type",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "guard_expr",
+    "named": true,
+    "fields": {
+      "cond": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "application",
+            "named": true
+          },
+          {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
+            "type": "binary_expr",
+            "named": true
+          },
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expr",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "sum_type_expr",
+            "named": true
+          },
+          {
+            "type": "try_expr",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "application",
+            "named": true
+          },
+          {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
+            "type": "binary_expr",
+            "named": true
+          },
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -724,6 +1197,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -733,6 +1210,10 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -781,7 +1262,17 @@
           }
         ]
       },
-      "pattern": {
+      "captures": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "capture_group",
+            "named": true
+          }
+        ]
+      },
+      "params": {
         "multiple": false,
         "required": true,
         "types": [
@@ -822,6 +1313,10 @@
           "named": true
         },
         {
+          "type": "ascribe_expr",
+          "named": true
+        },
+        {
           "type": "binary_expr",
           "named": true
         },
@@ -831,6 +1326,10 @@
         },
         {
           "type": "dot_expr",
+          "named": true
+        },
+        {
+          "type": "guard_expr",
           "named": true
         },
         {
@@ -912,6 +1411,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -921,6 +1424,10 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -969,6 +1476,16 @@
           }
         ]
       },
+      "captures": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "capture_group",
+            "named": true
+          }
+        ]
+      },
       "pattern": {
         "multiple": false,
         "required": true,
@@ -979,6 +1496,10 @@
           },
           {
             "type": "literal_pattern",
+            "named": true
+          },
+          {
+            "type": "param_list",
             "named": true
           },
           {
@@ -1009,6 +1530,52 @@
     }
   },
   {
+    "type": "param",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "function_type",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "paren_type",
+            "named": true
+          },
+          {
+            "type": "record_type",
+            "named": true
+          },
+          {
+            "type": "type_application",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "param_list",
     "named": true,
     "fields": {},
@@ -1017,19 +1584,7 @@
       "required": false,
       "types": [
         {
-          "type": "bind_pattern",
-          "named": true
-        },
-        {
-          "type": "literal_pattern",
-          "named": true
-        },
-        {
-          "type": "tag_pattern",
-          "named": true
-        },
-        {
-          "type": "typed_pattern",
+          "type": "param",
           "named": true
         }
       ]
@@ -1048,6 +1603,10 @@
           "named": true
         },
         {
+          "type": "ascribe_expr",
+          "named": true
+        },
+        {
           "type": "binary_expr",
           "named": true
         },
@@ -1057,6 +1616,10 @@
         },
         {
           "type": "dot_expr",
+          "named": true
+        },
+        {
+          "type": "guard_expr",
           "named": true
         },
         {
@@ -1115,6 +1678,41 @@
     }
   },
   {
+    "type": "paren_type",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "function_type",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "paren_type",
+          "named": true
+        },
+        {
+          "type": "record_type",
+          "named": true
+        },
+        {
+          "type": "type_application",
+          "named": true
+        },
+        {
+          "type": "type_identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "record_expr",
     "named": true,
     "fields": {},
@@ -1124,6 +1722,21 @@
       "types": [
         {
           "type": "field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "record_type",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "type_field",
           "named": true
         }
       ]
@@ -1143,6 +1756,10 @@
           "named": true
         },
         {
+          "type": "ascribe_expr",
+          "named": true
+        },
+        {
           "type": "binary_expr",
           "named": true
         },
@@ -1156,6 +1773,10 @@
         },
         {
           "type": "dot_expr",
+          "named": true
+        },
+        {
+          "type": "guard_expr",
           "named": true
         },
         {
@@ -1226,6 +1847,10 @@
           "named": true
         },
         {
+          "type": "ascribe_expr",
+          "named": true
+        },
+        {
           "type": "binary_expr",
           "named": true
         },
@@ -1235,6 +1860,10 @@
         },
         {
           "type": "dot_expr",
+          "named": true
+        },
+        {
+          "type": "guard_expr",
           "named": true
         },
         {
@@ -1302,79 +1931,148 @@
   {
     "type": "try_expr",
     "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "application",
+          "named": true
+        },
+        {
+          "type": "ascribe_expr",
+          "named": true
+        },
+        {
+          "type": "binary_expr",
+          "named": true
+        },
+        {
+          "type": "block",
+          "named": true
+        },
+        {
+          "type": "dot_expr",
+          "named": true
+        },
+        {
+          "type": "guard_expr",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "integer",
+          "named": true
+        },
+        {
+          "type": "lambda_expr",
+          "named": true
+        },
+        {
+          "type": "list",
+          "named": true
+        },
+        {
+          "type": "paren_expr",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "sum_type_expr",
+          "named": true
+        },
+        {
+          "type": "try_expr",
+          "named": true
+        },
+        {
+          "type": "type_identifier",
+          "named": true
+        },
+        {
+          "type": "unary_expr",
+          "named": true
+        },
+        {
+          "type": "unit",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "type_application",
+    "named": true,
     "fields": {
-      "subject": {
+      "constructor": {
         "multiple": false,
         "required": true,
         "types": [
           {
-            "type": "application",
-            "named": true
-          },
-          {
-            "type": "binary_expr",
-            "named": true
-          },
-          {
-            "type": "block",
-            "named": true
-          },
-          {
-            "type": "dot_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "lambda_expr",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
-            "named": true
-          },
-          {
             "type": "type_identifier",
             "named": true
-          },
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "function_type",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "paren_type",
+          "named": true
+        },
+        {
+          "type": "record_type",
+          "named": true
+        },
+        {
+          "type": "type_application",
+          "named": true
+        },
+        {
+          "type": "type_identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "type_field",
+    "named": true,
+    "fields": {
+      "label": {
+        "multiple": false,
+        "required": true,
+        "types": [
           {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unit",
+            "type": "identifier",
             "named": true
           }
         ]
       },
-      "value": {
+      "type": {
         "multiple": false,
-        "required": false,
+        "required": true,
         "types": [
           {
-            "type": "block",
+            "type": "function_type",
             "named": true
           },
           {
@@ -1382,27 +2080,19 @@
             "named": true
           },
           {
-            "type": "integer",
+            "type": "paren_type",
             "named": true
           },
           {
-            "type": "list",
+            "type": "record_type",
             "named": true
           },
           {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "string",
+            "type": "type_application",
             "named": true
           },
           {
             "type": "type_identifier",
-            "named": true
-          },
-          {
-            "type": "unit",
             "named": true
           }
         ]
@@ -1448,6 +2138,10 @@
             "named": true
           },
           {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
             "type": "binary_expr",
             "named": true
           },
@@ -1457,6 +2151,10 @@
           },
           {
             "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "guard_expr",
             "named": true
           },
           {
@@ -1514,6 +2212,10 @@
   },
   {
     "type": "%",
+    "named": false
+  },
+  {
+    "type": "&",
     "named": false
   },
   {

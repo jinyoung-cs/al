@@ -14,23 +14,32 @@
 ; ── identifier roles (catch-all first; specific roles override) ──────
 (identifier) @variable
 (binding name: (identifier) @variable)
+; function and type parameters
+(param name: (identifier) @variable.parameter)
 (typed_pattern name: (identifier) @variable.parameter)
 (bind_pattern (identifier) @variable.parameter)
+; record fields and trait-dictionary entries are properties
 (field label: (identifier) @property)
+(type_field label: (identifier) @property)
+; a lowercase type variable in a constraint reads as a parameter
+(constraint var: (identifier) @variable.parameter)
 ; a call head `foo(...)` reads as a function
 (application function: (identifier) @function)
+; the constructor of an applied type, `List` in `List(a)`
+(type_application constructor: (type_identifier) @type)
 
 ; ── operators ────────────────────────────────────────────────────────
 ; value math + comparison
 ["+" "-" "*" "/" "%" "^" "==" "<" ">"] @operator
-; type algebra — `->` (function), `|` (sum), `:` (label/annotation) read
+; type algebra — `->` (function), `|` (sum), `:` (has-type), `&` (bound) read
 ; distinctly from value math, reinforcing the symbol layer
-["->" "|" ":"] @keyword
-["," ] @punctuation.delimiter
-; binding + projection + try
+["->" "|" ":" "&"] @keyword
+[","] @punctuation.delimiter
+; binding + projection + try/guard
 ["=" "." "?"] @operator
 
 ; ── three bracket families, visibly distinct ─────────────────────────
+; `()` grouping/products, `[]` lists + capture groups, `{}` blocks
 ["(" ")"] @operator
 ["[" "]"] @type
 ["{" "}"] @function

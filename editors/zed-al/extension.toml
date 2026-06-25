@@ -1,6 +1,6 @@
 id = "al"
 name = "al"
-version = "0.1.0"
+version = "0.1.1"
 schema_version = 1
 description = "Syntax highlighting for the al programming language."
 repository = ""
@@ -11,4 +11,4 @@ languages = ["languages/al"]
 # git repo; the file:// URL uses the Mac-visible path (Zed runs on the host).
 [grammars.al]
 repository = "file:///Users/jchoi3/OrbStack/ubuntu/home/jchoi3/projects/al/editors/tree-sitter-al"
-commit = "ed3234d1b645400a46d64f28c82afc7e4e89c1bc"
+commit = "818d2ca05476c3efa4a35e29d59a9bff14124552"

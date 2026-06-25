@@ -12,13 +12,13 @@ cd editors/tree-sitter-al
 # Regenerate the parser (required after grammar.js changes)
 tree-sitter generate
 
-# Parse the example files — zero ERROR nodes expected
-tree-sitter parse ../../examples/tour.al
-tree-sitter parse ../../examples/fizzbuzz.al
-tree-sitter parse ../../examples/shapes.al
+# Parse the example + library files — zero ERROR nodes expected
+tree-sitter parse ../../examples/tour/main.al
+tree-sitter parse ../../examples/realcalc/parse/expr.al
+tree-sitter parse ../../std/list.al
 
 # Highlight (requires tree-sitter init-config and parser discovery)
-tree-sitter highlight ../../examples/tour.al
+tree-sitter highlight ../../examples/tour/main.al
 ```
 
 The grammar handles al's newline-sensitive syntax using explicit `_sep` tokens
@@ -60,8 +60,10 @@ Zed highlight capture names used:
 | `@string` | `"..."` |
 | `@number` | integer literals |
 | `@constant.builtin` | `()` unit |
-| `@type` | PascalCase identifiers |
+| `@type` | PascalCase identifiers, `List` in `List(a)`, `[]` brackets |
 | `@variable` | snake_case identifiers |
-| `@property` | record field labels |
-| `@operator` | `+ - * / % ^ == < > \| -> = : . ,` |
-| `@keyword` | `pub prv async const` (reserved, lex as identifiers) |
+| `@variable.parameter` | params, type variables, capture/constraint vars |
+| `@property` | record field labels, record-type fields |
+| `@function` | call heads, `{}` brackets |
+| `@operator` | `+ - * / % ^ == < > = . ?`, `()` brackets |
+| `@keyword` | `-> \| : &` (type algebra); `pub prv async const` (reserved) |
