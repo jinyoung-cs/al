@@ -1,10 +1,12 @@
-//! A gradual, bidirectional type checker for al.
+//! ALDA — the al static analyzer (`alda check`). A gradual, bidirectional type
+//! checker today; a full linter eventually.
 //!
 //! Gradual: an `Unknown` type is compatible with everything, so untyped code
-//! type-checks and only concrete contradictions (`1 + "hi"`, `x: Int = "s"`)
-//! are reported. The checker is a separate pass (`al check`); it never blocks
-//! the dynamic runtime. Inference is local — annotations are the source of
-//! concrete types; everything else flows from literals and operators.
+//! type-checks and only concrete contradictions (`1 + "hi"`, `x = "s": Int`)
+//! are reported. The checker is a separate pass; it never blocks the dynamic
+//! runtime. Inference is local — annotations are the source of concrete types,
+//! type variables unify per call site, and everything else flows from literals
+//! and operators.
 
 use crate::ast::BinOp;
 use crate::ast::Expr;
