@@ -95,8 +95,9 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Type-check a file (gradual): report errors and exit non-zero if any. Parse
-/// errors are reported the same way. The dynamic runtime is never invoked.
+/// Type-check a file with ALDA and exit non-zero if anything is wrong. `strict`
+/// also requires full annotations on every bound function. Parse errors are
+/// reported the same way; the dynamic runtime is never invoked.
 fn check_file(path: &str, strict: bool) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
     let stmts = parser::parse(lexer::lex(&src)?)?;
