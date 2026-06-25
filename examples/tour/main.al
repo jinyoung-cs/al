@@ -1,6 +1,7 @@
-// A tour of al — every core feature in one file. Runs eager and pure;
-// `al check --strict` passes (every bound function annotates its params and
-// its return type).
+// A tour of al — every core feature in one file, and the canonical syntax
+// reference (it is run and strict-checked by the test suite, so it can't drift).
+// Runs eager and pure; `alda check --strict` passes — every bound function
+// annotates its params and its return type.
 
 // ── values, arithmetic, ascription ───────────────────────────────────
 // `=` binds a value; a trailing `: Type` ascribes it. `:` always means
