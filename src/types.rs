@@ -322,6 +322,52 @@ impl Checker {
         }
     }
 
+    /// Warn if a multi-arm match doesn't cover every variant of the sum it
+    /// dispatches on. A catch-all arm (a bare binder or `_` with no tag) or a
+    /// literal-pattern arm makes the match total, so coverage isn't required.
+    /// Only fires when every dispatching arm names a constructor of one sum.
+    fn check_exhaustive(&mut self, arms: &[crate::ast::Arm]) {
+        let mut matched: Vec<String> = Vec::new();
+        for arm in arms {
+            // A single param that is a catch-all (binder, no tag/lit) or a
+            // literal pattern means the match is total — nothing to check.
+            match arm.params.as_slice() {
+                [param] if param.lit.is_some() => return,
+                [param] if param.tag.is_none() && param.bind.is_some() => return,
+                [param] => {
+                    if let Some(tag) = &param.tag {
+                        matched.push(tag.clone());
+                    }
+                }
+                _ => return,
+            }
+        }
+        // All matched tags must belong to one declared sum; otherwise we don't
+        // know the variant set (cross-module / undeclared) — stay gradual.
+        let Some(first) = matched.first() else {
+            return;
+        };
+        let Some(sum) = self.variant_of.get(first).cloned() else {
+            return;
+        };
+        let all: Vec<String> = self
+            .variant_of
+            .iter()
+            .filter(|(_, owner)| **owner == sum)
+            .map(|(tag, _)| tag.clone())
+            .collect();
+        let missing: Vec<String> = all
+            .into_iter()
+            .filter(|tag| !matched.contains(tag))
+            .collect();
+        if !missing.is_empty() {
+            self.error(format!(
+                "match on `{sum}` is not exhaustive — missing: {}",
+                missing.join(", ")
+            ));
+        }
+    }
+
     fn check_stmt(&mut self, stmt: &Expr) {
         match stmt {
             Expr::Bind(name, annotation, value) => {
@@ -469,18 +515,36 @@ impl Checker {
             // are gradually typed as Unknown for now — they don't yet produce
             // concrete types or errors. Still recurse so nested errors surface.
             Expr::Lambda(arms) => {
+                // Every arm's body must agree on a result type — a match that
+                // yields Int on one branch and Str on another is ill-typed.
                 let mut result = Type::Unknown;
+                let mut body_result = Type::Unknown;
                 for arm in arms {
                     self.push_frame();
                     let param_ty = self.bind_params(&arm.params);
                     let body_ty = self.infer(&arm.body);
                     self.pop_frame();
+                    // Arms must agree on a result type. `Named` brands are
+                    // gradual (a constructor types as its sum, and unrelated
+                    // sums legitimately appear across arms of a wrapper like
+                    // `map_ok`), so only concrete clashes (Int vs Str) are flagged.
+                    let gradual =
+                        |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_) | Type::Named(_));
+                    if gradual(&body_result) {
+                        body_result = body_ty.clone();
+                    } else if !gradual(&body_ty) && !compatible(&body_result, &body_ty) {
+                        self.error(format!(
+                            "match arms disagree on result type: {body_result} vs {body_ty}"
+                        ));
+                    }
                     // A single-arm lambda is a function with a known shape. A
-                    // multi-arm lambda is a sum eliminator (match) — its arms
-                    // accept different variants, so it stays gradual.
+                    // multi-arm lambda is a sum eliminator (match).
                     if arms.len() == 1 {
                         result = Type::Fn(Box::new(param_ty), Box::new(body_ty));
                     }
+                }
+                if arms.len() > 1 {
+                    self.check_exhaustive(arms);
                 }
                 result
             }
@@ -510,16 +574,53 @@ impl Checker {
                         }
                         apply_subst(&ret, &subst)
                     }
-                    _ => Type::Unknown,
+                    // Stay callable for the gradual cases: `Unknown`, a bare type
+                    // variable (type not pinned yet), and any `Named` type — a
+                    // nominal brand whose representation is unknown, so it may be
+                    // a function (std annotates function params as `Fn`). Only a
+                    // known non-function (Int, Str, a record, a list) is an error.
+                    Type::Unknown | Type::Var(_) | Type::Named(_) => Type::Unknown,
+                    other => {
+                        self.error(format!(
+                            "cannot call a value of type {other} — not a function"
+                        ));
+                        Type::Unknown
+                    }
                 }
             }
             Expr::Dot(recv, rhs) => {
-                self.infer(recv);
+                let recv_ty = self.infer(recv);
+                // `recv.label` on a known record projects the field's type; a
+                // missing field is an error. On anything else (UFCS pipe, an
+                // unknown receiver) it stays gradual — `xs.map(f)` is sugar for
+                // `map(xs, f)`, resolved at the call, not here.
+                if let (Type::Record(fields), Expr::Var(label) | Expr::Tag(label)) =
+                    (&recv_ty, rhs.as_ref())
+                {
+                    return match fields
+                        .iter()
+                        .find(|(name, _)| name.as_deref() == Some(label))
+                    {
+                        Some((_, ty)) => ty.clone(),
+                        None => {
+                            self.error(format!("no field `{label}` on record {recv_ty}"));
+                            Type::Unknown
+                        }
+                    };
+                }
                 self.infer(rhs);
                 Type::Unknown
             }
             Expr::Try(inner) => {
-                self.infer(inner);
+                // `expr?` unwraps a sum (or exits on its tail variant), so the
+                // operand must be a sum. A `Named` type is a declared sum and a
+                // constructor types as its sum, so both pass; `Unknown`/`Var`
+                // stay gradual. A plain scalar/record is an error. The unwrapped
+                // payload type isn't known until sums carry payload types.
+                let inner_ty = self.infer(inner);
+                if !matches!(inner_ty, Type::Named(_) | Type::Unknown | Type::Var(_)) {
+                    self.error(format!("`?` expects a sum value, found {inner_ty}"));
+                }
                 Type::Unknown
             }
             Expr::Guard(cond, value) => {

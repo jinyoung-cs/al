@@ -1,13 +1,13 @@
 // A tour of al — every core feature in one file, and the canonical syntax
 // reference (it is run and strict-checked by the test suite, so it can't drift).
-// Runs eager and pure; `alda check --strict` passes — every bound function
-// annotates its params and its return type.
+// Runs eager and pure; `alda check` passes — every bound function annotates
+// its params and its return type.
 
 // ── values, arithmetic, ascription ───────────────────────────────────
 // `=` binds a value; a trailing `: Type` ascribes it. `:` always means
 // "has type", `=` always "has value".
 answer = 42: Int
-add = (a: Int, b: Int) -> a + b: Int
+add = (a: Int, b: Int) -> (a + b): Int
 total = add(6, 4)
 
 // ── records: `=` fields, `.` projection ──────────────────────────────
@@ -59,7 +59,7 @@ adder = (base: Int) -> {
 add10 = adder(10)(5)
 
 twice = (seed: Int) -> {
-  thunk = [seed]() -> seed * 2: Int
+  thunk = [seed]() -> (seed * 2): Int
   thunk(())
 }: Int
 forced = twice(21)

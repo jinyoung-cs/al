@@ -240,6 +240,39 @@ fn impls_are_top_level_only() {
 }
 
 #[test]
+fn checker_rejects_unsound_programs() {
+    // calling a non-function
+    let (ok, err) = check("n = 5: Int\nn(3)");
+    assert!(!ok && err.contains("cannot call"), "got: {err}");
+    // projecting a field a record doesn't have
+    let (ok, err) = check("p = (x = 1, y = 2)\np.z");
+    assert!(!ok && err.contains("no field `z`"), "got: {err}");
+    // a valid projection still passes and yields the field's type
+    assert!(!check("p = (x = 1, y = 2)\nbad = p.x: Str").0);
+    // `?` on a non-sum value
+    let (ok, err) = check("bad = 5?");
+    assert!(!ok && err.contains("expects a sum"), "got: {err}");
+    // a match whose arms yield different concrete types
+    let (ok, err) = check("f = (b: Bool) -> b.(True -> 1, False -> \"x\"): Int");
+    assert!(!ok && err.contains("disagree"), "got: {err}");
+}
+
+#[test]
+fn checker_match_exhaustiveness() {
+    // a multi-arm match must cover every variant of the sum it dispatches on
+    let (ok, err) =
+        check("C = Red | Green | Blue\nf = (c: C) -> c.(r: Red -> 1, g: Green -> 2): Int");
+    assert!(
+        !ok && err.contains("not exhaustive") && err.contains("Blue"),
+        "got: {err}"
+    );
+    // covering all variants passes
+    assert!(check("C = Red | Green | Blue\nf = (c: C) -> c.(r: Red -> 1, g: Green -> 2, b: Blue -> 3): Int").0);
+    // a wildcard arm makes it total
+    assert!(check("C = Red | Green | Blue\nf = (c: C) -> c.(r: Red -> 1, other -> 0): Int").0);
+}
+
+#[test]
 fn checker_is_gradual_within_expressions() {
     // typed-correct code passes
     assert!(check("x: Int = 5\ny = x + 1").0);
