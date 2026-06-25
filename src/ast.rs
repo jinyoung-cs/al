@@ -1,7 +1,14 @@
 //! The al expression tree. Types are expressions too — an annotation is just
 //! an `Expr` in type position — so one tree spans values and types.
+//!
+//! The tree derives `serde` (de)serialization: it is plain data, so a parsed
+//! program can be persisted as a compiled artifact (see `vm`/`tgt`) and reloaded
+//! without re-lexing and re-parsing.
 
-#[derive(Clone, Debug)]
+use serde::Deserialize;
+use serde::Serialize;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Expr {
     Int(i64),
     Str(String),
@@ -57,7 +64,7 @@ pub enum Expr {
     Bound(Box<Expr>, Vec<(String, String)>),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum BinOp {
     Add,
     Sub,
@@ -70,7 +77,7 @@ pub enum BinOp {
     Gt,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Field {
     pub label: Option<String>,
     pub value: Expr,
@@ -88,7 +95,7 @@ pub struct Field {
 /// - `ann` is the full annotation as a type expression (`List(a)`, `(a) -> b`),
 ///   set whenever an annotation is present. The checker reads it; `tag` carries
 ///   the simple-ident case for runtime dispatch. At most one of `tag`/`lit` is set.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Param {
     pub bind: Option<String>,
     pub tag: Option<String>,
@@ -106,7 +113,7 @@ pub struct Param {
 /// names plus the root scope (builtins, prelude, ambient modules) — so a
 /// reference to any other local is unbound, which makes the group's completeness
 /// self-enforcing. An empty group `[]` captures nothing beyond the root.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Arm {
     pub captures: Option<Vec<String>>,
     pub params: Vec<Param>,

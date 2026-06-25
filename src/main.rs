@@ -1,6 +1,7 @@
 //! `alda` — the al command line. A tree-walking interpreter plus ALDA, the
 //! static analyzer (`alda check`). Subcommands: `run`, `check`, `repl`.
 
+mod artifact;
 mod ast;
 mod builtins;
 mod eval;
@@ -79,17 +80,20 @@ fn run() -> anyhow::Result<()> {
 }
 
 fn run_file(path: &str) -> anyhow::Result<()> {
-    let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
+    let root = project_root(path);
     let mut env = root_env()?;
-    env.set_root(project_root(path));
+    env.set_root(root.clone());
     env.set_dir(entry_dir(path));
     env.load_prelude()?;
     // The bytecode VM is opt-in via `ALDA_VM=1` while it earns parity with the
     // tree-walker (the reference semantics). Same `Value`/`Env`, so output is
-    // identical; the whole test suite runs under both.
+    // identical; the whole test suite runs under both. On the VM, a run goes
+    // through the artifact cache (`tgt/`): compile once to an artifact, then
+    // reload and run it without re-parsing until the source changes.
     let (value, _) = if use_vm() {
-        vm::run_source(&src, &env)?
+        artifact::run_cached(path, &root, &env)?
     } else {
+        let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
         eval::eval_source(&src, &env)?
     };
     if !matches!(value, eval::Value::Unit) {

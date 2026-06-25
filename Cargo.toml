@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 # error handling
 anyhow = "1"
+bincode = "1"
+serde = { version = "1.0.228", features = ["derive", "rc"] }
 
 [dev-dependencies]
 # temp dirs for integration tests

@@ -994,3 +994,50 @@ fn vm_error_parity() {
         );
     }
 }
+
+#[test]
+fn vm_artifact_cache() {
+    // On the VM, a run compiles the program to a `tgt/<stem>-<hash>.alc`
+    // artifact, reloads it on the next run, and rebuilds when the source
+    // changes — `compile → artifact → run`, with content-hash freshness.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join(".seed.al"), "name = \"demo\"\n(name = name)").unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    let main = root.join("src/main.al");
+    let vm_run = |main: &std::path::Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_alda"))
+            .env("ALDA_VM", "1")
+            .arg(main)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+
+    // Cold run: produces the artifact.
+    std::fs::write(&main, "add = (a: Int, b: Int) -> a + b: Int\nadd(20, 22)").unwrap();
+    assert_eq!(vm_run(&main), "42");
+    let tgt = root.join("tgt");
+    let count = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().count();
+    assert_eq!(count(&tgt), 1, "cold run should write one artifact");
+
+    // Warm run: same source, artifact reused (still one file), same output.
+    assert_eq!(vm_run(&main), "42");
+    assert_eq!(count(&tgt), 1, "warm run should not write a new artifact");
+
+    // Edit the source: a new hash → a new artifact, new result.
+    std::fs::write(&main, "add = (a: Int, b: Int) -> a + b: Int\nadd(1, 2)").unwrap();
+    assert_eq!(vm_run(&main), "3");
+    assert_eq!(count(&tgt), 2, "an edit should produce a fresh artifact");
+
+    // A corrupt artifact must not break a run — fall back to parsing.
+    for entry in std::fs::read_dir(&tgt).unwrap() {
+        std::fs::write(entry.unwrap().path(), b"garbage").unwrap();
+    }
+    assert_eq!(vm_run(&main), "3");
+}
