@@ -16,6 +16,7 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
         Expr::Ascribe(value, _) | Expr::Bound(value, _) => compile(value, chunk),
         Expr::Unit => chunk.ops.push(Op::Push(Value::Unit)),
         Expr::Int(n) => chunk.ops.push(Op::Push(Value::Int(*n))),
+        Expr::Float(n) => chunk.ops.push(Op::Push(Value::Float(*n))),
         Expr::Str(s) => chunk.ops.push(Op::Push(Value::Str(s.clone()))),
         Expr::Var(name) => chunk.ops.push(Op::LoadVar(name.clone())),
         Expr::Tag(name) => chunk.ops.push(Op::LoadTag(name.clone())),

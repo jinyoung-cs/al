@@ -786,6 +786,7 @@ impl Parser {
         }
         match self.bump() {
             Tok::Int(value) => Ok(Expr::Int(value)),
+            Tok::Float(value) => Ok(Expr::Float(value)),
             Tok::Str(value) => Ok(Expr::Str(value)),
             Tok::Ident(name) => Ok(match name.chars().next() {
                 Some(first) if first.is_uppercase() => Expr::Tag(name),

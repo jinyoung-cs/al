@@ -120,12 +120,44 @@ fn all_library_and_examples_pass_check() {
 }
 
 #[test]
+fn floats() {
+    // literals keep a decimal so they read distinctly from Int
+    assert_eq!(run("3.14"), "3.14");
+    assert_eq!(run("4.0"), "4.0");
+    // arithmetic + comparison on floats
+    assert_eq!(run("3.5 + 1.5"), "5.0");
+    assert_eq!(run("7.0 / 2.0"), "3.5");
+    assert_eq!(run("2.0 ^ 3.0"), "8.0");
+    assert_eq!(run("(3.14 < 3.2).(True -> 1, False -> 0)"), "1");
+    // `kind` reports Float
+    assert_eq!(run("kind(3.14)"), "Float");
+    // digit-dot-digit is a float; digit-dot-ident stays the pipe; .0 stays a
+    // positional projection — the lexer disambiguates
+    assert_eq!(run("inc = (n: Int) -> n + 1: Int\n10.inc"), "11");
+    assert_eq!(run("p = (10, 20)\np.0"), "10");
+    // a function typed over Float checks and runs
+    assert_eq!(
+        run("circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.0)"),
+        "12.0"
+    );
+    // mixing Int and Float is an error (no implicit coercion)
+    let err = run_err("1 + 2.0");
+    assert!(
+        err.contains("two Ints") || err.contains("two Floats"),
+        "got: {err}"
+    );
+    // the checker rejects the mix too
+    let (ok, err) = check("x = 1 + 2.0");
+    assert!(!ok && err.contains("cannot +"), "got: {err}");
+}
+
+#[test]
 fn checker_catches_contradictions() {
     let (ok, err) = check("x = \"hi\": Int");
     assert!(!ok && err.contains("annotated Int"), "got: {err}");
 
     let (ok, err) = check("z = \"a\" * 3");
-    assert!(!ok && err.contains("expected Int"), "got: {err}");
+    assert!(!ok && err.contains("must be Int or Float"), "got: {err}");
 
     let (ok, err) = check("b = 1 + \"x\"");
     assert!(!ok && err.contains("cannot +"), "got: {err}");
@@ -947,6 +979,8 @@ fn vm_matches_tree_walker() {
         "fib = (n: Int) -> if n < 2 { n } else { fib(n - 1) + fib(n - 2) }: Int\nfib(15)",
         // a function body that itself calls higher-order std + UFCS chains
         "sq = (xs: List) -> xs.map((n) -> n * n): List\nsq([1, 2, 3]).sum_list",
+        // float arithmetic
+        "circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.5)",
         // a block (with its own bindings) as the then-branch of an is-pattern,
         // shadowing an outer name — the branch scope must not leak (regression)
         "f = (n: Int) -> {\n  v = 777\n  if Some(99) is Some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",

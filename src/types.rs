@@ -17,6 +17,7 @@ use crate::ast::Param;
 pub enum Type {
     Unknown,
     Int,
+    Float,
     Str,
     Bool,
     Unit,
@@ -38,6 +39,7 @@ impl std::fmt::Display for Type {
         match self {
             Type::Unknown => formatter.write_str("?"),
             Type::Int => formatter.write_str("Int"),
+            Type::Float => formatter.write_str("Float"),
             Type::Str => formatter.write_str("Str"),
             Type::Bool => formatter.write_str("Bool"),
             Type::Unit => formatter.write_str("Unit"),
@@ -77,6 +79,7 @@ pub fn compatible(left: &Type, right: &Type) -> bool {
         (Type::Named(a), Type::Named(b)) => a == b,
         (Type::Named(_), _) | (_, Type::Named(_)) => true,
         (Type::Int, Type::Int)
+        | (Type::Float, Type::Float)
         | (Type::Str, Type::Str)
         | (Type::Bool, Type::Bool)
         | (Type::Unit, Type::Unit) => true,
@@ -466,6 +469,7 @@ impl Checker {
                 declared
             }
             Expr::Int(_) => Type::Int,
+            Expr::Float(_) => Type::Float,
             Expr::Str(_) => Type::Str,
             Expr::Unit => Type::Unit,
             Expr::Var(name) => self.lookup(name).unwrap_or(Type::Unknown),
@@ -721,26 +725,50 @@ impl Checker {
     fn infer_bin(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Type {
         let left = self.infer(lhs);
         let right = self.infer(rhs);
+        // A numeric operand is Int, Float, or gradual (Unknown, a type variable,
+        // or a `Named` brand whose representation is unknown — e.g. std's `A`).
+        // Arithmetic and `< >` work on either numeric type, preserving the
+        // concrete one.
+        let numeric = |ty: &Type| {
+            matches!(
+                ty,
+                Type::Int | Type::Float | Type::Unknown | Type::Var(_) | Type::Named(_)
+            )
+        };
+        let concrete = |a: &Type, b: &Type| {
+            if *a == Type::Unknown {
+                b.clone()
+            } else {
+                a.clone()
+            }
+        };
         match op {
-            // `+` is overloaded: Int+Int, Str+Str, List+List.
+            // `+` is overloaded: numeric + numeric, Str+Str, List+List.
             BinOp::Add => {
-                if compatible(&left, &right)
-                    && matches!(left, Type::Int | Type::Str | Type::List(_) | Type::Unknown)
-                {
-                    if left == Type::Unknown { right } else { left }
+                let ok = compatible(&left, &right)
+                    && (numeric(&left) || matches!(left, Type::Str | Type::List(_)));
+                if ok {
+                    concrete(&left, &right)
                 } else {
                     self.error(format!("cannot + {left} and {right}"));
                     Type::Unknown
                 }
             }
             BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
-                self.require(&left, &Type::Int, "arithmetic operand");
-                self.require(&right, &Type::Int, "arithmetic operand");
-                Type::Int
+                if !numeric(&left) || !numeric(&right) || !compatible(&left, &right) {
+                    self.error(format!(
+                        "arithmetic on {left} and {right} — both must be Int or Float"
+                    ));
+                    return Type::Unknown;
+                }
+                concrete(&left, &right)
             }
             BinOp::Lt | BinOp::Gt => {
-                self.require(&left, &Type::Int, "comparison operand");
-                self.require(&right, &Type::Int, "comparison operand");
+                if !numeric(&left) || !numeric(&right) || !compatible(&left, &right) {
+                    self.error(format!(
+                        "comparison of {left} and {right} — both must be Int or Float"
+                    ));
+                }
                 Type::Bool
             }
             // `==` is structural over any matching kinds.
@@ -883,6 +911,7 @@ fn collect_vars(expr: &Expr, vars: &mut std::collections::HashSet<String>) {
 fn primitive_type(name: &str) -> Type {
     match name {
         "Int" => Type::Int,
+        "Float" => Type::Float,
         "Str" => Type::Str,
         "Bool" => Type::Bool,
         "Char" => Type::Str,

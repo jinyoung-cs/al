@@ -36,6 +36,7 @@ macro_rules! value {
 #[derive(Clone, Debug)]
 pub enum Value {
     Int(i64),
+    Float(f64),
     Str(String),
     /// Labeled members (`x = 1`) and positional members keyed by index.
     Record(Vec<(Option<String>, Value)>),
@@ -505,6 +506,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
         Expr::Ascribe(value, _) | Expr::Bound(value, _) => return eval(value, env),
         Expr::Unit => Value::Unit,
         Expr::Int(value) => Value::Int(*value),
+        Expr::Float(value) => Value::Float(*value),
         Expr::Str(value) => Value::Str(value.clone()),
         // Scope chain first, then the project root tree (ambient module names).
         Expr::Var(name) => match env.get(name) {
@@ -665,15 +667,35 @@ pub(crate) fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Valu
         }
     }
 
+    // Float arithmetic, when both operands are floats. No checked overflow —
+    // IEEE floats saturate to infinity rather than wrap, so there is nothing to
+    // guard; division/modulo by zero yield inf/NaN, matching float semantics.
+    if let (Value::Float(left), Value::Float(right)) = (&lhs, &rhs) {
+        let (left, right) = (*left, *right);
+        return Ok(match op {
+            BinOp::Add => Value::Float(left + right),
+            BinOp::Sub => Value::Float(left - right),
+            BinOp::Mul => Value::Float(left * right),
+            BinOp::Div => Value::Float(left / right),
+            BinOp::Mod => Value::Float(left % right),
+            BinOp::Pow => Value::Float(left.powf(right)),
+            BinOp::Lt => boolean(left < right),
+            BinOp::Gt => boolean(left > right),
+            BinOp::Eq => unreachable!("handled above"),
+        });
+    }
+
     let (Value::Int(left), Value::Int(right)) = (&lhs, &rhs) else {
         match op {
             BinOp::Add => anyhow::bail!(
-                "cannot + {lhs} and {rhs} — operands must be two Ints, two Strs, or two Lists"
+                "cannot + {lhs} and {rhs} — operands must be two Ints, two Floats, two Strs, or two Lists"
             ),
             BinOp::Lt | BinOp::Gt => {
-                anyhow::bail!("cannot compare {lhs} and {rhs} — both must be Int")
+                anyhow::bail!("cannot compare {lhs} and {rhs} — both must be Int or Float")
             }
-            _ => anyhow::bail!("cannot do arithmetic on {lhs} and {rhs} — both must be Int"),
+            _ => {
+                anyhow::bail!("cannot do arithmetic on {lhs} and {rhs} — both must be Int or Float")
+            }
         }
     };
     let (left, right) = (*left, *right);
@@ -704,6 +726,7 @@ pub(crate) fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Valu
 pub(crate) fn value_eq(lhs: &Value, rhs: &Value) -> bool {
     match (lhs, rhs) {
         (Value::Int(left), Value::Int(right)) => left == right,
+        (Value::Float(left), Value::Float(right)) => left == right,
         (Value::Str(left), Value::Str(right)) => left == right,
         (Value::Unit, Value::Unit) => true,
         (Value::Ctor(left), Value::Ctor(right)) => left == right,
@@ -1067,6 +1090,7 @@ fn is_tagged(value: &Value) -> bool {
 fn primitive_matches(tag: &str, value: &Value) -> bool {
     match value {
         Value::Int(_) => tag == "Int",
+        Value::Float(_) => tag == "Float",
         Value::Str(text) => tag == "Str" || (tag == "Char" && text.chars().count() == 1),
         Value::Unit => tag == "Unit",
         Value::List(_) => tag == "List",
@@ -1080,6 +1104,9 @@ impl std::fmt::Display for Value {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Value::Int(value) => write!(formatter, "{value}"),
+            // `{value:?}` keeps a trailing `.0` (`2.0`, not `2`) so a float reads
+            // distinctly from an Int.
+            Value::Float(value) => write!(formatter, "{value:?}"),
             Value::Str(value) => write!(formatter, "{value:?}"),
             Value::Unit => write!(formatter, "()"),
             Value::Ctor(tag) => write!(formatter, "{tag}"),

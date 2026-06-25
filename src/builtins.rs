@@ -128,6 +128,7 @@ fn read_int(arg: Value) -> anyhow::Result<Value> {
 fn kind(arg: Value) -> anyhow::Result<Value> {
     let name = match &arg {
         Value::Int(_) => "Int",
+        Value::Float(_) => "Float",
         Value::Str(text) if text.chars().count() == 1 => "Char",
         Value::Str(_) => "Str",
         Value::Unit => "Unit",

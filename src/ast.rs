@@ -11,6 +11,7 @@ use serde::Serialize;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Expr {
     Int(i64),
+    Float(f64),
     Str(String),
     Var(String),
     /// PascalCase tag in head position — a sum constructor, e.g. `Circle`.

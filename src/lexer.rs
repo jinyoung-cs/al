@@ -3,6 +3,7 @@
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Int(i64),
+    Float(f64),
     Str(String),
     Ident(String),
     Plus,
@@ -35,6 +36,7 @@ impl std::fmt::Display for Tok {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text = match self {
             Tok::Int(value) => return write!(formatter, "integer `{value}`"),
+            Tok::Float(value) => return write!(formatter, "float `{value}`"),
             Tok::Str(value) => return write!(formatter, "string {value:?}"),
             Tok::Ident(name) => return write!(formatter, "`{name}`"),
             Tok::Plus => "`+`",
@@ -223,7 +225,22 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
                     buf.push(chars[idx]);
                     idx += 1;
                 }
-                out.push(Tok::Int(buf.parse()?));
+                // A `.` followed by a digit makes this a float (`3.14`); a `.`
+                // followed by anything else stays the pipe/projection operator
+                // (`3.inc`, `pair.0` is `Int` 3 then `.0`), so the literal ends.
+                if chars.get(idx) == Some(&'.')
+                    && chars.get(idx + 1).is_some_and(char::is_ascii_digit)
+                {
+                    buf.push('.');
+                    idx += 1;
+                    while idx < chars.len() && chars[idx].is_ascii_digit() {
+                        buf.push(chars[idx]);
+                        idx += 1;
+                    }
+                    out.push(Tok::Float(buf.parse()?));
+                } else {
+                    out.push(Tok::Int(buf.parse()?));
+                }
             }
             chr if chr.is_alphabetic() || chr == '_' => {
                 let mut buf = String::new();
