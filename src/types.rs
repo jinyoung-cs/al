@@ -173,6 +173,7 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
         block_depth: 0,
         scope: Vec::new(),
         variant_of: std::collections::HashMap::new(),
+        head_payload: std::collections::HashMap::new(),
         impls: std::collections::HashMap::new(),
         bounds: std::collections::HashMap::new(),
         errors: Vec::new(),
@@ -199,6 +200,10 @@ struct Checker {
     scope: Vec<std::collections::HashMap<String, Type>>,
     /// Variant-tag -> owning sum type name, from `Shape = Circle | Square`.
     variant_of: std::collections::HashMap<String, String>,
+    /// Sum type name -> its head variant's payload type, from a typed sum decl
+    /// (`Result = Ok(a) | Err(e)` records `Result -> a`). `try` on a value of
+    /// that sum unwraps the head, so this is the type it yields.
+    head_payload: std::collections::HashMap<String, Type>,
     /// Registered trait impls: `(trait, type) -> impl binding name`. Populated
     /// from `value: Trait(Type)` ascriptions; a second entry for the same key is
     /// an overlap (coherence) error.
@@ -244,17 +249,31 @@ impl Checker {
         let Expr::Sum(variants) = value.as_ref() else {
             return;
         };
-        for variant in variants {
-            if let Expr::Tag(tag) = variant {
-                if let Some(existing) = self.variant_of.get(tag) {
-                    if existing != name {
-                        self.error(format!(
-                            "constructor `{tag}` declared in both `{existing}` and `{name}`"
-                        ));
-                    }
-                } else {
-                    self.variant_of.insert(tag.clone(), name.clone());
+        for (index, variant) in variants.iter().enumerate() {
+            // A variant is a bare tag (`Circle`) or a tag with a payload type
+            // (`Ok(a)`); pull the tag, and the payload type when present.
+            let (tag, payload) = match variant {
+                Expr::Tag(tag) => (tag, None),
+                Expr::Apply(head, arg) => match head.as_ref() {
+                    Expr::Tag(tag) => (tag, Some(self.type_of_annotation(arg))),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            if let Some(existing) = self.variant_of.get(tag) {
+                if existing != name {
+                    self.error(format!(
+                        "constructor `{tag}` declared in both `{existing}` and `{name}`"
+                    ));
                 }
+            } else {
+                self.variant_of.insert(tag.clone(), name.clone());
+            }
+            // The head (first) variant's payload is what `try` unwraps to.
+            if index == 0
+                && let Some(payload) = payload
+            {
+                self.head_payload.insert(name.clone(), payload);
             }
         }
     }
@@ -616,16 +635,23 @@ impl Checker {
                 Type::Unknown
             }
             Expr::Try(inner) => {
-                // `try expr` unwraps a sum (or exits on its tail variant), so the
-                // operand must be a sum. A `Named` type is a declared sum and a
-                // constructor types as its sum, so both pass; `Unknown`/`Var`
-                // stay gradual. A plain scalar/record is an error. The unwrapped
-                // payload type isn't known until sums carry payload types.
+                // `try expr` unwraps a sum's head (or exits on its tail variant),
+                // so the operand must be a sum. A `Named` type is a declared sum
+                // and a constructor types as its sum, so both pass; `Unknown`/`Var`
+                // stay gradual. A plain scalar/record is an error. When the sum
+                // declared a typed head payload (`Result = Ok(a) | Err(e)`), the
+                // unwrapped value has that type; otherwise it stays gradual.
                 let inner_ty = self.infer(inner);
-                if !matches!(inner_ty, Type::Named(_) | Type::Unknown | Type::Var(_)) {
-                    self.error(format!("`try` expects a sum value, found {inner_ty}"));
+                match &inner_ty {
+                    Type::Named(sum) => {
+                        self.head_payload.get(sum).cloned().unwrap_or(Type::Unknown)
+                    }
+                    Type::Unknown | Type::Var(_) => Type::Unknown,
+                    other => {
+                        self.error(format!("`try` expects a sum value, found {other}"));
+                        Type::Unknown
+                    }
                 }
-                Type::Unknown
             }
             // `ret expr` early-returns; its own type is irrelevant here (it never
             // yields a value locally), but recurse so nested errors surface.

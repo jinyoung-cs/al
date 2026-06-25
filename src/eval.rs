@@ -536,10 +536,19 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             Value::Record(members)
         }
         Expr::Sum(variants) => {
+            // A variant is a bare tag (`Circle`) or a tag with a payload type
+            // (`Ok(a)`); the runtime keeps only the tag name — the payload type
+            // is checker-only.
             let tags: Vec<String> = variants
                 .iter()
                 .map(|variant| match variant {
                     Expr::Tag(name) => Ok(name.clone()),
+                    Expr::Apply(head, _) if matches!(head.as_ref(), Expr::Tag(_)) => {
+                        let Expr::Tag(name) = head.as_ref() else {
+                            unreachable!()
+                        };
+                        Ok(name.clone())
+                    }
                     other => anyhow::bail!("sum variant must be a constructor, found {other:?}"),
                 })
                 .collect::<anyhow::Result<_>>()?;

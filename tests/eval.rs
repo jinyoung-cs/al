@@ -120,6 +120,29 @@ fn all_library_and_examples_pass_check() {
 }
 
 #[test]
+fn typed_sum_payloads() {
+    // a sum variant may carry a payload type: `Result = Ok(a) | Err(e)`. The
+    // runtime keeps just the tag, so construction works as before.
+    assert_eq!(run("Result = Ok(a) | Err(e)\nOk(5)"), "Ok 5");
+    // with a typed head payload, `try` knows the unwrapped type — using it at a
+    // wrong type is caught
+    let typed = "Result = Ok(Int) | Err(Str)\nf = () -> {\n  n = try Ok(5)\n  bad = n: Str\n  Ok(n)\n}: Result\nf(())";
+    let (ok, err) = check(typed);
+    assert!(
+        !ok && err.contains("Int") && err.contains("Str"),
+        "got: {err}"
+    );
+    // using it at the right type passes and runs
+    let good =
+        "Result = Ok(Int) | Err(Str)\nf = () -> {\n  n = try Ok(5)\n  Ok(n + 1)\n}: Result\nf(())";
+    assert!(check(good).0);
+    assert_eq!(run(good), "Ok 6");
+    // `try` on a non-sum is still rejected
+    let (ok, err) = check("bad = try 5");
+    assert!(!ok && err.contains("expects a sum"), "got: {err}");
+}
+
+#[test]
 fn string_builtins() {
     assert_eq!(run(r#"size("hello")"#), "5");
     assert_eq!(run(r#"split("a,b,c", ",")"#), "[\"a\", \"b\", \"c\"]");
