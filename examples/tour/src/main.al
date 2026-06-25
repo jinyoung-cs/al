@@ -38,14 +38,24 @@ sign = classify(-7)
 checked = if Some(41) is Some(v) { v + 1 } else { 0 }
 
 // ── try: unwrap a sum, or propagate its tail variant (Err/None) ───────
-// `try x` yields x's payload when present; on the tail variant it early-exits
-// the enclosing function with that variant — flat error handling, no nesting.
+// A typed payload (`Ok(Int)`) lets the checker know `try`'s result type. `try x`
+// yields the head payload when present; on the tail variant it early-exits the
+// enclosing function with that variant — flat error handling, no nesting.
+Result = Ok(Int) | Err(Str)
 halve = (n: Int) -> (n % 2 == 0).(True -> Ok(n / 2), False -> Err("odd")): Result
 quarter = (n: Int) -> {
   half = try halve(n)
   halve(half)
 }: Result
 quartered = quarter(20)
+
+// ── floats + strings ──────────────────────────────────────────────────
+// `3.14` is a float (digit-dot-digit); float arithmetic is its own numeric
+// type, never mixed with Int. Strings have size/split/slice and friends.
+circle_area = (r: Float) -> 3.0 * r * r: Float
+unit_circle = circle_area(1.0)
+words = "a,b,c".split(",")
+initials = "hello".slice(0, 3)
 
 // ── generics: a lowercase type variable is a fresh, per-call slot ─────
 // `id(5)` checks as Int, `id("hi")` as Str — resolved by local unification.
@@ -88,6 +98,9 @@ forced = twice(21)
   checked = checked,
   quartered = quartered,
   smaller = smaller,
+  circle = unit_circle,
+  words = words,
+  initials = initials,
   echoed = echoed,
   add10 = add10,
   forced = forced
