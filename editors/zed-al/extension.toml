@@ -11,4 +11,4 @@ languages = ["languages/al"]
 # git repo; the file:// URL uses the Mac-visible path (Zed runs on the host).
 [grammars.al]
 repository = "file:///Users/jchoi3/OrbStack/ubuntu/home/jchoi3/projects/al/editors/tree-sitter-al"
-commit = "9bb3acdbad854b6ffaf21d0d8d2d07784315c008"
+commit = "1787f5fb260c61d35fa38509079f756b9487f6c7"
