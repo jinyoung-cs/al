@@ -108,7 +108,7 @@ impl Parser {
                 None
             };
             self.expect(&Tok::Eq)?;
-            let value = self.bounded()?;
+            let value = single_variant_decl(&name, self.bounded()?);
             return Ok(Expr::Bind(name, annotation, Box::new(value)));
         }
         self.sum()
@@ -151,33 +151,12 @@ impl Parser {
         if !matches!(self.peek(), Tok::Pipe) {
             return Ok(first);
         }
-        let mut variants = vec![self.variant_of(first)?];
+        let mut variants = vec![require_variant(first)?];
         while self.eat(&Tok::Pipe) {
             let term = self.comma()?;
-            variants.push(self.variant_of(term)?);
+            variants.push(require_variant(term)?);
         }
         Ok(Expr::Sum(variants))
-    }
-
-    /// Interpret a parsed term as a sum variant: a bare tag `true` (payload
-    /// `None`), or an ascription `ok: t` (tag `ok`, payload `t`). `comma`/
-    /// `ascribe` already produced the `Var`/`Ascribe` shape; this reshapes it.
-    fn variant_of(&self, term: Expr) -> anyhow::Result<crate::ast::Variant> {
-        match term {
-            Expr::Var(tag) => Ok(crate::ast::Variant { tag, payload: None }),
-            Expr::Ascribe(label, payload) => match *label {
-                Expr::Var(tag) => Ok(crate::ast::Variant {
-                    tag,
-                    payload: Some(payload),
-                }),
-                other => {
-                    anyhow::bail!("sum variant label must be a lowercase tag, found {other:?}")
-                }
-            },
-            other => {
-                anyhow::bail!("sum variant must be `tag` or `tag: payloadType`, found {other:?}")
-            }
-        }
     }
 
     /// Detects `Ident (: type)? =` at the cursor; returns the binder name.
@@ -709,4 +688,43 @@ fn thunk_blocks(arg: Expr) -> Expr {
         ),
         other => into_thunk(other),
     }
+}
+
+/// A PascalCase binding is a type declaration, so a lone variant-shaped value
+/// (`Foo = bar` or `Foo = bar: Int`, no `|`) is a single-variant sum — the dual
+/// of a one-field product. Any other value passes through unchanged.
+fn single_variant_decl(name: &str, value: Expr) -> Expr {
+    if !name.starts_with(char::is_uppercase) {
+        return value;
+    }
+    match variant_of(value) {
+        Ok(variant) => Expr::Sum(vec![variant]),
+        Err(value) => value,
+    }
+}
+
+/// Interpret a parsed term as a sum variant: a bare tag `true` (payload `None`),
+/// or an ascription `ok: t` (tag `ok`, payload `t`). Returns the term back as
+/// `Err` when it is neither shape, so a caller can fall through.
+fn variant_of(term: Expr) -> Result<crate::ast::Variant, Expr> {
+    match term {
+        Expr::Var(tag) => Ok(crate::ast::Variant { tag, payload: None }),
+        Expr::Ascribe(label, payload) if matches!(label.as_ref(), Expr::Var(_)) => {
+            let Expr::Var(tag) = *label else {
+                unreachable!()
+            };
+            Ok(crate::ast::Variant {
+                tag,
+                payload: Some(payload),
+            })
+        }
+        other => Err(other),
+    }
+}
+
+/// A variant in a `|`-sum position, where a non-variant term is an error.
+fn require_variant(term: Expr) -> anyhow::Result<crate::ast::Variant> {
+    variant_of(term).map_err(|term| {
+        anyhow::anyhow!("sum variant must be `tag` or `tag: payloadType`, found {term:?}")
+    })
 }

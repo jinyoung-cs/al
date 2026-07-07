@@ -739,6 +739,21 @@ fn sum_type_declaration() {
 }
 
 #[test]
+fn single_variant_sum() {
+    // A PascalCase binding is a type decl, so a lone variant with no `|` is a
+    // one-variant sum (the dual of a one-field product) — its constructor binds.
+    assert_eq!(run("Foo = bar: Int\nbar(5)"), "bar 5");
+    assert_eq!(run("Foo = bar\nbar"), "bar");
+    assert_eq!(run("Foo = wrap: Int\nwrap(9).(wrap = v -> v)"), "9");
+    // The case law disambiguates: a lowercase binding of the same RHS shape is a
+    // value ascription, not a sum decl.
+    assert_eq!(run("thing = 7\ny = thing: Int\ny"), "7");
+    assert_eq!(run("x = 5: Int\nx"), "5");
+    // it checks as its declared sum
+    assert!(check("Foo = bar: Int\ns: Foo = bar(5)").0);
+}
+
+#[test]
 fn dispatch_on_declared_sum() {
     let src = "Bool = true | false\nf = b -> b.(true = _ -> 1, false = _ -> 0)\nf (5 > 2)";
     assert_eq!(run(src), "1");

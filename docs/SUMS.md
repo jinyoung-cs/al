@@ -23,6 +23,11 @@ convention. A bare variant (`true`) carries `Unit`. Lowercase in payload positio
 Declaring a sum binds its variants as constructors in scope: `Result = ok: t |
 err: e` binds `ok` and `err`.
 
+A single variant needs no `|`, dual to a one-field product: `Id = wrap: Int`
+binds `wrap`. The binding's PascalCase name marks it a type, so a lone
+variant-shaped value is a sum, not a value ascription (a lowercase `y = wrap: Int`
+stays an ascription — the case law decides).
+
 ## 2. Construct by applying the variant
 
 ```
