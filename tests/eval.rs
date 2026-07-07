@@ -1043,6 +1043,10 @@ fn vm_matches_tree_walker() {
          min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(9, 4)",
         // a map round-trip
         "m = Map([(\"a\", 1)]).set(\"b\", 2)\nm.get(\"b\")",
+        // record-of-handlers dispatch through the `_` fallback field
+        "ok(5).(err = _ -> 0, _ = v -> v)",
+        // `try` on the tail variant propagates it out of the enclosing function
+        "f = () -> {\n  x = try none\n  some(x)\n}\nf(())",
         // a block (with its own bindings) as the then-branch of an is-pattern,
         // shadowing an outer name — the branch scope must not leak (regression)
         "f = (n: Int) -> {\n  v = 777\n  if some(99) is some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",

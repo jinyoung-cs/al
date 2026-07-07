@@ -52,6 +52,23 @@ A handler is always called with the payload, so a nullary variant's handler
 ignores its (Unit) argument: `opt.(some = v -> v, none = _ -> 0)`. Boolean
 matching is rare — use `if`.
 
+## 4. `try` unwraps the head, propagates the tail
+
+`try expr` unwraps a sum's *head* payload, or early-exits the enclosing function
+carrying the *tail* (last-declared) variant. `Result = ok: t | err: e` makes
+`err` the tail, so `try` threads the Err/None propagation you'd write by hand:
+
+```
+f = () -> {
+  n = try ok(5)      // unwraps to 5
+  ok(n + 1)          // on err(…), f already returned that err
+}
+```
+
+Exit-is-tail is positional, not name-based — order variants head-first,
+failure-last. `Bool = true | false` makes `false` the tail, so `try` on a bool
+exits on `false`.
+
 ## What this removes
 
 - No multi-arm-lambda node: a lambda is always one `params -> body`.

@@ -238,6 +238,7 @@ int_ord = (                              // an impl: a value of type Ord(Int)
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)                              // trailing ascription REGISTERS it
 
+min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord
 min(3, 5)   // never `min(int_ord, 3, 5)` — the impl is found and threaded
 ```
 
