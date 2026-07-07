@@ -10,7 +10,6 @@
 
 use crate::ast::BinOp;
 use crate::ast::Expr;
-use crate::ast::Param;
 
 /// A gradual type. `Unknown` is the dynamic type — compatible with anything.
 #[derive(Clone, Debug, PartialEq)]
@@ -167,7 +166,7 @@ pub struct TypeError(pub String);
 /// Check a program, returning all type errors found (empty = clean). Every
 /// bound function must annotate its parameters and return type — al is a
 /// dictator on style, so full annotation is the law, not an opt-in. (Anonymous
-/// lambdas and multi-arm match values are exempt; their types are contextual.)
+/// lambdas are exempt; their types are contextual.)
 pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
     let mut checker = Checker {
         block_depth: 0,
@@ -198,10 +197,10 @@ struct Checker {
     block_depth: usize,
     /// A stack of scope frames mapping names to their inferred types.
     scope: Vec<std::collections::HashMap<String, Type>>,
-    /// Variant-tag -> owning sum type name, from `Shape = Circle | Square`.
+    /// Variant-tag -> owning sum type name, from `Shape = circle | square`.
     variant_of: std::collections::HashMap<String, String>,
     /// Sum type name -> its head variant's payload type, from a typed sum decl
-    /// (`Result = Ok(a) | Err(e)` records `Result -> a`). `try` on a value of
+    /// (`Result = ok: t | err: e` records `Result -> t`). `try` on a value of
     /// that sum unwraps the head, so this is the type it yields.
     head_payload: std::collections::HashMap<String, Type>,
     /// Registered trait impls: `(trait, type) -> impl binding name`. Populated
@@ -550,7 +549,7 @@ impl Checker {
                 // so the operand must be a sum. A `Named` type is a declared sum
                 // and a constructor types as its sum, so both pass; `Unknown`/`Var`
                 // stay gradual. A plain scalar/record is an error. When the sum
-                // declared a typed head payload (`Result = Ok(a) | Err(e)`), the
+                // declared a typed head payload (`Result = ok: t | err: e`), the
                 // unwrapped value has that type; otherwise it stays gradual.
                 let inner_ty = self.infer(inner);
                 match &inner_ty {
@@ -639,7 +638,7 @@ impl Checker {
 
     /// Bind a lambda arm's parameters into the current frame and return the
     /// parameter type: a lone param's type, or a positional product for several.
-    fn bind_params(&mut self, params: &[Param]) -> Type {
+    fn bind_params(&mut self, params: &[crate::ast::Param]) -> Type {
         let types: Vec<Type> = params
             .iter()
             .map(|param| match &param.ann {
@@ -680,14 +679,13 @@ impl Checker {
         match op {
             // `+` is overloaded: numeric + numeric, Str+Str, List+List.
             BinOp::Add => {
-                let ok = compatible(&left, &right)
-                    && (numeric(&left) || matches!(left, Type::Str | Type::List(_)));
-                if ok {
-                    concrete(&left, &right)
-                } else {
+                if !compatible(&left, &right)
+                    || !(numeric(&left) || matches!(left, Type::Str | Type::List(_)))
+                {
                     self.error(format!("cannot + {left} and {right}"));
-                    Type::Unknown
+                    return Type::Unknown;
                 }
+                concrete(&left, &right)
             }
             BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod | BinOp::Pow => {
                 if !numeric(&left) || !numeric(&right) || !compatible(&left, &right) {

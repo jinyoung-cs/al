@@ -68,7 +68,7 @@ pub fn run_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
 /// compiles its body afresh each invocation (an in-memory chunk cache is the
 /// natural future optimization).
 fn run_expr(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
-    let mut chunk = op::Chunk::new();
+    let mut chunk = op::Chunk::default();
     compile::compile(expr, &mut chunk);
     exec::exec(&chunk.ops, env)
 }

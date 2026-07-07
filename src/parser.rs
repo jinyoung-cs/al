@@ -1,5 +1,5 @@
 //! Recursive-descent parser. Precedence, loosest → tightest:
-//! binding `=`  <  trait bound `&`  <  `,` (record / match-arms)  <  `== < >`
+//! binding `=`  <  trait bound `&`  <  `,` (record / fields)  <  `== < >`
 //! <  `+ -`  <  `* /`  <  `^`  <  application & `.`  <  atom.
 //!
 //! Type annotations after `:` are kept (the checker reads them); a parameter
@@ -29,7 +29,7 @@ pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
     .program()
 }
 
-/// Precompute, for each `(` index, the index of its matching `)` — so arm
+/// Precompute, for each `(` index, the index of its matching `)` — so lambda-head
 /// lookahead is O(1) instead of re-scanning (which made nested parens O(n²)).
 fn paren_matches(toks: &[Tok]) -> Vec<Option<usize>> {
     let mut close_of = vec![None; toks.len()];
@@ -254,12 +254,12 @@ impl Parser {
             self.pos += 2;
             return Ok(Field {
                 label: Some(name),
-                value: self.arm_body()?,
+                value: self.field_value()?,
             });
         }
         Ok(Field {
             label: None,
-            value: self.arm_body()?,
+            value: self.field_value()?,
         })
     }
 
@@ -288,8 +288,8 @@ impl Parser {
     }
 
     /// Whether a `[` at the cursor opens a capture group (vs. a list literal):
-    /// true when the matching `]` is followed by an arm head — `(`, `()`, or an
-    /// `ident` that begins a `->`/`: Tag ->` arm.
+    /// true when the matching `]` is followed by a lambda head — `(` or an
+    /// `ident ->` single-param form.
     fn capture_group_ahead(&self) -> bool {
         let Some(close) = self.matching_bracket(self.pos) else {
             return false;
@@ -321,9 +321,9 @@ impl Parser {
         Ok(names)
     }
 
-    /// Index of the `]` matching the `[` at `open`, by a local bracket-depth
-    /// scan (only parens are precomputed). Capture groups are short, so the
-    /// scan is cheap; nesting of any bracket kind is balanced correctly.
+    /// Index of the `]` matching the `[` at `open`, by a local `[`/`]` depth
+    /// scan (parens/braces are not balanced here — capture groups admit only
+    /// idents and commas, so they never appear).
     fn matching_bracket(&self, open: usize) -> Option<usize> {
         let mut depth = 0i32;
         for (offset, tok) in self.toks[open..].iter().enumerate() {
@@ -358,7 +358,7 @@ impl Parser {
             }
             self.expect(&Tok::RParen)?;
             self.expect(&Tok::Arrow)?;
-            let body = self.arm_body()?;
+            let body = self.field_value()?;
             return Ok(Some(Arm {
                 captures: None,
                 params,
@@ -371,7 +371,7 @@ impl Parser {
         {
             let param = self.param()?;
             self.expect(&Tok::Arrow)?;
-            let body = self.arm_body()?;
+            let body = self.field_value()?;
             return Ok(Some(Arm {
                 captures: None,
                 params: vec![param],
@@ -424,7 +424,7 @@ impl Parser {
 
     /// A field value: a lambda (`v -> body`, `(a, b) -> body`, `[caps](…) ->`) or
     /// an expression. Never consumes a top-level `,` (that separates fields).
-    fn arm_body(&mut self) -> anyhow::Result<Expr> {
+    fn field_value(&mut self) -> anyhow::Result<Expr> {
         match self.try_lambda()? {
             Some(lambda) => Ok(lambda),
             None => self.ascribe(),
@@ -507,7 +507,7 @@ impl Parser {
     }
 
     /// Application (`f x`, `f(x)`) and projection / reverse-apply (`a.b`); UFCS
-    /// (`recv.f(args)` = `f(recv, args)`) is resolved at eval time. Also `?`:
+    /// (`recv.f(args)` = `f(recv, args)`) is resolved at eval time.
     fn postfix(&mut self) -> anyhow::Result<Expr> {
         let mut expr = self.atom()?;
         loop {
@@ -544,8 +544,7 @@ impl Parser {
         self.no_block_arg = true;
         let cond = self.compare()?;
         self.no_block_arg = saved;
-        // `is Pattern` — match the scrutinee against a constructor, binding its
-        // payload (`if opt is Some(v) { … }`). Reuses the arm-parameter parser.
+        // `is pattern` — a variant tag with an optional payload binder.
         let pattern = if matches!(self.peek(), Tok::Ident(name) if name == "is") {
             self.pos += 1;
             Some(self.pattern()?)

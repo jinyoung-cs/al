@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
+use crate::ast::Pattern;
 use crate::eval::Value;
 
 /// One bytecode instruction. Operands that need rich data (literals, names,
@@ -16,10 +17,9 @@ pub(super) enum Op {
     Push(Value),
     /// Build a `Value::Sum` from the given variant tags, registering the tail.
     Sum(Vec<String>),
-    /// Resolve a lowercase name (scope chain, then ambient) and push it.
-    LoadVar(String),
-    /// Resolve a PascalCase name (binding, ambient, else bare constructor).
-    LoadTag(String),
+    /// Resolve a name (scope chain, then ambient; PascalCase falls back to a
+    /// bare constructor) and push it.
+    Load(String),
     /// Make a closure value from this lambda, capturing the current env.
     Closure(Rc<Arm>),
     /// Wrap the closure on top of stack with trait bounds, making a bounded
@@ -59,8 +59,8 @@ pub(super) enum Op {
     Ret,
     /// Match the top of stack against a variant pattern, binding its payload
     /// in the current scope. Pushes a Bool tag (matched / not).
-    IsPattern(Box<crate::ast::Pattern>),
-    /// Pop a Bool; jump to the target if it is `False`.
+    IsPattern(Box<Pattern>),
+    /// Pop a Bool; jump to the target if it is `false`.
     JumpIfFalse(usize),
     /// Unconditional jump.
     Jump(usize),
@@ -70,12 +70,7 @@ pub(super) enum Op {
 
 /// A compiled body: a flat instruction sequence. The result is whatever remains
 /// on the operand stack when the chunk ends.
+#[derive(Default)]
 pub(super) struct Chunk {
     pub(super) ops: Vec<Op>,
-}
-
-impl Chunk {
-    pub(super) fn new() -> Chunk {
-        Chunk { ops: Vec::new() }
-    }
 }

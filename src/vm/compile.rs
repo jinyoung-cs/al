@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use crate::ast::Expr;
+use crate::ast::Pattern;
 use crate::eval::Value;
 use crate::vm::op::Chunk;
 use crate::vm::op::Op;
@@ -23,8 +24,7 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
         Expr::Int(n) => chunk.ops.push(Op::Push(Value::Int(*n))),
         Expr::Float(n) => chunk.ops.push(Op::Push(Value::Float(*n))),
         Expr::Str(s) => chunk.ops.push(Op::Push(Value::Str(s.clone()))),
-        Expr::Var(name) => chunk.ops.push(Op::LoadVar(name.clone())),
-        Expr::Tag(name) => chunk.ops.push(Op::LoadTag(name.clone())),
+        Expr::Var(name) | Expr::Tag(name) => chunk.ops.push(Op::Load(name.clone())),
         Expr::Neg(inner) => {
             compile(inner, chunk);
             chunk.ops.push(Op::Neg);
@@ -95,20 +95,21 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
     }
 }
 
-/// `if cond [is Pat] { then } else { els }`, compiled to jumps. A fresh child
-/// scope wraps the branch so an `is`-pattern's payload binding can't leak; the
-/// scope is closed after the `then` branch (taken) or at the else (not taken).
-/// The bool form is the same shape minus the `IsPattern` op.
+/// `if cond [is Pat] { then } else { els }`, compiled to jumps. The `is` form
+/// wraps the branch in a fresh child scope so the pattern's payload binding
+/// can't leak; the bool form needs no scope — `then`/`els` are always blocks,
+/// which open their own. Branch bodies (block or nested `if`) self-scope, so the
+/// else needs no wrapper either.
 fn compile_if(
     cond: &Expr,
-    pattern: Option<&crate::ast::Pattern>,
+    pattern: Option<&Pattern>,
     then: &Expr,
     els: Option<&Expr>,
     chunk: &mut Chunk,
 ) {
     compile(cond, chunk);
-    chunk.ops.push(Op::PushChild);
     if let Some(pattern) = pattern {
+        chunk.ops.push(Op::PushChild);
         // Match the scrutinee, binding its payload into the fresh scope, and
         // replace it on the stack with the Bool test result.
         chunk.ops.push(Op::IsPattern(Box::new(pattern.clone())));
@@ -116,26 +117,22 @@ fn compile_if(
     chunk.ops.push(Op::JumpIfFalse(0));
     let test = chunk.ops.len() - 1;
     compile(then, chunk);
-    chunk.ops.push(Op::PopScope);
+    if pattern.is_some() {
+        chunk.ops.push(Op::PopScope);
+    }
     chunk.ops.push(Op::Jump(0));
     let end_jump = chunk.ops.len() - 1;
     let else_start = chunk.ops.len();
-    chunk.ops.push(Op::PopScope); // not taken: close the branch scope
-    compile_else(els, chunk);
+    if pattern.is_some() {
+        chunk.ops.push(Op::PopScope); // not taken: close the branch scope
+    }
+    match els {
+        Some(branch) => compile(branch, chunk),
+        None => chunk.ops.push(Op::Push(Value::Unit)),
+    }
     let end = chunk.ops.len();
     patch(chunk, test, else_start);
     patch(chunk, end_jump, end);
-}
-
-fn compile_else(els: Option<&Expr>, chunk: &mut Chunk) {
-    match els {
-        Some(branch) => {
-            chunk.ops.push(Op::PushChild);
-            compile(branch, chunk);
-            chunk.ops.push(Op::PopScope);
-        }
-        None => chunk.ops.push(Op::Push(Value::Unit)),
-    }
 }
 
 /// A `{ … }` block: statements separated by `Pop`, last is the value, bindings

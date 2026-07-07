@@ -6,7 +6,6 @@ use std::rc::Rc;
 use crate::eval::Env;
 use crate::eval::NativeFn;
 use crate::eval::Value;
-use crate::eval::boolean;
 
 /// Install every builtin into `env`.
 pub fn install(env: &Env) {
@@ -50,7 +49,7 @@ fn len(arg: Value) -> anyhow::Result<Value> {
 }
 
 fn empty(arg: Value) -> anyhow::Result<Value> {
-    Ok(boolean(as_list(&arg)?.is_empty()))
+    Ok(crate::eval::boolean(as_list(&arg)?.is_empty()))
 }
 
 fn first(arg: Value) -> anyhow::Result<Value> {
@@ -75,9 +74,10 @@ fn prepend(arg: Value) -> anyhow::Result<Value> {
     let [(_, element), (_, list)] = members.as_slice() else {
         anyhow::bail!("prepend expects exactly two arguments");
     };
-    let mut out = Vec::with_capacity(as_list(list)?.len() + 1);
+    let tail = as_list(list)?;
+    let mut out = Vec::with_capacity(tail.len() + 1);
     out.push(element.clone());
-    out.extend(as_list(list)?.iter().cloned());
+    out.extend(tail.iter().cloned());
     Ok(Value::List(Rc::new(out)))
 }
 
@@ -94,10 +94,10 @@ fn print(arg: Value) -> anyhow::Result<Value> {
 /// Render a value to its `Str` form. A string renders to itself (no quotes),
 /// matching `print`; structured values use Display.
 fn show(arg: Value) -> anyhow::Result<Value> {
-    match arg {
-        Value::Str(text) => Ok(Value::Str(text)),
-        other => Ok(Value::Str(format!("{other}"))),
-    }
+    Ok(Value::Str(match arg {
+        Value::Str(text) => text,
+        other => format!("{other}"),
+    }))
 }
 
 /// Split a string into a list of single-character strings.
@@ -133,13 +133,11 @@ fn size(arg: Value) -> anyhow::Result<Value> {
 /// `split(text, sep)` — split `text` on each occurrence of `sep`, yielding a
 /// list of the pieces. An empty separator splits into single characters.
 fn split(arg: Value) -> anyhow::Result<Value> {
-    let (Value::Str(text), Value::Str(sep)) = two_strs(&arg, "split")? else {
-        unreachable!("two_strs guarantees two strings")
-    };
+    let (text, sep) = two_strs(&arg, "split")?;
     let pieces: Vec<Value> = if sep.is_empty() {
         text.chars().map(|ch| Value::Str(ch.to_string())).collect()
     } else {
-        text.split(sep.as_str())
+        text.split(sep)
             .map(|piece| Value::Str(piece.to_string()))
             .collect()
     };
@@ -206,16 +204,13 @@ fn read_file(arg: Value) -> anyhow::Result<Value> {
 }
 
 /// Destructure a two-argument record of strings, for binary string builtins.
-fn two_strs<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Value)> {
+fn two_strs<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a str, &'a str)> {
     let Value::Record(members) = arg else {
         anyhow::bail!("{name} expects two string arguments, found {arg}");
     };
-    let [(_, a), (_, b)] = members.as_slice() else {
-        anyhow::bail!("{name} expects exactly two arguments");
+    let [(_, Value::Str(a)), (_, Value::Str(b))] = members.as_slice() else {
+        anyhow::bail!("{name} expects exactly two strings, found {arg}");
     };
-    if !matches!((a, b), (Value::Str(_), Value::Str(_))) {
-        anyhow::bail!("{name} expects two strings, found {arg}");
-    }
     Ok((a, b))
 }
 
@@ -266,7 +261,7 @@ fn map_get(arg: Value) -> anyhow::Result<Value> {
 /// `has(m, k)` — whether key `k` is present.
 fn map_has(arg: Value) -> anyhow::Result<Value> {
     let (map, key) = two_args(&arg, "has")?;
-    Ok(boolean(
+    Ok(crate::eval::boolean(
         as_map(map)?
             .iter()
             .any(|(k, _)| crate::eval::value_eq(k, key)),
@@ -310,7 +305,8 @@ fn two_args<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Va
 }
 
 /// The PascalCase type name of a value, as a constructor — uniform with user
-/// types: `Int`, `Str`, `Char`, `Unit`, `List`, `Record`, `Fn`, or a sum's tag.
+/// types: `Int`, `Float`, `Str`, `Char`, `Unit`, `List`, `Map`, `Record`, `Fn`,
+/// `Module`, `Type`, or a sum value's own tag.
 fn kind(arg: Value) -> anyhow::Result<Value> {
     let name = match &arg {
         Value::Int(_) => "Int",

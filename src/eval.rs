@@ -116,13 +116,8 @@ struct Ctx {
     tail_tags: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
-/// Maximum call nesting before bailing with a recursion error rather than
-/// overflowing the native stack. The tree-walker recurses in Rust per al call,
-/// so the ceiling must sit comfortably *below* where the interpreter thread's
-/// stack (see `STACK_SIZE` in main) actually overflows — measured at ~99k
-/// frames, so 50k leaves wide headroom. Both backends honor this constant, so
-/// they hit the guard identically; the VM uses a heap scope stack but shares
-/// the limit for parity. Still far deeper than any real al recursion.
+/// Maximum call nesting before bailing rather than overflowing the native
+/// stack. Both backends share this constant so they hit the guard identically.
 const MAX_DEPTH: usize = 50_000;
 
 /// Increments call depth on entry and decrements on drop, so the count is
@@ -335,13 +330,6 @@ impl Env {
         None
     }
 
-    /// Resolve a name against the directory chain: the current file's directory,
-    /// then each ancestor up to and including the project root — the directory
-    /// analogue of the lexical scope chain. Both sibling `.al` files and
-    /// subdirectories resolve at every level *within the project*, so a project
-    /// freely organizes its own code into folders (`lex/`, `parse/`). External
-    /// pods like `std` live *outside* the project tree and are reached only via
-    /// the prelude — al stays dumb about dependencies, not about its own code.
     /// Register a sum's tail (last) variant — the `try` exit case. Idempotent.
     pub(crate) fn register_tail(&self, tag: &str) {
         self.ctx.tail_tags.borrow_mut().insert(tag.to_string());
@@ -378,6 +366,13 @@ impl Env {
         Ok(CallGuard(self.clone()))
     }
 
+    /// Resolve a name against the directory chain: the current file's directory,
+    /// then each ancestor up to and including the project root — the directory
+    /// analogue of the lexical scope chain. Both sibling `.al` files and
+    /// subdirectories resolve at every level *within the project*, so a project
+    /// freely organizes its own code into folders (`lex/`, `parse/`). External
+    /// pods like `std` live *outside* the project tree and are reached only via
+    /// the prelude — al stays dumb about dependencies, not about its own code.
     pub(crate) fn resolve_ambient(&self, name: &str) -> anyhow::Result<Option<Value>> {
         let root = self.ctx.root_dir.borrow().clone();
         let mut dir: &std::path::Path = &self.dir;
@@ -487,7 +482,7 @@ impl Drop for LoadGuard<'_> {
 /// the same name pushes a new frame that earlier closures never see — closures
 /// capture by value. Returns the final value and the resulting scope (the REPL
 /// and prelude thread this across calls so their bindings persist).
-pub fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
+pub(crate) fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
     let (flow, scope) = eval_program_flow(stmts, env)?;
     let value = match flow {
         Flow::Value(value) | Flow::Propagate(value) => value,
@@ -504,12 +499,8 @@ fn eval_program_flow(stmts: &[Expr], env: &Env) -> anyhow::Result<(Flow, Env)> {
     for stmt in stmts {
         match stmt {
             Expr::Bind(name, _annotation, value_expr) => {
-                // Distinct names accumulate in one frame, so sibling bindings
-                // see each other (mutual recursion) via the shared scope a
-                // closure captures. Rebinding a name already in this frame
-                // pushes a fresh frame, so earlier closures keep the old value
-                // (capture-by-value). The name is set *before* evaluating its
-                // own value so self-recursion resolves.
+                // Rebinding a name forks a frame so earlier closures keep the old
+                // value (capture-by-value); set before eval so recursion resolves.
                 if current.has_local(name) {
                     current = current.child();
                 }
@@ -550,9 +541,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
         // can resolve and thread the trait dictionaries. A non-closure inner
         // (unusual) just evaluates transparently.
         Expr::Bound(value, bounds) => match value!(eval(value, env)) {
-            Value::Closure(arms, captured) => {
-                Value::Bounded(arms, captured, Rc::new(bounds.clone()))
-            }
+            Value::Closure(arm, captured) => Value::Bounded(arm, captured, Rc::new(bounds.clone())),
             other => other,
         },
         Expr::Unit => Value::Unit,
@@ -663,7 +652,10 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             let arg = value!(eval(arg, env));
             return apply(head, arg);
         }
-        Expr::Dot(recv, rhs) => return eval_dot(recv, rhs, env),
+        Expr::Dot(recv, rhs) => {
+            let receiver = value!(eval(recv, env));
+            return dot_value(receiver, rhs, env);
+        }
         Expr::Try(inner) => {
             let value = value!(eval(inner, env));
             return eval_try(value, env);
@@ -911,9 +903,8 @@ fn eval_if(
     }
 }
 
-/// `recv . rhs` — project a record member or a directory child by name;
-/// otherwise reverse-apply (`recv` becomes the argument to `rhs`).
-/// Project record member `name`, for the record-call path of UFCS.
+/// Project a labeled field `name` from a record; `None` if the receiver is not
+/// a record or the field is absent.
 pub(crate) fn project_member(receiver: &Value, name: &str) -> Option<Value> {
     match receiver {
         Value::Record(members) => members
@@ -936,14 +927,8 @@ pub(crate) fn prepend_arg(receiver: Value, arg: Value) -> Value {
     }
 }
 
-fn eval_dot(recv: &Expr, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
-    let receiver = value!(eval(recv, env));
-    dot_value(receiver, rhs, env)
-}
-
-/// `recv . rhs` with the receiver already evaluated: positional/labeled
-/// projection, module-child resolution, else reverse-apply (`rhs(recv)`). Shared
-/// by the tree-walker (`eval_dot`) and the VM (`Op::Dot`).
+/// `recv . rhs`: positional/labeled projection, module-child resolution, else
+/// reverse-apply (`rhs(recv)`).
 fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     // `record.0` / `record.1` — positional projection by index.
     if let Expr::Int(index) = rhs
@@ -989,10 +974,9 @@ fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     apply(value!(eval(rhs, env)), receiver)
 }
 
-/// `recv.member(arg)` with `recv` and `arg` already evaluated: module member
 /// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; a
 /// PascalCase name with no binding falls back to a bare constructor. Used by
-/// UFCS dispatch (the method name) and the VM's `LoadVar`/`LoadTag` share this.
+/// UFCS dispatch and the VM's `Op::Load`.
 pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
     if let Some(value) = env.get(name) {
         return Ok(value);

@@ -37,13 +37,19 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
         match &ops[ip] {
             Op::Push(value) => stack.push(value.clone()),
             Op::Sum(tags) => stack.push(make_sum(tags, env)),
-            Op::LoadVar(name) | Op::LoadTag(name) => stack.push(eval::resolve_name(name, env)?),
-            Op::Closure(arms) => stack.push(make_closure(arms, env)?),
+            Op::Load(name) => stack.push(eval::resolve_name(name, env)?),
+            Op::Closure(arm) => {
+                let closure_env = match &arm.captures {
+                    Some(names) => env.restricted(names)?,
+                    None => env.clone(),
+                };
+                stack.push(Value::Closure(Rc::clone(arm), closure_env));
+            }
             Op::Bound(bounds) => {
                 let closure = stack.pop().expect("bound underflow");
                 stack.push(match closure {
-                    Value::Closure(arms, captured) => {
-                        Value::Bounded(arms, captured, Rc::new(bounds.clone()))
+                    Value::Closure(arm, captured) => {
+                        Value::Bounded(arm, captured, Rc::new(bounds.clone()))
                     }
                     other => other,
                 });
@@ -138,8 +144,6 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
 }
 
 fn make_sum(tags: &[String], env: &Env) -> Value {
-    // Declaring a sum binds each variant as a constructor in scope and registers
-    // the tail (its `try` exit case); the sum value is the set of tags.
     for tag in tags {
         env.set(tag.clone(), Value::Ctor(tag.clone()));
     }
@@ -149,19 +153,10 @@ fn make_sum(tags: &[String], env: &Env) -> Value {
     Value::Sum(tags.to_vec())
 }
 
-fn make_closure(arm: &Rc<Arm>, env: &Env) -> anyhow::Result<Value> {
-    let closure_env = match &arm.captures {
-        Some(names) => env.restricted(names)?,
-        None => env.clone(),
-    };
-    Ok(Value::Closure(Rc::clone(arm), closure_env))
-}
-
-/// The VM's function-call boundary. A closure runs its matched arm's body *on
-/// the VM* (compile + `exec` via `run_expr`), so recursion and nested calls stay
-/// in bytecode rather than dropping back to the tree-walker. Natives and
-/// constructors apply directly. An early-exit from the body becomes the call's
-/// value.
+/// The VM's function-call boundary. A closure runs its body *on the VM* (via
+/// `run_expr`), so recursion and nested calls stay in bytecode rather than
+/// dropping back to the tree-walker; natives and constructors apply directly. An
+/// early-exit from the body becomes the call's value.
 fn vm_apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
@@ -170,8 +165,7 @@ fn vm_apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
         Value::Bounded(arm, captured, bounds) => {
             run_vm_closure(&arm, arg, &captured, Some(&bounds))
         }
-        // Applying a record of handlers to a sum value is a match (see `eval::apply`);
-        // the handler runs on the tree-walker, matching its dispatch semantics.
+        // record-as-match; delegated to eval::apply
         Value::Record(_) => eval::apply(head, arg),
         other => anyhow::bail!("cannot call {other} — not a function"),
     }
