@@ -23,8 +23,7 @@ bound function to annotate its parameters *and* its return type** (via trailing
 body ascription, `-> body: Ret`). There is no loose mode — full annotation is
 the law, not an opt-in; later we may *relax* rules via config (a `clippy.toml`
 analogue), never loosen the default. Anonymous lambdas are exempt (types obvious
-from context, like Rust closures vs `fn` items); a multi-arm match value (`area
-= (r: Circle -> …, …)`) has no param list and is exempt. Bindings never *need* a
+from context, like Rust closures vs `fn` items). Bindings never *need* a
 left-hand type — the right-hand expression fully qualifies itself inline (`x =
 5: Int`), so the type lives with the value, not the name.
 
@@ -87,10 +86,10 @@ shorthand:
 
 ```
 math = {
-  helper = n: Int -> n + 1          // private — not exported
-  double = n: Int -> helper(n) * 2
-  quad   = n: Int -> double(double(n))
-  double, quad                       // public surface (shorthand)
+  helper = (n: Int) -> n + 1          // private — not exported
+  double = (n: Int) -> helper(n) * 2
+  quad   = (n: Int) -> double(double(n))
+  double, quad                        // public surface (shorthand)
 }
 math.double(10)   // 20
 math.quad(3)      // 18
@@ -273,12 +272,12 @@ explicit dictionary passing), and it works in al **today** — see
 `examples/traits`:
 
 ```
-int_show  = (show: (n) -> "Int(" + show(n) + ")")   // an impl = a record value
+int_show  = (show = (n) -> "Int(" + show(n) + ")")   // an impl = a record value
 display   = (dict, x) -> dict.show(x)                // generic over the dict
 display(int_show, 42)                                // "Int(42)"
 
-int_ord = (lt: (a, b) -> a < b, eq: (a, b) -> a == b)
-min_by  = (ord, a, b) -> ord.lt(a, b).(True -> a, False -> b)
+int_ord = (lt = (a, b) -> a < b, eq = (a, b) -> a == b)
+min_by  = (ord, a, b) -> ord.lt(a, b).(true = _ -> a, false = _ -> b)
 min_by(int_ord, 9, 4)                                // 4
 ```
 
@@ -414,35 +413,30 @@ because eager evaluation already orders the effects.
 - **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
   `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
   needed — they are plain natives.
-- **Typed sum payloads (DONE).** `Result = Ok(a) | Err(e)`; `try` infers the
+- **Typed sum payloads (DONE).** `Result = ok: t | err: e`; `try` infers the
   unwrapped head-payload type. The *parameterized* form `Result(t, e) = …` (an
   LHS type-function) is still future.
 - Still wanted: stdin/`write_file`, string interpolation, int↔float conversion.
 - `.=` mutation (`x .= increment`) — the `op=` rule applied to `.`.
 - Existential unpacking — eliminate `exists a, …`.
-- Sum-type enforcement — make `Shape = Circle | Square` actually constrain
-  construction/match (gateway to the type layer).
+- Sum-type enforcement — make `Shape = circle: Int | square: Int` actually
+  constrain construction/match (gateway to the type layer).
 - **Lists: primitive `[]` vs ADT.** `[a, b, c]` is currently a built-in
   primitive (added pragmatically so the prelude's map/filter/fold had a
   collection). The cohesive, al-native alternative is a recursive sum —
-  `List(a) = Nil | Cons(a, List(a))` — with `[...]` as sugar. Decide whether
+  `List(a) = nil | cons: (a, List(a))` — with `[...]` as sugar. Decide whether
   lists stay primitive or become an ADT once sum types are enforced. The
   algebra argues for ADT; pragmatism argued for the primitive.
-- Match is type-dispatch (DONE, dynamic form): an arm annotation `n: Circle`
-  dispatches on a tagged value's constructor (binding its payload); against a
-  primitive the annotation is an ignored type hint that always matches. This
-  unifies typed params (`n: Int -> ...`) and tag-match arms (`r: Circle ->
-  ...`) into one construct. When types land, the annotation becomes enforced.
 
 ## Known issues (from adversarial review)
 
 Confirmed but deferred, mostly to the type layer:
 
-- **Constructor tags are global strings — no nominal scoping.** `Ok`, `Err`,
-  `True`, `Some` collide across unrelated sums; a `True`-tagged value matches a
-  `True ->` arm regardless of which sum it "belongs" to, and a nullary tag arm
-  matches a same-named *payload-carrying* value. Needs the type layer to scope
-  constructors to their declared sum.
+- **Constructor tags are global strings — no nominal scoping.** `ok`, `err`,
+  `true`, `some` collide across unrelated sums; a `true`-tagged value matches a
+  `true = …` handler regardless of which sum it "belongs" to, and a nullary tag
+  handler matches a same-named payload-carrying value. Needs the type layer to
+  scope constructors to their declaring sum.
 - **Multi-param destructuring is positional, ignores labels.** `(a, b) ->`
   applied to `(b: 2, a: 1)` binds `a=2, b=1`. Acceptable while products are
   positional tuples at call sites; revisit if record-style argument passing is

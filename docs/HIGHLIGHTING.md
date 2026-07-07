@@ -18,7 +18,8 @@ Sublime consume it directly. GitHub Linguist uses it for `.al` detection and
 coloring on github.com. Fast to write, limited in expressiveness — no
 context, no parse tree, patterns fire independently on each line. Enough for
 a small regular-ish language like al where the interesting distinctions
-(PascalCase → type, snake_case → value) are detectable by regex.
+(PascalCase → type name, snake_case → value/constructor) are detectable by
+regex.
 
 **tree-sitter** is a separate parser (written in `grammar.js`, compiled to C)
 that produces a concrete syntax tree incrementally. The `highlights.scm` file
@@ -57,17 +58,10 @@ sync.
 File: `editors/vscode/syntaxes/al.tmLanguage.json`
 
 The key al-specific pattern: any identifier starting with an uppercase letter
-is a type/constructor (`entity.name.type.al`); any starting with lowercase or
-`_` is a value/variable (`variable.other.al`). This maps directly to the
-parser's `atom` rule:
-
-```rust
-// parser.rs atom()
-Tok::Ident(name) => Ok(match name.chars().next() {
-    Some(first) if first.is_uppercase() => Expr::Tag(name),
-    _ => Expr::Var(name),
-}),
-```
+is a type or sum-type name (`entity.name.type.al`); any starting with lowercase
+or `_` is a value, variable, or constructor (`variable.other.al`). PascalCase
+is reserved for types; variant constructors (`ok`, `err`, `some`, `none`,
+`true`, `false`) are lowercase values.
 
 The full grammar skeleton:
 
@@ -102,9 +96,8 @@ The full grammar skeleton:
       "match": "\\b[0-9]+\\b"
     },
     "keyword": {
-      "comment": "Reserved words — none implemented yet, but scoped for future use.",
       "name": "keyword.control.al",
-      "match": "\\b(pub|prv|async|const)\\b"
+      "match": "\\b(pub|prv|async|const|if|else|is|ret|try)\\b"
     },
     "operator": {
       "patterns": [
@@ -139,12 +132,12 @@ The full grammar skeleton:
       ]
     },
     "type_ident": {
-      "comment": "PascalCase identifier — type, constructor, or tag.",
+      "comment": "PascalCase identifier — type or sum-type name.",
       "name": "entity.name.type.al",
       "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
     },
     "variable": {
-      "comment": "snake_case identifier — value or binder.",
+      "comment": "snake_case identifier — value, binder, or variant constructor.",
       "name": "variable.other.al",
       "match": "\\b[a-z_][A-Za-z0-9_]*\\b"
     }
@@ -159,10 +152,10 @@ The full grammar skeleton:
 | `comment.line.double-slash.al` | `// ...` |
 | `string.quoted.double.al` | `"..."` |
 | `constant.numeric.integer.al` | `0`–`9` runs |
-| `keyword.control.al` | `pub prv async const` (reserved, unimplemented) |
-| `keyword.operator.arrow.al` | `->` (lambda + match-arm separator) |
+| `keyword.control.al` | `if else is ret try pub prv async const` |
+| `keyword.operator.arrow.al` | `->` (lambda separator) |
 | `keyword.operator.comparison.al` | `== < >` |
-| `keyword.operator.assignment.al` | `=` (binding) |
+| `keyword.operator.assignment.al` | `=` (binding + record field) |
 | `keyword.operator.arithmetic.al` | `+ - * / % ^` |
 | `keyword.operator.type.al` | `\|` (sum former), `,` (product former) |
 | `keyword.operator.annotation.al` | `:` (type annotation + record field) |
@@ -188,8 +181,9 @@ grammar independently of `parser.rs`. This is the primary maintenance cost.
 
 ### `grammar.js` skeleton
 
-The precedence levels map directly from `parser.rs`'s comment:
-`= < , < | < == < > < + - < * / % < ^ < application/. < atom`
+The precedence levels match `parser.rs`:
+`binding =` < `&` (bounds) < `:` (ascription) < `|` (sum) < `,` (record)
+< `== < >` < `+ -` < `* / %` < `^` < unary `-` < application & `.` < atom
 
 tree-sitter uses numeric precedences; higher = tighter binding.
 
@@ -198,120 +192,232 @@ tree-sitter uses numeric precedences; higher = tighter binding.
 module.exports = grammar({
   name: 'al',
 
-  extras: $ => [/\s/, $.comment],
+  extras: $ => [/[ \t\r]+/, $.comment],
 
-  // Newlines act as separators at top-level and inside `{}` but are
-  // insignificant inside `()` and `[]`. tree-sitter handles this via
-  // the `supertypes` / `word` rules; simplest approach: treat newlines
-  // as whitespace (extras) and let the grammar be newline-insensitive
-  // for highlighting purposes. Statement separation is semantic, not
-  // required for accurate highlighting.
   word: $ => $.identifier,
 
-  rules: {
-    source_file: $ => repeat($._statement),
+  conflicts: $ => [
+    [$.field, $.paren_expr],
+    [$.record_expr],
+    [$.field],
+    [$.param, $._atom],
+    [$.binding, $._atom],
+    [$.capture_group, $.list],
+    [$.capture_group, $._atom],
+  ],
 
-    _statement: $ => choice(
-      $.binding,
+  rules: {
+    source_file: $ => seq(
+      repeat($._sep),
+      optional(seq(
+        $._statement,
+        repeat(seq(repeat1($._sep), $._statement)),
+        repeat($._sep),
+      )),
+    ),
+
+    _sep: $ => /[\n;]+/,
+    _nl: $ => /[\n\r]+/,
+
+    _statement: $ => choice($.binding, $._top_expr),
+
+    _top_expr: $ => choice(
+      $.record_expr,
       $._expr,
     ),
 
-    // `ident (: type)? = expr`
+    // `name (: type)? = value`
+    // Name is snake_case (value) or PascalCase (type / sum declaration).
     binding: $ => seq(
-      field('name', $.identifier),
-      optional(seq(':', $._type_expr)),
+      field('name', choice($.identifier, $.type_identifier)),
+      optional(seq(':', field('type', $._type))),
       '=',
-      field('value', $._expr),
+      field('value', $.bounded_value),
     ),
 
-    _type_expr: $ => $._expr, // types are expressions in al
+    // A binding value with an optional trailing constraint clause
+    // `value & a: Ord, b: Show`.
+    bounded_value: $ => seq(
+      field('value', $._top_expr),
+      optional(seq('&', sepBy1(',', $.constraint))),
+    ),
+
+    constraint: $ => seq(
+      field('var', $.identifier),
+      ':',
+      field('trait', $.type_identifier),
+    ),
 
     _expr: $ => choice(
-      $.sum_expr,
-      $.lambda,
+      $.ascribe_expr,
+      $.sum_type_expr,
       $.binary_expr,
       $.unary_expr,
       $.application,
       $.dot_expr,
+      $.if_expr,
+      $.ret_expr,
+      $.try_expr,
+      $.lambda_expr,
       $._atom,
     ),
 
-    // `A | B | C`
-    sum_expr: $ => prec.left(1, seq(
-      $._expr,
-      repeat1(seq('|', $._expr)),
+    // `value : Type` — trailing ascription.
+    ascribe_expr: $ => prec.left(1, seq(
+      field('value', $._expr), ':', field('type', $._type),
     )),
 
-    // `pat -> body` or `a, b -> body` (comma-separated arms inside parens)
-    lambda: $ => prec.right(2, seq(
-      $.pattern,
-      '->',
-      $._expr,
-    )),
-
-    pattern: $ => choice(
-      // `n -> body`  (catch-all binder)
-      $.identifier,
-      // `x: Tag -> body`  (payload-binding arm)
-      seq($.identifier, ':', $.type_identifier),
-      // `Tag -> body`  (nullary tag arm)
-      $.type_identifier,
-    ),
+    sum_type_expr: $ => prec.left(4, seq($._expr, '|', $._expr)),
 
     binary_expr: $ => choice(
-      // comparison: prec 3
-      prec.left(3, seq($._expr, choice('==', '<', '>'), $._expr)),
-      // additive: prec 4
-      prec.left(4, seq($._expr, choice('+', '-'), $._expr)),
-      // multiplicative: prec 5
-      prec.left(5, seq($._expr, choice('*', '/', '%'), $._expr)),
-      // exponentiation: prec 6, right-associative
-      prec.right(6, seq($._expr, '^', $._expr)),
+      prec.left(5, seq(field('left', $._expr), field('op', choice('==', '<', '>')), field('right', $._expr))),
+      prec.left(6, seq(field('left', $._expr), field('op', choice('+', '-')), field('right', $._expr))),
+      prec.left(7, seq(field('left', $._expr), field('op', choice('*', '/', '%')), field('right', $._expr))),
+      prec.right(8, seq(field('left', $._expr), field('op', '^'), field('right', $._expr))),
     ),
 
-    unary_expr: $ => prec(7, seq('-', $._expr)),
+    unary_expr: $ => prec.right(9, seq('-', field('operand', $._expr))),
 
-    // application: `f x`  (juxtaposition, tightest non-atom)
-    application: $ => prec.left(8, seq($._expr, $._atom)),
+    // `f x` — juxtaposition. Block args are excluded to keep `if cond { }` unambiguous.
+    application: $ => prec.left(10, seq(
+      field('function', $._expr),
+      field('argument', $._arg_atom),
+    )),
 
-    // `.` projection / reverse-apply: same level as application
-    dot_expr: $ => prec.left(8, seq($._expr, '.', $._expr)),
+    _arg_atom: $ => choice(
+      $.integer, $.string, $.unit, $.list, $.paren_expr,
+      $.type_identifier, $.identifier,
+    ),
+
+    dot_expr: $ => prec.left(10, seq(
+      field('object', $._expr), '.', field('field', $._expr),
+    )),
+
+    // `if cond { … }`, `if scrut is variant(binder) { … }`, with `else if` /
+    // `else { … }`.
+    if_expr: $ => prec.right(2, seq(
+      'if',
+      field('cond', $._expr),
+      optional(seq('is', field('pattern', $.variant_pattern))),
+      field('then', $.block),
+      optional(seq('else', field('else', choice($.if_expr, $.block)))),
+    )),
+
+    ret_expr: $ => prec.right(2, seq('ret', field('value', $._expr))),
+    try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
+
+    // `some(v)` — variant with payload binding; bare `none` binds nothing.
+    // The tag is a lowercase identifier (variant labels are values).
+    variant_pattern: $ => seq(
+      field('tag', $.identifier),
+      optional(seq('(', field('bind', $.identifier), ')')),
+    ),
+
+    // A lambda: optional capture group, then a single bound name or a
+    // parenthesized param list, then `-> body`.
+    // There is no pattern dispatch in a lambda — dispatch is application of
+    // a record of handler lambdas to a sum value (see docs/SUMS.md).
+    lambda_expr: $ => prec.right(2, seq(
+      optional(field('captures', $.capture_group)),
+      field('params', choice($.identifier, $.param_list)),
+      '->',
+      field('body', $._expr),
+    )),
+
+    capture_group: $ => seq('[', optional(sepBy1(',', $.identifier)), ']'),
+
+    param_list: $ => seq('(', optional(sepBy1(',', $.param)), ')'),
+
+    param: $ => choice(
+      seq(field('name', $.identifier), ':', field('type', $._type)),
+      field('name', $.identifier),
+    ),
+
+    _type: $ => choice(
+      $.function_type, $.type_application, $.type_identifier,
+      $.identifier, $.record_type, $.paren_type,
+    ),
+
+    function_type: $ => prec.right(seq(
+      field('param', choice($.type_application, $.type_identifier, $.identifier, $.paren_type)),
+      '->',
+      field('result', $._type),
+    )),
+
+    type_application: $ => prec(1, seq(
+      field('constructor', $.type_identifier),
+      '(',
+      sepBy1(',', $._type),
+      ')',
+    )),
+
+    record_type: $ => seq('(', sepBy1(',', $.type_field), ')'),
+
+    type_field: $ => seq(field('label', $.identifier), ':', field('type', $._type)),
+
+    paren_type: $ => seq('(', $._type, ')'),
+
+    // A match is a record whose fields are handler lambdas — no dedicated rule.
+    // `(ok = v -> …, err = e -> …)` is a plain record_expr.
+    record_expr: $ => seq(
+      $.field,
+      repeat1(seq(repeat($._nl), ',', repeat($._nl), $.field)),
+    ),
+
+    field: $ => choice(
+      seq(field('label', $.identifier), '=', field('value', $._expr)),
+      field('value', $._expr),
+    ),
 
     _atom: $ => choice(
-      $.integer,
-      $.string,
-      $.unit,
-      $.list,
-      $.block,
-      $.paren_expr,
-      $.type_identifier,
-      $.identifier,
+      $.integer, $.string, $.unit, $.list, $.block,
+      $.paren_expr, $.type_identifier, $.identifier,
     ),
-
-    paren_expr: $ => seq('(', $._expr, ')'),
-
-    block: $ => seq('{', repeat($._statement), '}'),
-
-    list: $ => seq('[', commaSep($._expr), ']'),
 
     unit: $ => seq('(', ')'),
 
+    paren_expr: $ => seq(
+      '(',
+      repeat($._nl),
+      choice($.record_expr, $._expr),
+      repeat($._nl),
+      ')',
+    ),
+
+    block: $ => seq(
+      '{',
+      repeat($._sep),
+      optional(seq(
+        $._statement,
+        repeat(seq(repeat1($._sep), $._statement)),
+        repeat($._sep),
+      )),
+      '}',
+    ),
+
+    list: $ => seq(
+      '[',
+      repeat($._nl),
+      optional(seq(
+        $._expr,
+        repeat(seq(repeat($._nl), ',', repeat($._nl), $._expr)),
+        repeat($._nl),
+      )),
+      ']',
+    ),
+
     integer: $ => /[0-9]+/,
-
-    string: $ => seq('"', /[^"]*/, '"'),
-
-    // PascalCase: type, tag, constructor
+    string: $ => /"[^"]*"/,
+    // PascalCase: type names and sum-type names only.
     type_identifier: $ => /[A-Z][A-Za-z0-9_]*/,
-
-    // snake_case: value, binder
+    // snake_case: values, binders, and variant constructors.
     identifier: $ => /[a-z_][A-Za-z0-9_]*/,
-
-    comment: $ => /\/\/.*/,
+    comment: $ => /\/\/[^\n]*/,
   },
 });
 
-function commaSep(rule) {
-  return optional(seq(rule, repeat(seq(',', rule))));
+function sepBy1(sep, rule) {
+  return seq(rule, repeat(seq(sep, rule)));
 }
 ```
 
@@ -321,36 +427,66 @@ function commaSep(rule) {
 ; editors/tree-sitter-al/queries/highlights.scm
 
 (comment) @comment
-
 (string) @string
-
 (integer) @number
-
 (unit) @constant.builtin
 
-; PascalCase = type / constructor / tag
+; PascalCase: types and sum-type names (constructors are lowercase values)
 (type_identifier) @type
 
-; binding lhs is a definition site
-(binding name: (identifier) @variable.definition)
-
-; lambda pattern binder
-(pattern (identifier) @variable.parameter)
-
-; catch-all: any other identifier is a variable reference
+; ── identifier roles (catch-all first; specific roles override) ──────
 (identifier) @variable
+(binding name: (identifier) @variable)
+; function and type parameters
+(param name: (identifier) @variable.parameter)
+(lambda_expr params: (identifier) @variable.parameter)
+; record fields and trait-dictionary entries are properties
+(field label: (identifier) @property)
+(type_field label: (identifier) @property)
+; a lowercase type variable in a constraint reads as a parameter
+(constraint var: (identifier) @variable.parameter)
+; a call head `foo(...)` reads as a function
+(application function: (identifier) @function)
+; the constructor of an applied type, `List` in `List(a)`
+(type_application constructor: (type_identifier) @type)
 
-; operators
-["+" "-" "*" "/" "%" "^"] @operator
-["==" "<" ">"] @operator
-["|" ","] @operator
-["->" "=" ":" "."] @operator
+; ── operators ────────────────────────────────────────────────────────
+["+" "-" "*" "/" "%" "^" "==" "<" ">"] @operator
+; type algebra
+["->" "|" ":" "&"] @keyword
+[","] @punctuation.delimiter
+["=" "."] @operator
 
-; reserved keywords (unimplemented, but lex as identifiers currently)
-; when they become tokens, add: (keyword) @keyword
+; ── bracket families ─────────────────────────────────────────────────
+["(" ")"] @operator
+["[" "]"] @type
+["{" "}"] @function
+
+; ── control-flow keywords ────────────────────────────────────────────
+["if" "else" "is" "ret" "try"] @keyword.control
+; the variant tag and payload binder in `if x is some(v)`
+(variant_pattern tag: (identifier) @constructor)
+(variant_pattern bind: (identifier) @variable.parameter)
+
+; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword
   (#match? @keyword "^(pub|prv|async|const)$"))
 ```
+
+### Key grammar nodes
+
+| Node | What it covers |
+|---|---|
+| `binding` | `name (: type)? = value` — top-level and block bindings |
+| `lambda_expr` | `[captures] params -> body`; `params` is `identifier` or `param_list` |
+| `variant_pattern` | `tag` (identifier) + optional `(bind)` — used in `if x is tag(v)` |
+| `record_expr` | Comma-separated `field`s; a match is a `record_expr` whose values are `lambda_expr`s |
+| `if_expr` | `if cond [is variant_pattern] { … } [else …]` |
+| `type_identifier` | PascalCase — types and sum-type names only |
+| `identifier` | snake_case — values, binders, and variant constructors |
+
+There is no `match_arm` or `match_arms_expr` node. A match is structural:
+a `record_expr` eliminated by `.` (dot_expr / application).
 
 ### Maintenance cost
 
@@ -526,7 +662,7 @@ For Neovim without tree-sitter, add `editors/neovim/syntax/al.vim`:
 " editors/neovim/syntax/al.vim
 if exists("b:current_syntax") | finish | endif
 
-syn keyword alKeyword pub prv async const
+syn keyword alKeyword pub prv async const if else is ret try
 syn match alComment "//.*$"
 syn region alString start=+"+ end=+"+
 syn match alNumber "\b[0-9]\+\b"
@@ -590,10 +726,10 @@ pub fn legend() -> SemanticTokensLegend {
             SemanticTokenType::COMMENT,    // 0
             SemanticTokenType::STRING,     // 1
             SemanticTokenType::NUMBER,     // 2
-            SemanticTokenType::TYPE,       // 3  — PascalCase idents
-            SemanticTokenType::VARIABLE,   // 4  — snake_case idents
+            SemanticTokenType::TYPE,       // 3  — PascalCase: types and sum-type names
+            SemanticTokenType::VARIABLE,   // 4  — snake_case: values, binders, constructors
             SemanticTokenType::OPERATOR,   // 5
-            SemanticTokenType::KEYWORD,    // 6  — pub/prv/async/const when added
+            SemanticTokenType::KEYWORD,    // 6  — if/else/is/ret/try + reserved words
             SemanticTokenType::PARAMETER,  // 7  — lambda binders
         ],
         token_modifiers: vec![
@@ -681,10 +817,10 @@ impl LanguageServer for AlLanguageServer {
 **Why this is the right long-term path**: when the type-checker lands, the
 language server can emit *type-informed* semantic tokens — a binder `x` in
 `x: Int = 1` gets `VARIABLE + DEFINITION`; a use-site `x` gets `VARIABLE`;
-`Circle` used as a constructor gets `TYPE`; `Circle` used as a pattern tag
-also gets `TYPE`. None of this is possible from a TextMate or tree-sitter
-grammar without re-implementing type inference. LSP is the only approach that
-scales to the full language.
+`Result` used as a type annotation gets `TYPE`; `ok(5)` has its constructor
+`ok` colored as `VARIABLE` (it is a value). None of this is possible from a
+TextMate or tree-sitter grammar without re-implementing type inference. LSP is
+the only approach that scales to the full language.
 
 **Prerequisite**: extend `lex()` to return source spans (or add a parallel
 `lex_with_positions()` variant). Everything else is wiring.

@@ -250,24 +250,20 @@ impl Checker {
             return;
         };
         for (index, variant) in variants.iter().enumerate() {
-            // A variant is a bare tag (`Circle`) or a tag with a payload type
-            // (`Ok(a)`); pull the tag, and the payload type when present.
-            let (tag, payload) = match variant {
-                Expr::Tag(tag) => (tag, None),
-                Expr::Apply(head, arg) => match head.as_ref() {
-                    Expr::Tag(tag) => (tag, Some(self.type_of_annotation(arg))),
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            if let Some(existing) = self.variant_of.get(tag) {
+            // `ok: t` carries a payload type, bare `true` carries none (Unit).
+            let payload = variant
+                .payload
+                .as_ref()
+                .map(|ann| self.type_of_annotation(ann));
+            if let Some(existing) = self.variant_of.get(&variant.tag) {
                 if existing != name {
                     self.error(format!(
-                        "constructor `{tag}` declared in both `{existing}` and `{name}`"
+                        "constructor `{}` declared in both `{existing}` and `{name}`",
+                        variant.tag
                     ));
                 }
             } else {
-                self.variant_of.insert(tag.clone(), name.clone());
+                self.variant_of.insert(variant.tag.clone(), name.clone());
             }
             // The head (first) variant's payload is what `try` unwraps to.
             if index == 0
@@ -344,52 +340,6 @@ impl Checker {
         }
     }
 
-    /// Warn if a multi-arm match doesn't cover every variant of the sum it
-    /// dispatches on. A catch-all arm (a bare binder or `_` with no tag) or a
-    /// literal-pattern arm makes the match total, so coverage isn't required.
-    /// Only fires when every dispatching arm names a constructor of one sum.
-    fn check_exhaustive(&mut self, arms: &[crate::ast::Arm]) {
-        let mut matched: Vec<String> = Vec::new();
-        for arm in arms {
-            // A single param that is a catch-all (binder, no tag/lit) or a
-            // literal pattern means the match is total — nothing to check.
-            match arm.params.as_slice() {
-                [param] if param.lit.is_some() => return,
-                [param] if param.tag.is_none() && param.bind.is_some() => return,
-                [param] => {
-                    if let Some(tag) = &param.tag {
-                        matched.push(tag.clone());
-                    }
-                }
-                _ => return,
-            }
-        }
-        // All matched tags must belong to one declared sum; otherwise we don't
-        // know the variant set (cross-module / undeclared) — stay gradual.
-        let Some(first) = matched.first() else {
-            return;
-        };
-        let Some(sum) = self.variant_of.get(first).cloned() else {
-            return;
-        };
-        let all: Vec<String> = self
-            .variant_of
-            .iter()
-            .filter(|(_, owner)| **owner == sum)
-            .map(|(tag, _)| tag.clone())
-            .collect();
-        let missing: Vec<String> = all
-            .into_iter()
-            .filter(|tag| !matched.contains(tag))
-            .collect();
-        if !missing.is_empty() {
-            self.error(format!(
-                "match on `{sum}` is not exhaustive — missing: {}",
-                missing.join(", ")
-            ));
-        }
-    }
-
     fn check_stmt(&mut self, stmt: &Expr) {
         match stmt {
             Expr::Bind(name, annotation, value) => {
@@ -421,33 +371,21 @@ impl Checker {
                     }
                     self.bounds.insert(name.clone(), value_bounds.to_vec());
                 }
-                // A bound function must annotate every parameter and its return
-                // type. A single-arm lambda whose param list has a bound name is
-                // a *function* (not a bare match); its body must be ascribed
-                // (`-> body: Ret`).
-                if let Expr::Lambda(arms) = value {
-                    for arm in arms {
-                        for param in &arm.params {
-                            // A param is annotated if it carries a type expression
-                            // (`ann`) — covering `n: Int`, `xs: List(a)`, and a
-                            // function type `f: (a) -> b` — or is a literal pattern.
-                            let typed = param.ann.is_some() || param.lit.is_some();
-                            if let Some(bind) = &param.bind
-                                && !typed
-                            {
-                                self.error(format!(
-                                    "bound function `{name}`: parameter `{bind}` needs a type annotation"
-                                ));
-                            }
+                // A function binding must annotate every parameter and its return
+                // type — al's style law. A lambda with at least one parameter is a
+                // function; its body must be ascribed (`-> body: Ret`).
+                if let Expr::Lambda(arm) = value {
+                    for param in &arm.params {
+                        // A param is annotated if it carries a type expression
+                        // (`ann`) — `n: Int`, `xs: List(a)`, `f: (a) -> b`.
+                        if param.bind != "_" && param.ann.is_none() {
+                            self.error(format!(
+                                "bound function `{name}`: parameter `{}` needs a type annotation",
+                                param.bind
+                            ));
                         }
                     }
-                    // Require a return annotation on a real function (single arm
-                    // with at least one bound param). Multi-arm match values and
-                    // nullary/pattern-only arms are exempt.
-                    if let [arm] = arms.as_slice()
-                        && arm.params.iter().any(|p| p.bind.is_some())
-                        && !matches!(arm.body.as_ref(), Expr::Ascribe(..))
-                    {
+                    if !arm.params.is_empty() && !matches!(arm.body.as_ref(), Expr::Ascribe(..)) {
                         self.error(format!(
                             "bound function `{name}`: needs a return-type annotation (`-> body: Type`)"
                         ));
@@ -491,8 +429,9 @@ impl Checker {
             Expr::Float(_) => Type::Float,
             Expr::Str(_) => Type::Str,
             Expr::Unit => Type::Unit,
-            Expr::Var(name) => self.lookup(name).unwrap_or(Type::Unknown),
-            // A bare/nullary constructor resolves to its declared sum type.
+            // A bound name; a bare/nullary constructor (`none`, `true`) resolves
+            // to its declared sum type when it isn't otherwise bound.
+            Expr::Var(name) => self.lookup(name).unwrap_or_else(|| self.tag_type(name)),
             Expr::Tag(tag) => self.tag_type(tag),
             Expr::Neg(inner) => {
                 let ty = self.infer(inner);
@@ -534,44 +473,19 @@ impl Checker {
                 self.pop_frame();
                 last
             }
-            Expr::Lambda(arms) => {
-                // Every arm's body must agree on a result type — a match that
-                // yields Int on one branch and Str on another is ill-typed.
-                let mut result = Type::Unknown;
-                let mut body_result = Type::Unknown;
-                for arm in arms {
-                    self.push_frame();
-                    let param_ty = self.bind_params(&arm.params);
-                    let body_ty = self.infer(&arm.body);
-                    self.pop_frame();
-                    // Arms must agree on a result type. `Named` brands are
-                    // gradual (a constructor types as its sum, and unrelated
-                    // sums legitimately appear across arms of a wrapper like
-                    // `map_ok`), so only concrete clashes (Int vs Str) are flagged.
-                    let gradual =
-                        |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_) | Type::Named(_));
-                    if gradual(&body_result) {
-                        body_result = body_ty.clone();
-                    } else if !gradual(&body_ty) && !compatible(&body_result, &body_ty) {
-                        self.error(format!(
-                            "match arms disagree on result type: {body_result} vs {body_ty}"
-                        ));
-                    }
-                    // A single-arm lambda is a function with a known shape. A
-                    // multi-arm lambda is a sum eliminator (match).
-                    if arms.len() == 1 {
-                        result = Type::Fn(Box::new(param_ty), Box::new(body_ty));
-                    }
-                }
-                if arms.len() > 1 {
-                    self.check_exhaustive(arms);
-                }
-                result
+            Expr::Lambda(arm) => {
+                self.push_frame();
+                let param_ty = self.bind_params(&arm.params);
+                let body_ty = self.infer(&arm.body);
+                self.pop_frame();
+                Type::Fn(Box::new(param_ty), Box::new(body_ty))
             }
             Expr::Apply(head, arg) => {
                 let arg_ty = self.infer(arg);
-                // Applying a constructor (`Circle(5)`) yields its sum type.
-                if let Expr::Tag(tag) = head.as_ref() {
+                // Applying a constructor (`ok(5)`) yields its sum type.
+                if let Expr::Var(tag) = head.as_ref()
+                    && self.variant_of.contains_key(tag)
+                {
                     return self.tag_type(tag);
                 }
                 match self.infer(head) {
@@ -661,7 +575,7 @@ impl Checker {
                 pattern,
                 then,
                 els,
-            } => self.infer_if(cond, pattern.as_deref(), then, els.as_deref()),
+            } => self.infer_if(cond, pattern.as_ref(), then, els.as_deref()),
             Expr::Sum(_) => Type::Unknown,
             Expr::Bind(..) => {
                 self.check_stmt(expr);
@@ -691,17 +605,17 @@ impl Checker {
     fn infer_if(
         &mut self,
         cond: &Expr,
-        pattern: Option<&Param>,
+        pattern: Option<&crate::ast::Pattern>,
         then: &Expr,
         els: Option<&Expr>,
     ) -> Type {
         let cond_ty = self.infer(cond);
         match pattern {
             None => self.require(&cond_ty, &Type::Bool, "`if` condition"),
-            // `is Pat` binds the payload; without payload-typed sums the binder
-            // is gradual, so just register it as Unknown in the branch scope.
-            Some(param) => {
-                if let Some(bind) = &param.bind {
+            // `is variant(binder)` binds the payload; without payload-typed sums
+            // the binder is gradual, so register it as Unknown in the branch scope.
+            Some(pattern) => {
+                if let Some(bind) = &pattern.bind {
                     self.bind(bind, Type::Unknown);
                 }
             }
@@ -734,9 +648,7 @@ impl Checker {
             })
             .collect();
         for (param, ty) in params.iter().zip(&types) {
-            if let Some(bind) = &param.bind {
-                self.bind(bind, ty.clone());
-            }
+            self.bind(&param.bind, ty.clone());
         }
         match types.as_slice() {
             [] => Type::Unit,
@@ -831,22 +743,18 @@ impl Checker {
                 Expr::Tag(name) => Type::Named(name.clone()),
                 _ => Type::Unknown,
             },
-            // A function-type annotation `(a) -> b`, parsed as a single-arm
-            // lambda: the arm's param annotation is the argument type, its body
-            // the result type.
-            Expr::Lambda(arms) => match arms.as_slice() {
-                [arm] => {
-                    let arg = match arm.params.as_slice() {
-                        [param] => param
-                            .ann
-                            .as_deref()
-                            .map_or(Type::Unknown, |ann| self.type_of_annotation(ann)),
-                        _ => Type::Unknown,
-                    };
-                    Type::Fn(Box::new(arg), Box::new(self.type_of_annotation(&arm.body)))
-                }
-                _ => Type::Unknown,
-            },
+            // A function-type annotation `(a) -> b`, parsed as a lambda: the
+            // param annotation is the argument type, the body the result type.
+            Expr::Lambda(arm) => {
+                let arg = match arm.params.as_slice() {
+                    [param] => param
+                        .ann
+                        .as_deref()
+                        .map_or(Type::Unknown, |ann| self.type_of_annotation(ann)),
+                    _ => Type::Unknown,
+                };
+                Type::Fn(Box::new(arg), Box::new(self.type_of_annotation(&arm.body)))
+            }
             // `A | B | ...` — a sum; without a name we treat it as Unknown for
             // now (nominal sums are named at their binding site).
             Expr::Sum(_) => Type::Unknown,
@@ -907,15 +815,13 @@ fn collect_vars(expr: &Expr, vars: &mut std::collections::HashSet<String>) {
         Expr::Var(name) if name.starts_with(char::is_lowercase) => {
             vars.insert(name.clone());
         }
-        Expr::Lambda(arms) => {
-            for arm in arms {
-                for param in &arm.params {
-                    if let Some(ann) = &param.ann {
-                        collect_vars(ann, vars);
-                    }
+        Expr::Lambda(arm) => {
+            for param in &arm.params {
+                if let Some(ann) = &param.ann {
+                    collect_vars(ann, vars);
                 }
-                collect_vars(&arm.body, vars);
             }
+            collect_vars(&arm.body, vars);
         }
         Expr::Apply(head, arg) => {
             collect_vars(head, vars);

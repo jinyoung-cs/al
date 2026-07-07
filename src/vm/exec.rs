@@ -112,9 +112,9 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
                 let value = stack.pop().expect("ret underflow");
                 return Ok(Flow::Propagate(value));
             }
-            Op::IsPattern(param) => {
+            Op::IsPattern(pattern) => {
                 let scrutinee = stack.pop().expect("is underflow");
-                let matched = eval::bind_param_public(param, &scrutinee, env);
+                let matched = eval::match_pattern(pattern, &scrutinee, env);
                 stack.push(eval::boolean(matched));
             }
             Op::JumpIfFalse(target) => {
@@ -138,25 +138,23 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
 }
 
 fn make_sum(tags: &[String], env: &Env) -> Value {
+    // Declaring a sum binds each variant as a constructor in scope and registers
+    // the tail (its `try` exit case); the sum value is the set of tags.
+    for tag in tags {
+        env.set(tag.clone(), Value::Ctor(tag.clone()));
+    }
     if let Some(tail) = tags.last() {
         env.register_tail(tail);
     }
     Value::Sum(tags.to_vec())
 }
 
-fn make_closure(arms: &Rc<Vec<Arm>>, env: &Env) -> anyhow::Result<Value> {
-    let closure_env = if arms.iter().any(|arm| arm.captures.is_some()) {
-        let names: Vec<String> = arms
-            .iter()
-            .filter_map(|arm| arm.captures.as_ref())
-            .flatten()
-            .cloned()
-            .collect();
-        env.restricted(&names)?
-    } else {
-        env.clone()
+fn make_closure(arm: &Rc<Arm>, env: &Env) -> anyhow::Result<Value> {
+    let closure_env = match &arm.captures {
+        Some(names) => env.restricted(names)?,
+        None => env.clone(),
     };
-    Ok(Value::Closure(Rc::clone(arms), closure_env))
+    Ok(Value::Closure(Rc::clone(arm), closure_env))
 }
 
 /// The VM's function-call boundary. A closure runs its matched arm's body *on
@@ -168,35 +166,35 @@ fn vm_apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
         Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
-        Value::Closure(arms, captured) => {
-            for arm in arms.iter() {
-                let Some(scope) = eval::bind_arm(arm, &arg, &captured) else {
-                    continue;
-                };
-                let _frame = scope.enter_call()?;
-                return Ok(Flow::Value(match run_expr(&arm.body, &scope)? {
-                    Flow::Value(value) | Flow::Propagate(value) => value,
-                }));
-            }
-            anyhow::bail!("no matching case for argument {arg}")
+        Value::Closure(arm, captured) => run_vm_closure(&arm, arg, &captured, None),
+        Value::Bounded(arm, captured, bounds) => {
+            run_vm_closure(&arm, arg, &captured, Some(&bounds))
         }
-        Value::Bounded(arms, captured, bounds) => {
-            for arm in arms.iter() {
-                let Some(scope) = eval::bind_arm(arm, &arg, &captured) else {
-                    continue;
-                };
-                // Resolve and thread the trait dictionaries into the call scope,
-                // then run the body on the VM like any other closure.
-                eval::thread_dictionaries(arm, &bounds, &scope)?;
-                let _frame = scope.enter_call()?;
-                return Ok(Flow::Value(match run_expr(&arm.body, &scope)? {
-                    Flow::Value(value) | Flow::Propagate(value) => value,
-                }));
-            }
-            anyhow::bail!("no matching case for argument {arg}")
-        }
+        // Applying a record of handlers to a sum value is a match (see `eval::apply`);
+        // the handler runs on the tree-walker, matching its dispatch semantics.
+        Value::Record(_) => eval::apply(head, arg),
         other => anyhow::bail!("cannot call {other} — not a function"),
     }
+}
+
+/// Run a closure body on the VM (so recursion stays in bytecode), optionally
+/// threading trait dictionaries first for a bounded function.
+fn run_vm_closure(
+    arm: &Arm,
+    arg: Value,
+    captured: &Env,
+    bounds: Option<&[(String, String)]>,
+) -> anyhow::Result<Flow> {
+    let Some(scope) = eval::bind_arm(arm, &arg, captured) else {
+        anyhow::bail!("argument {arg} does not match the parameters")
+    };
+    if let Some(bounds) = bounds {
+        eval::thread_dictionaries(arm, bounds, &scope)?;
+    }
+    let _frame = scope.enter_call()?;
+    Ok(Flow::Value(match run_expr(&arm.body, &scope)? {
+        Flow::Value(value) | Flow::Propagate(value) => value,
+    }))
 }
 
 /// `recv . rhs` on the VM: positional/labeled projection and module-child
@@ -275,8 +273,8 @@ fn neg(value: Value) -> anyhow::Result<Value> {
 
 fn is_true(value: &Value) -> anyhow::Result<bool> {
     match value {
-        Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "True" => Ok(true),
-        Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "False" => Ok(false),
+        Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "true" => Ok(true),
+        Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "false" => Ok(false),
         other => anyhow::bail!("`if` condition must be a Bool, found {other}"),
     }
 }

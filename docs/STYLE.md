@@ -5,7 +5,10 @@ should flag violations; the parser accepts them regardless.
 
 ## Naming
 
-- Values: `snake_case`. Types and constructors: `PascalCase`.
+- Values and constructors: `snake_case`. Types: `PascalCase`.
+- A variant label is a constructor — it is a value, so it is lowercase:
+  `Result = ok: t | err: e`, `Bool = true | false`. PascalCase names (`Int`,
+  `Shape`) are types (and sum-type names).
 
 ## Type annotations on bound functions
 
@@ -13,14 +16,14 @@ should flag violations; the parser accepts them regardless.
   check` enforces this — there is no loose mode; al is a dictator on style.
   ```
   inc = (n: Int) -> n + 1: Int
-  gcd = (a: Int, b: Int) -> (b == 0).(True -> a, False -> gcd(b, a % b)): Int
+  gcd = (a: Int, b: Int) -> (b == 0).(true = _ -> a, false = _ -> gcd(b, a % b)): Int
   ```
   The return type ascribes the body (trailing `: Type`). For a block body it
   trails the closing brace: `(n: Int) -> { ... }: Ret` — fold the body and it
   reads like a prototype.
 - **Anonymous lambdas annotate nothing** — `xs.map((x) -> x * 2)`. Their types
   are obvious from context (Rust closures vs `fn` items).
-- **Match values are not functions** — `area = (r: Circle -> …, s: Square -> …)`
+- **A handler record is not a function** — `area = (circle = r -> …, square = s -> …)`
   has no param list, takes no annotation.
 - Return type of a record is the record *type*: `(value: Int, rest: List)`
   (`:`-fields, no values). Polymorphic returns use a nominal like `A`.
@@ -59,8 +62,8 @@ should flag violations; the parser accepts them regardless.
 ## Control flow — keywords, not glyphs
 
 - **`if cond { … } else if … else { … }`** is an expression. Prefer it over a
-  `.(True -> …, False -> …)` match for ordinary conditionals.
-- **`if x is Some(v) { … }`** matches a sum and binds its payload.
+  `.(true = _ -> …, false = _ -> …)` handler for ordinary conditionals.
+- **`if x is some(v) { … }`** matches a sum and binds its payload.
 - **`ret value`** early-exits the enclosing function. Use it to flatten
   prevalidation instead of nesting:
   ```
@@ -71,18 +74,18 @@ should flag violations; the parser accepts them regardless.
     show(n)
   }: Str
   ```
-- **`try expr`** unwraps a sum's head, or early-exits on its tail variant
-  (`Err`/`None`) — the Result/Option propagation form. Composes inline:
+- **`try expr`** unwraps a sum's head (`ok`/`some`), or early-exits on its tail
+  variant (`err`/`none`) — the Result/Option propagation form. Composes inline:
   `(try parse(s)) + 1`.
 
 ## Closing brackets
 
-- A multi-line `( )` or match closes its `)` at the **opener's** indent, one
-  arm/field per line:
+- A multi-line `( )` or handler record closes its `)` at the **opener's** indent,
+  one field per line:
   ```
   area = (shape) -> shape.(
-    radius: Circle  -> 3 * radius * radius,
-    rect: Rectangle -> rect.w * rect.h
+    circle = r -> 3 * r * r,
+    square = s -> s * s
   )
   ```
   Not trailing `)))` stacked at the end of the last line.
@@ -115,14 +118,14 @@ A record *type* is the same shape with `:`-only fields (no value):
 - A single-expression function body needs no block: `inc = n -> n + 1`. Reserve
   `{ }` for genuine multi-statement sequences.
 
-## Match
+## Sum dispatch
 
-- Bare nullary tags omit a binder: `True -> 1`, not `t: True -> 1`.
-- Tag arms that use the payload bind it: `r: Circle -> 3 * r ^ 2`.
-- Multi-arm matches wrap in `( )` and put one arm per line when they span:
+A match is a handler record — field labels are variant names, values are
+ordinary lambdas of the payload. Dispatch is `value.handlers`.
 
-  ```
-  shape.(
-    r: Circle -> 3 * r ^ 2,
-    s: Square -> s ^ 2)
-  ```
+- Nullary variant handlers receive a `Unit` payload; bind it as `_`:
+  `flag.(true = _ -> 1, false = _ -> 0)`.
+- Payload-carrying variants bind the payload normally:
+  `opt.(some = v -> v, none = _ -> 0)`.
+- `_` field = fallback handler: `x.(ok = v -> v, _ = _ -> default)`.
+- Multi-case handler records wrap in `( )`, one field per line when they span.

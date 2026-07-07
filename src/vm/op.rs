@@ -6,7 +6,6 @@ use std::rc::Rc;
 use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
-use crate::ast::Param;
 use crate::eval::Value;
 
 /// One bytecode instruction. Operands that need rich data (literals, names,
@@ -21,8 +20,8 @@ pub(super) enum Op {
     LoadVar(String),
     /// Resolve a PascalCase name (binding, ambient, else bare constructor).
     LoadTag(String),
-    /// Make a closure value from these arms, capturing the current env.
-    Closure(Rc<Vec<Arm>>),
+    /// Make a closure value from this lambda, capturing the current env.
+    Closure(Rc<Arm>),
     /// Wrap the closure on top of stack with trait bounds, making a bounded
     /// function whose call threads the trait dictionaries.
     Bound(Vec<(String, String)>),
@@ -58,9 +57,9 @@ pub(super) enum Op {
     Try,
     /// Early-return with the top of stack (`ret`).
     Ret,
-    /// Match the top of stack against a constructor pattern, binding its payload
+    /// Match the top of stack against a variant pattern, binding its payload
     /// in the current scope. Pushes a Bool tag (matched / not).
-    IsPattern(Box<Param>),
+    IsPattern(Box<crate::ast::Pattern>),
     /// Pop a Bool; jump to the target if it is `False`.
     JumpIfFalse(usize),
     /// Unconditional jump.

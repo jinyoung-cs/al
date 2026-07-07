@@ -18,9 +18,11 @@ dist_sq = point.x ^ 2 + point.y ^ 2: Int
 evens = range(1, 11).filter((n) -> n % 2 == 0).map((n) -> n * n)
 evens_sum = evens.sum_list
 
-// ── sums + match: a match is a product of handler arms, run by calling ─
-area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)
-round_area = Circle(5).area
+// ── sums + match: a sum is labeled variants; a match is a record of handler
+// functions, eliminated by applying it to a sum value (`shape.handlers`).
+Shape = circle: Int | square: Int
+area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)
+round_area = circle(5).area
 
 // ── control flow is keywords: if / else if / else, an expression ──────
 fact = (n: Int) -> if n > 1 { n * fact(n - 1) } else { 1 }: Int
@@ -35,14 +37,14 @@ classify = (n: Int) -> {
 sign = classify(-7)
 
 // `is` matches a sum and binds its payload.
-checked = if Some(41) is Some(v) { v + 1 } else { 0 }
+checked = if some(41) is some(v) { v + 1 } else { 0 }
 
 // ── try: unwrap a sum, or propagate its tail variant (Err/None) ───────
-// A typed payload (`Ok(Int)`) lets the checker know `try`'s result type. `try x`
+// A typed payload (`ok: Int`) lets the checker know `try`'s result type. `try x`
 // yields the head payload when present; on the tail variant it early-exits the
 // enclosing function with that variant — flat error handling, no nesting.
-Result = Ok(Int) | Err(Str)
-halve = (n: Int) -> (n % 2 == 0).(True -> Ok(n / 2), False -> Err("odd")): Result
+Result = ok: Int | err: Str
+halve = (n: Int) -> (n % 2 == 0).(true = _ -> ok(n / 2), false = _ -> err("odd")): Result
 quarter = (n: Int) -> {
   half = try halve(n)
   halve(half)
@@ -52,7 +54,9 @@ quartered = quarter(20)
 // ── floats + strings ──────────────────────────────────────────────────
 // `3.14` is a float (digit-dot-digit); float arithmetic is its own numeric
 // type, never mixed with Int. Strings have size/split/slice and friends.
-circle_area = (r: Float) -> 3.0 * r * r: Float
+circle_area = (r: Float) -> {
+  3.0 * r * r
+}: Float
 unit_circle = circle_area(1.0)
 words = "a,b,c".split(",")
 initials = "hello".slice(0, 3)
@@ -70,7 +74,7 @@ int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)
-min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord
+min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord
 smaller = min(3, 5)
 
 // ── capture groups: `[...]` lists what a closure closes over ──────────

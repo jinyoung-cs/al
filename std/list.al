@@ -4,8 +4,8 @@
 // `for` applies body to each element for its effect, returns Unit — the
 // functional shape of "for x in xs: body".
 for = (xs: List, body: Fn) -> xs.empty.(
-  True  -> (),
-  False -> {
+  true  = _ -> (),
+  false = _ -> {
     body(xs.first)
     xs.rest.for(body)
   }
@@ -15,43 +15,43 @@ each = for      // alias
 
 // take / drop the first n elements.
 take = (xs: List, n: Int) -> (n == 0).(
-  True  -> [],
-  False -> xs.empty.(
-    True  -> [],
-    False -> prepend(xs.first, xs.rest.take(n - 1))
+  true  = _ -> [],
+  false = _ -> xs.empty.(
+    true  = _ -> [],
+    false = _ -> prepend(xs.first, xs.rest.take(n - 1))
   )
 ): List
 
 drop = (xs: List, n: Int) -> (n == 0).(
-  True  -> xs,
-  False -> xs.empty.(
-    True  -> [],
-    False -> xs.rest.drop(n - 1)
+  true  = _ -> xs,
+  false = _ -> xs.empty.(
+    true  = _ -> [],
+    false = _ -> xs.rest.drop(n - 1)
   )
 ): List
 
 // last element.
 last = (xs: List) -> xs.rest.empty.(
-  True  -> xs.first,
-  False -> xs.rest.last
-): A
+  true  = _ -> xs.first,
+  false = _ -> xs.rest.last
+): a
 
 any = (xs: List, pred: Fn) -> {
-  if xs.empty { ret False }
-  if pred(xs.first) { ret True }
+  if xs.empty { ret false }
+  if pred(xs.first) { ret true }
   xs.rest.any(pred)
 }: Bool
 
 all = (xs: List, pred: Fn) -> {
-  if xs.empty { ret True }
-  if not(pred(xs.first)) { ret False }
+  if xs.empty { ret true }
+  if not(pred(xs.first)) { ret false }
   xs.rest.all(pred)
 }: Bool
 
 // count elements satisfying a predicate.
 count = (xs: List, pred: Fn) -> xs.fold(0, (acc, x) -> pred(x).(
-  True  -> acc + 1,
-  False -> acc
+  true  = _ -> acc + 1,
+  false = _ -> acc
 )): Int
 
 // numeric sum / product via fold.
@@ -60,10 +60,10 @@ product = (xs: List) -> xs.fold(1, (acc, x) -> acc * x): Int
 
 // zip two lists into a list of pair records, truncating to the shorter.
 zip = (xs: List, ys: List) -> xs.empty.(
-  True  -> [],
-  False -> ys.empty.(
-    True  -> [],
-    False -> prepend((a = xs.first, b = ys.first), xs.rest.zip(ys.rest))
+  true  = _ -> [],
+  false = _ -> ys.empty.(
+    true  = _ -> [],
+    false = _ -> prepend((a = xs.first, b = ys.first), xs.rest.zip(ys.rest))
   )
 ): List
 

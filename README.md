@@ -26,9 +26,10 @@ treatment (generics, kinds, ∀/∃).
   A binding is `name = value`; pin its type by ascribing the value,
   `n = 5: Int`. A record field is `label = value`; a record *type* is the same
   shape with `:` fields, `(x: Int, y: Int)`.
-- **snake_case is a value, PascalCase is a type.** In type position a lowercase
-  name (`a` in `(x: a)`) is a fresh type variable; PascalCase (`Int`, `Circle`)
-  is concrete.
+- **snake_case is a value, PascalCase is a type.** Variant labels (constructors)
+  are lowercase — `ok`, `err`, `true`, `circle` — because they are values.
+  PascalCase names (`Int`, `Result`, `Shape`) are types. In type position a
+  free lowercase name (`a` in `(x: a)`) is a type variable.
 
 ## Run
 
@@ -48,7 +49,9 @@ add = (a: Int, b: Int) -> a + b: Int   // params annotated, body ascribed
 point = (x = 3, y = 4)                  // a record: fields use =
 inc = (n: Int) -> n + 1: Int
 twelve = 10.inc.inc                     // the `.` pipe: recv.fn is fn(recv)
-area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)   // a match is a product of arms
+Shape = circle: Int | square: Int       // sum: lowercase variant labels
+area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // handler record
+round_area = circle(5).area             // construct then dispatch
 id = (x: a) -> x: a                     // a generic: lowercase `a` is a type variable
 ```
 
@@ -62,10 +65,11 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
   unary minus, records and projection, lambdas and application, the `.` pipe
   (UFCS), blocks, recursion, lists, string/list concatenation.
 - **Control flow (keywords):** `if`/`else if`/`else` (an expression), `is`
-  pattern matching (`if x is Some(v) { … }`), `ret` for flat early-exit, `try`
+  pattern matching (`if x is some(v) { … }`), `ret` for flat early-exit, `try`
   for unwrap-or-propagate over a sum's tail variant.
-- **Sums:** declarations (`A | B`), typed payloads (`Result = Ok(a) | Err(e)`),
-  constructors, match (bare and payload-binding arms, literal patterns, `_`).
+- **Sums:** declarations (`Shape = circle: Int | square: Int`), bare variants
+  (`Bool = true | false`), construction (`ok(5)`, `circle(3)`, bare `none`),
+  dispatch via handler records (`val.(label = binder -> body, …)`), `_` fallback.
 - **Traits:** a trait is a record-of-functions; an impl is registered by a
   trailing ascription (`int_ord = (…): Ord(Int)`); a bound (`& a: Ord`) resolves
   the dictionary by the argument's type at the call and **runs** — `min(3, 5)`.

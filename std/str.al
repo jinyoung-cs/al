@@ -9,8 +9,8 @@ flip = (s: Str) -> s.chars.reverse.join: Str
 
 // repeat a string n times.
 rep = (s: Str, n: Int) -> (n == 0).(
-  True  -> "",
-  False -> s + s.rep(n - 1)
+  true  = _ -> "",
+  false = _ -> s + s.rep(n - 1)
 ): Str
 
 // is the string empty?

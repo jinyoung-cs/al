@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::eval::Env;
 use crate::eval::NativeFn;
 use crate::eval::Value;
+use crate::eval::boolean;
 
 /// Install every builtin into `env`.
 pub fn install(env: &Env) {
@@ -257,8 +258,8 @@ fn map_get(arg: Value) -> anyhow::Result<Value> {
         .find(|(k, _)| crate::eval::value_eq(k, key))
         .map(|(_, v)| v.clone());
     Ok(match found {
-        Some(value) => Value::Tagged("Some".into(), Box::new(value)),
-        None => Value::Ctor("None".into()),
+        Some(value) => Value::Tagged("some".into(), Box::new(value)),
+        None => Value::Ctor("none".into()),
     })
 }
 
@@ -327,11 +328,4 @@ fn kind(arg: Value) -> anyhow::Result<Value> {
         Value::Ctor(tag) | Value::Tagged(tag, _) => return Ok(Value::Ctor(tag.clone())),
     };
     Ok(Value::Ctor(name.to_string()))
-}
-
-fn boolean(cond: bool) -> Value {
-    Value::Tagged(
-        if cond { "True" } else { "False" }.into(),
-        Box::new(Value::Unit),
-    )
 }

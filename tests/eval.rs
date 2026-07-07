@@ -121,12 +121,12 @@ fn all_library_and_examples_pass_check() {
 
 #[test]
 fn typed_sum_payloads() {
-    // a sum variant may carry a payload type: `Result = Ok(a) | Err(e)`. The
-    // runtime keeps just the tag, so construction works as before.
-    assert_eq!(run("Result = Ok(a) | Err(e)\nOk(5)"), "Ok 5");
+    // a sum variant carries a payload type after the `:` — `Result = ok: t | err: e`.
+    // The runtime keeps just the tag, so construction works by applying the variant.
+    assert_eq!(run("Result = ok: t | err: e\nok(5)"), "ok 5");
     // with a typed head payload, `try` knows the unwrapped type — using it at a
     // wrong type is caught
-    let typed = "Result = Ok(Int) | Err(Str)\nf = () -> {\n  n = try Ok(5)\n  bad = n: Str\n  Ok(n)\n}: Result\nf(())";
+    let typed = "Result = ok: Int | err: Str\nf = () -> {\n  n = try ok(5)\n  bad = n: Str\n  ok(n)\n}: Result\nf(())";
     let (ok, err) = check(typed);
     assert!(
         !ok && err.contains("Int") && err.contains("Str"),
@@ -134,9 +134,9 @@ fn typed_sum_payloads() {
     );
     // using it at the right type passes and runs
     let good =
-        "Result = Ok(Int) | Err(Str)\nf = () -> {\n  n = try Ok(5)\n  Ok(n + 1)\n}: Result\nf(())";
+        "Result = ok: Int | err: Str\nf = () -> {\n  n = try ok(5)\n  ok(n + 1)\n}: Result\nf(())";
     assert!(check(good).0);
-    assert_eq!(run(good), "Ok 6");
+    assert_eq!(run(good), "ok 6");
     // `try` on a non-sum is still rejected
     let (ok, err) = check("bad = try 5");
     assert!(!ok && err.contains("expects a sum"), "got: {err}");
@@ -148,24 +148,24 @@ fn maps() {
     assert_eq!(run("Map([])"), "Map{}");
     assert_eq!(
         run("m = Map([(\"a\", 1), (\"b\", 2)])\nm.get(\"a\")"),
-        "Some 1"
+        "some 1"
     );
-    assert_eq!(run("m = Map([(\"a\", 1)])\nm.get(\"z\")"), "None");
-    assert_eq!(run("m = Map([]).set(\"k\", 42)\nm.get(\"k\")"), "Some 42");
+    assert_eq!(run("m = Map([(\"a\", 1)])\nm.get(\"z\")"), "none");
+    assert_eq!(run("m = Map([]).set(\"k\", 42)\nm.get(\"k\")"), "some 42");
     assert_eq!(
-        run("m = Map([(\"x\", 1)])\nm.has(\"x\").(True -> 1, False -> 0)"),
+        run("m = Map([(\"x\", 1)])\nm.has(\"x\").(true = _ -> 1, false = _ -> 0)"),
         "1"
     );
     assert_eq!(run("Map([(\"a\", 1), (\"b\", 2)]).keys"), "[\"a\", \"b\"]");
     assert_eq!(
         run("m = Map([(\"a\", 1)]).set(\"a\", 9)\nm.get(\"a\")"),
-        "Some 9"
+        "some 9"
     );
     assert_eq!(run("kind(Map([]))"), "Map");
     // structural equality, order-independent
     assert_eq!(
         run(
-            "(Map([(\"a\", 1), (\"b\", 2)]) == Map([(\"b\", 2), (\"a\", 1)])).(True -> 1, False -> 0)"
+            "(Map([(\"a\", 1), (\"b\", 2)]) == Map([(\"b\", 2), (\"a\", 1)])).(true = _ -> 1, false = _ -> 0)"
         ),
         "1"
     );
@@ -224,7 +224,7 @@ fn floats() {
     assert_eq!(run("3.5 + 1.5"), "5.0");
     assert_eq!(run("7.0 / 2.0"), "3.5");
     assert_eq!(run("2.0 ^ 3.0"), "8.0");
-    assert_eq!(run("(3.14 < 3.2).(True -> 1, False -> 0)"), "1");
+    assert_eq!(run("(3.14 < 3.2).(true = _ -> 1, false = _ -> 0)"), "1");
     // `kind` reports Float
     assert_eq!(run("kind(3.14)"), "Float");
     // digit-dot-digit is a float; digit-dot-ident stays the pipe; .0 stays a
@@ -262,15 +262,15 @@ fn checker_catches_contradictions() {
 #[test]
 fn checker_resolves_sum_constructors() {
     // a constructor types as its declared sum
-    assert!(check("Shape = Circle | Square\ns: Shape = Circle(5)").0);
+    assert!(check("Shape = circle: Int | square: Int\ns: Shape = circle(5)").0);
     // assigning a different sum's constructor is rejected
-    let (ok, err) = check("Shape = Circle | Square\nColor = Red | Blue\ns: Shape = Red");
+    let (ok, err) = check("Shape = circle: Int | square: Int\nColor = red | blue\ns: Shape = red");
     assert!(!ok, "got: {err}");
     // a constructor declared in two sums is flagged
-    let (ok, err) = check("A = Foo | Bar\nB = Foo | Baz");
+    let (ok, err) = check("A = foo | bar\nB = foo | baz");
     assert!(!ok && err.contains("declared in both"), "got: {err}");
     // an unregistered constructor (cross-module) stays gradual
-    assert!(check("xs = [Num(1), Add, Num(2)]").0);
+    assert!(check("xs = [num(1), add, num(2)]").0);
 }
 
 #[test]
@@ -328,7 +328,7 @@ fn checker_trait_bounds() {
     // a `& a: Ord` constraint parses; with an impl in scope the bounded call
     // resolves the dictionary and runs (see traits_run for the full path)
     let prog = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-                min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(3, 5)";
+                min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(3, 5)";
     assert_eq!(run(prog), "3");
     // a bound on a variable absent from the signature is flagged
     let (ok, err) = check("min = (x: a, y: a) -> x: a & b: Ord\nmin(3, 5)");
@@ -343,12 +343,13 @@ fn traits_run() {
     // by the argument's runtime type and threaded so `x.lt(y)` dispatches
     let ord = "int_ord = (\n  lt = (x: Int, y: Int) -> x < y: Bool,\n  \
                eq = (x: Int, y: Int) -> x == y: Bool\n): Ord(Int)\n\
-               min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\n";
+               min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\n";
     assert_eq!(run(&format!("{ord}min(3, 5)")), "3");
     assert_eq!(run(&format!("{ord}min(9, 4)")), "4");
     // a bounded call with no matching impl in scope is a clean runtime error
-    let err =
-        run_err("min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(3, 5)");
+    let err = run_err(
+        "min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(3, 5)",
+    );
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
 
@@ -395,24 +396,6 @@ fn checker_rejects_unsound_programs() {
     // `try` on a non-sum value
     let (ok, err) = check("bad = try 5");
     assert!(!ok && err.contains("expects a sum"), "got: {err}");
-    // a match whose arms yield different concrete types
-    let (ok, err) = check("f = (b: Bool) -> b.(True -> 1, False -> \"x\"): Int");
-    assert!(!ok && err.contains("disagree"), "got: {err}");
-}
-
-#[test]
-fn checker_match_exhaustiveness() {
-    // a multi-arm match must cover every variant of the sum it dispatches on
-    let (ok, err) =
-        check("C = Red | Green | Blue\nf = (c: C) -> c.(r: Red -> 1, g: Green -> 2): Int");
-    assert!(
-        !ok && err.contains("not exhaustive") && err.contains("Blue"),
-        "got: {err}"
-    );
-    // covering all variants passes
-    assert!(check("C = Red | Green | Blue\nf = (c: C) -> c.(r: Red -> 1, g: Green -> 2, b: Blue -> 3): Int").0);
-    // a wildcard arm makes it total
-    assert!(check("C = Red | Green | Blue\nf = (c: C) -> c.(r: Red -> 1, other -> 0): Int").0);
 }
 
 #[test]
@@ -421,7 +404,7 @@ fn checker_is_gradual_within_expressions() {
     assert!(check("x: Int = 5\ny = x + 1").0);
     // an unknown (cross-module) constructor used arithmetically stays gradual —
     // `Unknown` absorbs, so a branded value isn't rejected for being used as Int
-    assert!(check("area = r: Circle -> 3 * r: Int").0);
+    assert!(check("area = (r: Shape) -> 3 * shape_radius(r): Int").0);
     // an anonymous lambda's untyped params are exempt (only *bound* functions
     // must annotate), so a higher-order call still checks
     assert!(check("[1, 2, 3].map((x) -> x * 2)").0);
@@ -477,10 +460,9 @@ fn reverse_apply_pipe() {
 
 #[test]
 fn sum_match() {
-    let src = "area = r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2\n(Circle 5).area";
-    assert_eq!(run(src), "75");
-    let src = "area = r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2\n(Square 4).area";
-    assert_eq!(run(src), "16");
+    let decl = "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)\n";
+    assert_eq!(run(&format!("{decl}circle(5).area")), "75");
+    assert_eq!(run(&format!("{decl}square(4).area")), "16");
 }
 
 #[test]
@@ -499,10 +481,10 @@ fn mutual_recursion() {
     // sibling bindings see each other (shared frame) while rebinding still
     // captures by value.
     let src = "\
-is_odd = n -> (n == 0).(True -> False, False -> is_even(n - 1))
-is_even = n -> (n == 0).(True -> True, False -> is_odd(n - 1))
+is_odd = n -> (n == 0).(true = _ -> false, false = _ -> is_even(n - 1))
+is_even = n -> (n == 0).(true = _ -> true, false = _ -> is_odd(n - 1))
 is_even(10)";
-    assert_eq!(run(src), "True");
+    assert_eq!(run(src), "true");
 }
 
 #[test]
@@ -517,27 +499,27 @@ fn pathological_input_errors_not_crashes() {
 #[test]
 fn records_compare_as_sets() {
     // labeled members match by label regardless of order
-    assert_eq!(run("(x = 1, y = 2) == (y = 2, x = 1)"), "True");
-    assert_eq!(run("(x = 1, y = 2) == (x = 1, y = 3)"), "False");
+    assert_eq!(run("(x = 1, y = 2) == (y = 2, x = 1)"), "true");
+    assert_eq!(run("(x = 1, y = 2) == (x = 1, y = 3)"), "false");
     // duplicate-label false positive is gone (bijective label match)
-    assert_eq!(run("(x = 1, x = 1) == (x = 1, y = 1)"), "False");
+    assert_eq!(run("(x = 1, x = 1) == (x = 1, y = 1)"), "false");
 }
 
 #[test]
 fn sum_type_equality() {
-    assert_eq!(run("Bool = True | False\nBool == Bool"), "True");
+    assert_eq!(run("Bool = true | false\nBool == Bool"), "true");
     // order-independent
-    assert_eq!(run("(True | False) == (False | True)"), "True");
-    assert_eq!(run("(A | B) == (A | C)"), "False");
+    assert_eq!(run("(true | false) == (false | true)"), "true");
+    assert_eq!(run("(a | b) == (a | c)"), "false");
     // bijective, not subset: a duplicate can't double-match (both directions)
-    assert_eq!(run("(A | A | B) == (A | B | C)"), "False");
-    assert_eq!(run("(A | B | C) == (A | A | B)"), "False");
+    assert_eq!(run("(a | a | b) == (a | b | c)"), "false");
+    assert_eq!(run("(a | b | c) == (a | a | b)"), "false");
 }
 
 #[test]
 fn equality_is_bijective() {
     // genuinely-different duplicate-label multisets are unequal
-    assert_eq!(run("(a = 1, a = 1) == (a = 1, a = 2)"), "False");
+    assert_eq!(run("(a = 1, a = 1) == (a = 1, a = 2)"), "false");
 }
 
 #[test]
@@ -587,39 +569,39 @@ fn capture_group_thunk_is_lazy() {
 
 #[test]
 fn try_propagation() {
-    // `try` unwraps Ok/Some
+    // `try` unwraps ok/some
     assert_eq!(
-        run("f = () -> {\n  x = try Ok(5)\n  Ok(x + 1)\n}\nf(())"),
-        "Ok 6"
+        run("f = () -> {\n  x = try ok(5)\n  ok(x + 1)\n}\nf(())"),
+        "ok 6"
     );
-    // `try` short-circuits Err to the enclosing function
+    // `try` short-circuits err to the enclosing function
     assert_eq!(
-        run("f = () -> {\n  x = try Err(\"e\")\n  Ok(x)\n}\nf(())"),
-        "Err \"e\""
+        run("f = () -> {\n  x = try err(\"e\")\n  ok(x)\n}\nf(())"),
+        "err \"e\""
     );
-    // `try` short-circuits None
+    // `try` short-circuits none
     assert_eq!(
-        run("f = () -> {\n  x = try None\n  Some(x)\n}\nf(())"),
-        "None"
+        run("f = () -> {\n  x = try none\n  some(x)\n}\nf(())"),
+        "none"
     );
     // a real error is not masked by the try catch
-    let err = run_err("f = () -> {\n  x = first([])\n  Ok(x)\n}\nf(())");
+    let err = run_err("f = () -> {\n  x = first([])\n  ok(x)\n}\nf(())");
     assert!(err.contains("first of empty list"), "got: {err}");
     // `try` composes inline as an expression
-    assert_eq!(run("(try Ok(10)) + 5"), "15");
+    assert_eq!(run("(try ok(10)) + 5"), "15");
 }
 
 #[test]
 fn try_is_structural_by_tail_variant() {
     // `try` generalizes to any sum: it exits on the tail (last) variant, unwraps
-    // otherwise. Bool = True | False, so False is the exit case.
+    // otherwise. Bool = true | false, so false is the exit case.
     assert_eq!(
-        run("f = () -> {\n  try (1 < 2)\n  Ok(\"passed\")\n}\nf(())"),
-        "Ok \"passed\""
+        run("f = () -> {\n  try (1 < 2)\n  ok(\"passed\")\n}\nf(())"),
+        "ok \"passed\""
     );
     assert_eq!(
-        run("f = () -> {\n  try (1 > 2)\n  Ok(\"passed\")\n}\nf(())"),
-        "False"
+        run("f = () -> {\n  try (1 > 2)\n  ok(\"passed\")\n}\nf(())"),
+        "false"
     );
 }
 
@@ -642,8 +624,8 @@ fn if_else_and_ret() {
     assert_eq!(run(&format!("{body}c(4)")), "\"hit\"");
     assert_eq!(run(&format!("{body}c(3)")), "\"miss\"");
     // `is` matches a sum and binds its payload
-    assert_eq!(run("r = if Some(7) is Some(v) { v } else { 0 }\nr"), "7");
-    assert_eq!(run("r = if None is Some(v) { v } else { 0 }\nr"), "0");
+    assert_eq!(run("r = if some(7) is some(v) { v } else { 0 }\nr"), "7");
+    assert_eq!(run("r = if none is some(v) { v } else { 0 }\nr"), "0");
 }
 
 #[test]
@@ -661,7 +643,7 @@ fn block_argument_is_a_lazy_thunk() {
     assert_eq!(run("force = (t) -> t(())\nforce({ 7 + 8 })"), "15");
     // it is lazy: a block in the untaken branch never runs (no panic on the
     // error inside it, because it is never forced)
-    let src = "pick = (c, a, b) -> c.(True -> a(()), False -> b(()))\n\
+    let src = "pick = (c, a, b) -> c.(true = _ -> a(()), false = _ -> b(()))\n\
                pick(1 < 2, { 10 }, { first([]) })";
     assert_eq!(run(src), "10");
     // a block as a binding RHS or function body stays eager (not a thunk)
@@ -673,9 +655,10 @@ fn std_unless_over_lazy_block() {
     // `unless` is an ordinary std function forcing a lazy block argument
     // (`if` is now a keyword; `unless` shows control flow needs no special form)
     assert_eq!(run("unless(1 > 2, { 7 })"), "7");
-    assert_eq!(run("unless(1 < 2, { 7 })"), "Unit");
+    // the false case yields Unit, which prints as nothing at top level
+    assert_eq!(run("unless(1 < 2, { 7 })"), "");
     // the untaken branch's block is never evaluated
-    assert_eq!(run("unless(1 < 2, { first([]) })"), "Unit");
+    assert_eq!(run("unless(1 < 2, { first([]) })"), "");
 }
 
 #[test]
@@ -685,8 +668,11 @@ fn record_field_with_bare_lambda() {
         run("r = (inc = n -> n + 1, dbl = n -> n * 2)\nr.inc(10)"),
         "11"
     );
-    // a PascalCase tag is still a payload-binding match arm
-    assert_eq!(run("Circle(5).(r: Circle -> r * 3)"), "15");
+    // applying a single-handler record to a sum value dispatches by tag
+    assert_eq!(
+        run("Shape = circle: Int | square: Int\ncircle(5).(circle = r -> r * 3)"),
+        "15"
+    );
 }
 
 #[test]
@@ -698,42 +684,8 @@ fn lambda_as_non_last_argument() {
         "11"
     );
     assert_eq!(run("use = (f, n) -> f(n)\nuse(x -> x * 2, 21)"), "42");
-    // a genuine multi-arm match (all arms) is still a match
-    assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
-    // a paren-param arm mixed with ident arms still forms a match
-    assert_eq!(run("m = ((a) -> a + 1, (b) -> b + 2)\nm(10)"), "11");
-}
-
-#[test]
-fn typed_arm_dispatches_by_kind() {
-    // a constructor annotation does not swallow a primitive
-    assert_eq!(
-        run(r#"f = v -> v.(n: Foo -> "foo", x -> "other")
-f(42)"#),
-        "\"other\""
-    );
-    // a primitive-kind annotation matches its kind
-    assert_eq!(
-        run(r#"f = v -> v.(n: Int -> "int", x -> "other")
-f(42)"#),
-        "\"int\""
-    );
-    assert_eq!(
-        run(r#"f = v -> v.(n: Str -> "str", x -> "other")
-f("hi")"#),
-        "\"str\""
-    );
-}
-
-#[test]
-fn nullary_arm_rejects_payload() {
-    // a bare-tag arm matches the nullary constructor, not a payload-carrying one
-    assert_eq!(
-        run(r#"Foo(42).(Foo -> "nullary", f: Foo -> "payload")"#),
-        "\"payload\""
-    );
-    // but a Unit-carrying tag (comparison result) still matches the bare arm
-    assert_eq!(run(r#"(1 < 2).(True -> "yes", False -> "no")"#), "\"yes\"");
+    // a record of handlers applied to a sum value dispatches by tag
+    assert_eq!(run("(1 < 2).(true = _ -> 10, false = _ -> 20)"), "10");
 }
 
 #[test]
@@ -759,46 +711,36 @@ fn negation_overflow_is_caught() {
 
 #[test]
 fn comparison_yields_bool_tags() {
-    assert_eq!(run("(1 < 2).(t: True -> 10, f: False -> 20)"), "10");
-    assert_eq!(run("(3 == 3).(t: True -> 10, f: False -> 20)"), "10");
-    assert_eq!(run("(3 > 5).(t: True -> 10, f: False -> 20)"), "20");
+    assert_eq!(run("(1 < 2).(true = _ -> 10, false = _ -> 20)"), "10");
+    assert_eq!(run("(3 == 3).(true = _ -> 10, false = _ -> 20)"), "10");
+    assert_eq!(run("(3 > 5).(true = _ -> 10, false = _ -> 20)"), "20");
 }
 
 #[test]
 fn recursive_factorial() {
-    let src = "fact = n -> (n < 1).(True -> 1, False -> n * fact (n - 1))\nfact 5";
+    let src = "fact = n -> (n < 1).(true = _ -> 1, false = _ -> n * fact (n - 1))\nfact 5";
     assert_eq!(run(src), "120");
 }
 
 #[test]
-fn literal_patterns_and_wildcard() {
-    // match on string/int literal members, `_` wildcard catch-all
-    let sym = "f = (c) -> c.(\"+\" -> \"plus\", \"*\" -> \"times\", _ -> \"other\")\n";
-    assert_eq!(run(&format!("{sym}f(\"+\")")), "\"plus\"");
-    assert_eq!(run(&format!("{sym}f(\"x\")")), "\"other\"");
-    let num = "g = (n) -> n.(0 -> \"zero\", 1 -> \"one\", _ -> \"many\")\n";
-    assert_eq!(run(&format!("{num}g(0)")), "\"zero\"");
-    assert_eq!(run(&format!("{num}g(9)")), "\"many\"");
-}
-
-#[test]
-fn bare_tag_arms() {
-    assert_eq!(run("(1 < 2).(True -> 10, False -> 20)"), "10");
-    assert_eq!(run("(1 > 2).(True -> 10, False -> 20)"), "20");
+fn wildcard_handler_is_fallback() {
+    // a `_` field handles any tag with no dedicated handler
+    assert_eq!(run("ok(5).(err = _ -> 0, _ = v -> v)"), "5");
+    assert_eq!(run("err(\"e\").(ok = v -> v, _ = e -> 0)"), "0");
 }
 
 #[test]
 fn sum_type_declaration() {
-    assert_eq!(run("Bool = True | False\nBool"), "True | False");
+    assert_eq!(run("Bool = true | false\nBool"), "true | false");
     assert_eq!(
-        run("Shape = Circle | Square | Triangle\nShape"),
-        "Circle | Square | Triangle"
+        run("Shape = circle: Int | square: Int | triangle: Int\nShape"),
+        "circle | square | triangle"
     );
 }
 
 #[test]
 fn dispatch_on_declared_sum() {
-    let src = "Bool = True | False\nf = b -> b.(True -> 1, False -> 0)\nf (5 > 2)";
+    let src = "Bool = true | false\nf = b -> b.(true = _ -> 1, false = _ -> 0)\nf (5 > 2)";
     assert_eq!(run(src), "1");
 }
 
@@ -809,8 +751,8 @@ fn lists_and_builtins() {
     assert_eq!(run("rest [9, 8, 7]"), "[8, 7]");
     assert_eq!(run("prepend(0, [1, 2])"), "[0, 1, 2]");
     assert_eq!(run("[1, 2] + [3, 4]"), "[1, 2, 3, 4]");
-    assert_eq!(run("empty []"), "True");
-    assert_eq!(run("empty [1]"), "False");
+    assert_eq!(run("empty []"), "true");
+    assert_eq!(run("empty [1]"), "false");
 }
 
 #[test]
@@ -827,9 +769,9 @@ fn string_concat() {
 
 #[test]
 fn structural_equality() {
-    assert_eq!(run("[1, 2, 3] == [1, 2, 3]"), "True");
-    assert_eq!(run("[1, 2] == [1, 2, 3]"), "False");
-    assert_eq!(run(r#""x" == "x""#), "True");
+    assert_eq!(run("[1, 2, 3] == [1, 2, 3]"), "true");
+    assert_eq!(run("[1, 2] == [1, 2, 3]"), "false");
+    assert_eq!(run(r#""x" == "x""#), "true");
 }
 
 #[test]
@@ -845,18 +787,18 @@ fn prelude_list_functions() {
 
 #[test]
 fn prelude_bool_ops() {
-    assert_eq!(run("not(1 > 2)"), "True");
-    assert_eq!(run("and(1 < 2, 3 < 4)"), "True");
-    assert_eq!(run("or(1 > 2, 3 > 4)"), "False");
-    assert_eq!(run("gte(5, 5)"), "True");
-    assert_eq!(run("neq(1, 2)"), "True");
+    assert_eq!(run("not(1 > 2)"), "true");
+    assert_eq!(run("and(1 < 2, 3 < 4)"), "true");
+    assert_eq!(run("or(1 > 2, 3 > 4)"), "false");
+    assert_eq!(run("gte(5, 5)"), "true");
+    assert_eq!(run("neq(1, 2)"), "true");
 }
 
 #[test]
 fn block_arm_inside_match() {
     // a `{ }` block as a match arm keeps its internal newline separators even
     // when the match is wrapped in `(...)`.
-    let src = "f = n -> (n > 0).(\n  True -> {\n    a = n * 2\n    a + 1\n  },\n  False -> 0)\nf 5";
+    let src = "f = n -> (n > 0).(\n  true = _ -> {\n    a = n * 2\n    a + 1\n  },\n  false = _ -> 0)\nf 5";
     assert_eq!(run(src), "11");
 }
 
@@ -1002,7 +944,7 @@ fn tour_example_runs() {
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
         "(total = 10, dist = 25, evens = 220, area = 75, fact = 120, \
-         sign = \"negative\", checked = 42, quartered = Ok 5, smaller = 3, \
+         sign = \"negative\", checked = 42, quartered = ok 5, smaller = 3, \
          circle = 3.0, words = [\"a\", \"b\", \"c\"], initials = \"hel\", \
          echoed = \"al\", add10 = 15, forced = 42)"
     );
@@ -1023,9 +965,9 @@ fn module_is_a_record() {
     // the block is a scope.
     let src = "\
 m = {
-  helper = n: Int -> n + 1
-  double = n: Int -> helper(n) * 2
-  quad   = n: Int -> double(double(n))
+  helper = (n: Int) -> n + 1
+  double = (n: Int) -> helper(n) * 2
+  quad   = (n: Int) -> double(double(n))
   double, quad
 }
 m.quad(3)";
@@ -1070,26 +1012,26 @@ fn vm_matches_tree_walker() {
         "x = 1\nf = (i) -> x\nx = 2\nf(0)",
         "{ a = 1\n  a = a + 1\n  a }",
         // mutual recursion + match-as-conditional
-        "is_even = (n) -> (n == 0).(True -> True, False -> is_odd(n - 1))\n\
-         is_odd = (n) -> (n == 0).(True -> False, False -> is_even(n - 1))\nis_even(10)",
+        "is_even = (n) -> (n == 0).(true = _ -> true, false = _ -> is_odd(n - 1))\n\
+         is_odd = (n) -> (n == 0).(true = _ -> false, false = _ -> is_even(n - 1))\nis_even(10)",
         // if / else if / else, is-pattern (and no scope leak)
         "if 1 < 2 { \"y\" } else { \"n\" }",
         "f = (n: Int) -> if n == 0 { \"z\" } else if n < 0 { \"neg\" } else { \"pos\" }: Str\nf(-3)",
-        "v = 9\nr = if Some(1) is Some(v) { v } else { 0 }\n(r, v)",
+        "v = 9\nr = if some(1) is some(v) { v } else { 0 }\n(r, v)",
         // ret early-exit through nesting
         "f = (n: Int) -> {\n  if n > 5 { ret \"big\" }\n  \"small\"\n}: Str\nf(9)",
         // try unwrap + propagate
-        "f = () -> {\n  x = try Ok(5)\n  Ok(x + 1)\n}\nf(())",
-        "f = () -> {\n  x = try Err(\"e\")\n  Ok(x)\n}\nf(())",
-        "(try Ok(10)) + 5",
+        "f = () -> {\n  x = try ok(5)\n  ok(x + 1)\n}\nf(())",
+        "f = () -> {\n  x = try err(\"e\")\n  ok(x)\n}\nf(())",
+        "(try ok(10)) + 5",
         // capture groups + thunks
         "adder = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nadder(10)(5)",
         // lists, higher-order, UFCS chains
         "[1, 2, 3, 4].filter((n) -> n % 2 == 0).map((n) -> n * n)",
         "range(1, 11).fold(0, (acc, x) -> acc + x)",
         // sums, construction, display
-        "Shape = Circle | Square\narea = (r: Circle -> 3 * r, s: Square -> s)\nCircle(5).area",
-        "Some(Some(1))",
+        "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r, square = s -> s)\ncircle(5).area",
+        "some(some(1))",
         // recursion runs *in* the VM (bodies compile, not delegate)
         "fib = (n: Int) -> if n < 2 { n } else { fib(n - 1) + fib(n - 2) }: Int\nfib(15)",
         // a function body that itself calls higher-order std + UFCS chains
@@ -1098,12 +1040,12 @@ fn vm_matches_tree_walker() {
         "circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.5)",
         // a bounded call resolving + running through a trait dictionary
         "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-         min = (x: a, y: a) -> x.lt(y).(True -> x, False -> y): a & a: Ord\nmin(9, 4)",
+         min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(9, 4)",
         // a map round-trip
         "m = Map([(\"a\", 1)]).set(\"b\", 2)\nm.get(\"b\")",
         // a block (with its own bindings) as the then-branch of an is-pattern,
         // shadowing an outer name — the branch scope must not leak (regression)
-        "f = (n: Int) -> {\n  v = 777\n  if Some(99) is Some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",
+        "f = (n: Int) -> {\n  v = 777\n  if some(99) is some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",
     ];
     for src in snippets {
         assert_eq!(run_vm(src), run(src), "VM/tree-walker mismatch for:\n{src}");

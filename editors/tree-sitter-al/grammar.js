@@ -1,9 +1,10 @@
 // tree-sitter grammar for the "al" programming language.
 //
 // Tracks src/parser.rs. The goal is faithful highlighting, not a second
-// evaluator — where the real parser disambiguates by lookahead (match-arms vs
-// records vs paren expressions), this grammar leans on tree-sitter's GLR and a
-// few conflicts rather than reproducing the lookahead exactly.
+// evaluator. A match is not a special form: it is a record of handler lambdas
+// (`(ok = v -> …, err = e -> …)`) eliminated by application, so this grammar has
+// no match-arm rule — handlers are ordinary record fields whose values are
+// lambdas. See docs/SUMS.md.
 //
 // Newline handling: `\n` and `;` separate statements at top level and inside
 // `{}` blocks, but are insignificant inside `()` and `[]`. Newlines are kept
@@ -12,7 +13,7 @@
 //
 // Precedence (loosest → tightest), matching parser.rs:
 //   binding `=`  <  `&` (bounds)  <  `:` (ascription)  <  `|` (sum)
-//   <  `,` (record / match arms)  <  `== < >`  <  `+ -`  <  `* / %`
+//   <  `,` (record)  <  `== < >`  <  `+ -`  <  `* / %`
 //   <  `^`  <  unary `-`  <  application & `.`  <  atom
 
 module.exports = grammar({
@@ -23,31 +24,13 @@ module.exports = grammar({
   word: $ => $.identifier,
 
   conflicts: $ => [
-    [$.binding, $._expr],
-    [$.typed_pattern, $.field],
-    [$.typed_pattern, $.tag_pattern],
-    [$.match_arm, $.lambda_expr],
-    [$.application, $.dot_expr],
     [$.field, $.paren_expr],
-    [$.match_arm, $.paren_expr],
-    [$.match_arms_expr],
     [$.record_expr],
     [$.field],
-    [$.binding, $.sum_type_expr],
-    [$.param, $.field],
     [$.param, $._atom],
-    [$.param, $.typed_pattern, $._atom],
-    [$.param_list, $.paren_expr],
     [$.binding, $._atom],
-    [$.binding, $.typed_pattern, $._atom],
-    [$.constraint, $.typed_pattern],
-    [$.typed_pattern, $._atom],
-    [$.type_application, $.record_type],
-    [$.function_type, $._type],
-    [$.function_type, $.typed_pattern],
     [$.capture_group, $.list],
     [$.capture_group, $._atom],
-    [$.capture_group, $.list, $._atom],
   ],
 
   rules: {
@@ -66,7 +49,6 @@ module.exports = grammar({
     _statement: $ => choice($.binding, $._top_expr),
 
     _top_expr: $ => choice(
-      $.match_arms_expr,
       $.record_expr,
       $._expr,
     ),
@@ -150,11 +132,12 @@ module.exports = grammar({
       field('field', $._expr),
     )),
 
-    // `if cond { … }`, `if scrut is Pat { … }`, with `else if` / `else { … }`.
+    // `if cond { … }`, `if scrut is variant(binder) { … }`, with `else if` /
+    // `else { … }`. The pattern is a lowercase variant, optionally binding payload.
     if_expr: $ => prec.right(2, seq(
       'if',
       field('cond', $._expr),
-      optional(seq('is', field('pattern', choice($.tag_pattern, $.tag_payload_pattern)))),
+      optional(seq('is', field('pattern', $.variant_pattern))),
       field('then', $.block),
       optional(seq('else', field('else', choice($.if_expr, $.block)))),
     )),
@@ -163,19 +146,17 @@ module.exports = grammar({
     ret_expr: $ => prec.right(2, seq('ret', field('value', $._expr))),
     try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
 
-    // `Some(v)` — a constructor pattern binding its payload (used after `is`).
-    tag_payload_pattern: $ => seq(
-      field('tag', $.type_identifier),
-      '(',
-      field('bind', $.identifier),
-      ')',
+    // `some(v)` — a variant pattern binding its payload; bare `none` binds none.
+    variant_pattern: $ => seq(
+      field('tag', $.identifier),
+      optional(seq('(', field('bind', $.identifier), ')')),
     ),
 
-    // A lambda: optional capture group, then a pattern or parenthesized param
-    // list, then `-> body`.
+    // A lambda: optional capture group, then a single bound parameter or a
+    // parenthesized param list, then `-> body`.
     lambda_expr: $ => prec.right(2, seq(
       optional(field('captures', $.capture_group)),
-      field('params', choice($._pattern, $.param_list)),
+      field('params', choice($.identifier, $.param_list)),
       '->',
       field('body', $._expr),
     )),
@@ -234,20 +215,8 @@ module.exports = grammar({
     paren_type: $ => seq('(', $._type, ')'),
 
     // ──────────────────────────────────────────────────────────────────
-    // Comma lists: match arms and records
+    // Records — a match is just a record whose field values are lambdas
     // ──────────────────────────────────────────────────────────────────
-
-    match_arms_expr: $ => seq(
-      $.match_arm,
-      repeat1(seq(repeat($._nl), ',', repeat($._nl), $.match_arm)),
-    ),
-
-    match_arm: $ => seq(
-      optional(field('captures', $.capture_group)),
-      field('pattern', choice($._pattern, $.param_list)),
-      '->',
-      field('body', $._expr),
-    ),
 
     record_expr: $ => seq(
       $.field,
@@ -255,33 +224,12 @@ module.exports = grammar({
     ),
 
     // A record field uses `=` (`label = value`); the value may self-ascribe.
-    // A lone variable labels itself (field shorthand).
+    // A lone variable labels itself (field shorthand). A handler field holds a
+    // lambda value (`ok = v -> …`) — a match needs no dedicated rule.
     field: $ => choice(
       seq(field('label', $.identifier), '=', field('value', $._expr)),
       field('value', $._expr),
     ),
-
-    // ──────────────────────────────────────────────────────────────────
-    // Patterns (match arm / single param)
-    // ──────────────────────────────────────────────────────────────────
-
-    _pattern: $ => choice(
-      $.typed_pattern,
-      $.tag_pattern,
-      $.literal_pattern,
-      $.bind_pattern,
-    ),
-
-    // `r: Circle` (dispatch) or `n: Int` (typed param).
-    typed_pattern: $ => seq(
-      field('name', $.identifier),
-      ':',
-      field('type', $.type_identifier),
-    ),
-
-    tag_pattern: $ => $.type_identifier,
-    literal_pattern: $ => choice($.integer, $.string),
-    bind_pattern: $ => $.identifier,
 
     // ──────────────────────────────────────────────────────────────────
     // Atoms
@@ -303,7 +251,7 @@ module.exports = grammar({
     paren_expr: $ => seq(
       '(',
       repeat($._nl),
-      choice($.match_arms_expr, $.record_expr, $._expr),
+      choice($.record_expr, $._expr),
       repeat($._nl),
       ')',
     ),

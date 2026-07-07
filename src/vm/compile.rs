@@ -6,7 +6,6 @@
 use std::rc::Rc;
 
 use crate::ast::Expr;
-use crate::ast::Param;
 use crate::eval::Value;
 use crate::vm::op::Chunk;
 use crate::vm::op::Op;
@@ -38,13 +37,7 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
         Expr::Sum(variants) => {
             // A sum former is a static set of tags; the tail is registered at run
             // time (it depends on the runtime tail-tag set), so emit a Sum op.
-            let tags: Vec<String> = variants
-                .iter()
-                .filter_map(|v| match v {
-                    Expr::Tag(name) => Some(name.clone()),
-                    _ => None,
-                })
-                .collect();
+            let tags: Vec<String> = variants.iter().map(|variant| variant.tag.clone()).collect();
             chunk.ops.push(Op::Sum(tags));
         }
         Expr::Record(fields) => {
@@ -60,7 +53,7 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             }
             chunk.ops.push(Op::List(items.len()));
         }
-        Expr::Lambda(arms) => chunk.ops.push(Op::Closure(Rc::new(arms.clone()))),
+        Expr::Lambda(arm) => chunk.ops.push(Op::Closure(Rc::new(arm.clone()))),
         Expr::Apply(head, arg) => {
             // `recv.member(arg)` — UFCS / module / record dispatch as one op.
             if let Expr::Dot(recv, func) = head.as_ref()
@@ -92,7 +85,7 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             pattern,
             then,
             els,
-        } => compile_if(cond, pattern.as_deref(), then, els.as_deref(), chunk),
+        } => compile_if(cond, pattern.as_ref(), then, els.as_deref(), chunk),
         Expr::Bind(name, _, value) => {
             compile(value, chunk);
             chunk.ops.push(Op::Bind(name.clone()));
@@ -108,17 +101,17 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
 /// The bool form is the same shape minus the `IsPattern` op.
 fn compile_if(
     cond: &Expr,
-    pattern: Option<&Param>,
+    pattern: Option<&crate::ast::Pattern>,
     then: &Expr,
     els: Option<&Expr>,
     chunk: &mut Chunk,
 ) {
     compile(cond, chunk);
     chunk.ops.push(Op::PushChild);
-    if let Some(param) = pattern {
+    if let Some(pattern) = pattern {
         // Match the scrutinee, binding its payload into the fresh scope, and
         // replace it on the stack with the Bool test result.
-        chunk.ops.push(Op::IsPattern(Box::new(param.clone())));
+        chunk.ops.push(Op::IsPattern(Box::new(pattern.clone())));
     }
     chunk.ops.push(Op::JumpIfFalse(0));
     let test = chunk.ops.len() - 1;

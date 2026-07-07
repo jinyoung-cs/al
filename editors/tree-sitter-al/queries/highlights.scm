@@ -8,7 +8,7 @@
 (integer) @number
 (unit) @constant.builtin
 
-; PascalCase: types, constructors, tags
+; PascalCase: types and sum-type names (constructors are lowercase values)
 (type_identifier) @type
 
 ; ── identifier roles (catch-all first; specific roles override) ──────
@@ -16,8 +16,7 @@
 (binding name: (identifier) @variable)
 ; function and type parameters
 (param name: (identifier) @variable.parameter)
-(typed_pattern name: (identifier) @variable.parameter)
-(bind_pattern (identifier) @variable.parameter)
+(lambda_expr params: (identifier) @variable.parameter)
 ; record fields and trait-dictionary entries are properties
 (field label: (identifier) @property)
 (type_field label: (identifier) @property)
@@ -46,8 +45,9 @@
 
 ; ── control-flow keywords ────────────────────────────────────────────
 ["if" "else" "is" "ret" "try"] @keyword.control
-; payload binder in `if x is Some(v)`
-(tag_payload_pattern bind: (identifier) @variable.parameter)
+; the variant tag and payload binder in `if x is some(v)`
+(variant_pattern tag: (identifier) @constructor)
+(variant_pattern bind: (identifier) @variable.parameter)
 
 ; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword

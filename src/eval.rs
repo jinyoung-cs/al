@@ -8,7 +8,6 @@ use anyhow::Context as _;
 use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
-use crate::ast::Param;
 
 /// The result of evaluating an expression: an ordinary value, or an in-flight
 /// early-exit (`ret` / a `try` on a sum's tail variant) carrying the value to
@@ -54,7 +53,7 @@ pub enum Value {
     /// scale this serves. Built/queried via the `Map`/`get`/`set`/`has`/`keys`
     /// builtins.
     Map(Rc<Vec<(Value, Value)>>),
-    Closure(Rc<Vec<Arm>>, Env),
+    Closure(Rc<Arm>, Env),
     /// A bounded function (`min = … & a: Ord`): a closure plus the constraints
     /// `(var, trait)`. On a call, each bound var is resolved to a concrete type
     /// by the runtime kind of the argument bound to it, the matching dictionary
@@ -62,7 +61,7 @@ pub enum Value {
     /// method call in the body (`x.lt(y)` → `lt(x, y)`) resolves through the
     /// dictionary. The Wadler-Blott implicit-dictionary desugaring, done at the
     /// call boundary rather than by rewriting the body.
-    Bounded(Rc<Vec<Arm>>, Env, Rc<Vec<(String, String)>>),
+    Bounded(Rc<Arm>, Env, Rc<Vec<(String, String)>>),
     /// A builtin function implemented in Rust.
     Native(&'static str, NativeFn),
     /// A lazy namespace backed by a directory — `.`-projection resolves a child
@@ -588,23 +587,14 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             Value::Record(members)
         }
         Expr::Sum(variants) => {
-            // A variant is a bare tag (`Circle`) or a tag with a payload type
-            // (`Ok(a)`); the runtime keeps only the tag name — the payload type
-            // is checker-only.
-            let tags: Vec<String> = variants
-                .iter()
-                .map(|variant| match variant {
-                    Expr::Tag(name) => Ok(name.clone()),
-                    Expr::Apply(head, _) if matches!(head.as_ref(), Expr::Tag(_)) => {
-                        let Expr::Tag(name) = head.as_ref() else {
-                            unreachable!()
-                        };
-                        Ok(name.clone())
-                    }
-                    other => anyhow::bail!("sum variant must be a constructor, found {other:?}"),
-                })
-                .collect::<anyhow::Result<_>>()?;
-            // The last variant is the sum's "tail" — its `try` exit case.
+            // Declaring a sum binds each variant as a constructor in scope:
+            // `ok` becomes a function `ok(x) = tagged("ok", x)`, `true` a bare
+            // tagged value. The last variant is the sum's tail (its `try` exit
+            // case). The sum value itself is the set of tags (a type-value).
+            let tags: Vec<String> = variants.iter().map(|v| v.tag.clone()).collect();
+            for variant in variants {
+                env.set(variant.tag.clone(), Value::Ctor(variant.tag.clone()));
+            }
             if let Some(tail) = tags.last() {
                 env.ctx.tail_tags.borrow_mut().insert(tail.clone());
             }
@@ -625,24 +615,17 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             ),
             other => anyhow::bail!("cannot negate {other} — not an Int"),
         },
-        Expr::Lambda(arms) => {
+        Expr::Lambda(arm) => {
             // An explicit capture group restricts the closure to exactly the
-            // listed names (resolved now, by value) plus the root scope. A
-            // reference to any other local is then unbound — making the group's
-            // completeness self-enforcing. If no arm declares a group, capture
-            // stays implicit (the whole enclosing env).
-            let closure_env = if arms.iter().any(|arm| arm.captures.is_some()) {
-                let names: Vec<String> = arms
-                    .iter()
-                    .filter_map(|arm| arm.captures.as_ref())
-                    .flatten()
-                    .cloned()
-                    .collect();
-                env.restricted(&names)?
-            } else {
-                env.clone()
+            // listed names (resolved now, by value) plus the root scope, so a
+            // reference to any other local is unbound — the group's completeness
+            // is self-enforcing. Without a group, capture stays implicit (the
+            // whole enclosing env).
+            let closure_env = match &arm.captures {
+                Some(names) => env.restricted(names)?,
+                None => env.clone(),
             };
-            Value::Closure(Rc::new(arms.clone()), closure_env)
+            Value::Closure(Rc::new(arm.clone()), closure_env)
         }
         Expr::Apply(head, arg) => {
             // UFCS: `recv.f(args)` calls `f(recv, args)` when `recv` is an
@@ -693,7 +676,7 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             pattern,
             then,
             els,
-        } => return eval_if(cond, pattern.as_deref(), then, els.as_deref(), env),
+        } => return eval_if(cond, pattern.as_ref(), then, els.as_deref(), env),
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, _annotation, value) => {
@@ -881,11 +864,11 @@ fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
         .collect()
 }
 
-/// Comparisons yield the nullary sum constructors `True` / `False`, so they
+/// Comparisons yield the nullary sum constructors `true` / `false`, so they
 /// compose with match like any other tag.
 pub(crate) fn boolean(cond: bool) -> Value {
     Value::Tagged(
-        if cond { "True" } else { "False" }.into(),
+        if cond { "true" } else { "false" }.into(),
         Box::new(Value::Unit),
     )
 }
@@ -896,25 +879,26 @@ pub(crate) fn boolean(cond: bool) -> Value {
 /// Unit. Branches evaluate in a child scope so pattern bindings don't leak.
 fn eval_if(
     cond: &Expr,
-    pattern: Option<&Param>,
+    pattern: Option<&crate::ast::Pattern>,
     then: &Expr,
     els: Option<&Expr>,
     env: &Env,
 ) -> anyhow::Result<Flow> {
     let scrutinee = value!(eval(cond, env));
     let taken = match pattern {
-        // `if scrut is Pat { … }` — match and bind in a fresh scope.
-        Some(param) => {
+        // `if scrut is variant(v) { … }` — match the variant, bind its payload
+        // in a fresh branch scope so the binding doesn't leak.
+        Some(pattern) => {
             let branch = env.child();
-            if bind_param(param, &scrutinee, &branch).is_some() {
+            if match_pattern(pattern, &scrutinee, &branch) {
                 return eval(then, &branch);
             }
             false
         }
         // Plain Bool condition.
         None => match &scrutinee {
-            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "True" => true,
-            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "False" => false,
+            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "true" => true,
+            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "false" => false,
             other => anyhow::bail!("`if` condition must be a Bool, found {other}"),
         },
     };
@@ -1050,33 +1034,58 @@ pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
         Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
-        Value::Closure(arms, captured) => {
-            for arm in arms.iter() {
-                let Some(scope) = bind_arm(arm, &arg, &captured) else {
-                    continue;
-                };
-                let _frame = DepthGuard::enter(&scope.ctx)?;
-                // An early-exit from the body resolves to this call's value.
-                return Ok(Flow::Value(match eval(&arm.body, &scope)? {
-                    Flow::Value(value) | Flow::Propagate(value) => value,
-                }));
-            }
-            anyhow::bail!("no matching case for argument {arg}")
-        }
-        Value::Bounded(arms, captured, bounds) => {
-            for arm in arms.iter() {
-                let Some(scope) = bind_arm(arm, &arg, &captured) else {
-                    continue;
-                };
-                thread_dictionaries(arm, &bounds, &scope)?;
-                let _frame = DepthGuard::enter(&scope.ctx)?;
-                return Ok(Flow::Value(match eval(&arm.body, &scope)? {
-                    Flow::Value(value) | Flow::Propagate(value) => value,
-                }));
-            }
-            anyhow::bail!("no matching case for argument {arg}")
-        }
+        Value::Closure(arm, captured) => run_closure(&arm, arg, captured, None),
+        Value::Bounded(arm, captured, bounds) => run_closure(&arm, arg, captured, Some(&bounds)),
+        // Applying a *record of handlers* to a sum value is a match: project the
+        // field named by the value's variant tag and call it with the payload.
+        // `(ok = v -> …, err = e -> …)` applied to `ok(5)` runs the `ok` handler
+        // on `5`. A `_` field is the fallback when no tag field matches. This is
+        // the one elimination rule — no special match construct.
+        Value::Record(handlers) => dispatch(&handlers, arg),
         other => anyhow::bail!("cannot call {other} — not a function"),
+    }
+}
+
+/// Run a closure body with `arg` bound to its parameters, optionally threading
+/// trait dictionaries first (for a bounded function).
+fn run_closure(
+    arm: &Arm,
+    arg: Value,
+    captured: Env,
+    bounds: Option<&[(String, String)]>,
+) -> anyhow::Result<Flow> {
+    let Some(scope) = bind_arm(arm, &arg, &captured) else {
+        anyhow::bail!("argument {arg} does not match the parameters")
+    };
+    if let Some(bounds) = bounds {
+        thread_dictionaries(arm, bounds, &scope)?;
+    }
+    let _frame = DepthGuard::enter(&scope.ctx)?;
+    // An early-exit from the body resolves to this call's value.
+    Ok(Flow::Value(match eval(&arm.body, &scope)? {
+        Flow::Value(value) | Flow::Propagate(value) => value,
+    }))
+}
+
+/// Dispatch a sum value against a record of handlers (a match). The value's tag
+/// selects the handler field; the payload is passed to it. A `_` field handles
+/// any tag with no dedicated field. A propagation from the chosen handler flows
+/// out as the match's result.
+fn dispatch(handlers: &[(Option<String>, Value)], scrutinee: Value) -> anyhow::Result<Flow> {
+    let (tag, payload) = match scrutinee {
+        Value::Tagged(tag, payload) => (tag, *payload),
+        Value::Ctor(tag) => (tag, Value::Unit),
+        other => anyhow::bail!("cannot match {other} — not a sum value"),
+    };
+    let field = |name: &str| {
+        handlers
+            .iter()
+            .find(|(label, _)| label.as_deref() == Some(name))
+            .map(|(_, handler)| handler.clone())
+    };
+    match field(&tag).or_else(|| field("_")) {
+        Some(handler) => apply(handler, payload),
+        None => anyhow::bail!("no handler for variant `{tag}` in this match"),
     }
 }
 
@@ -1097,8 +1106,7 @@ pub(crate) fn thread_dictionaries(
             .params
             .iter()
             .find(|param| matches!(param.ann.as_deref(), Some(Expr::Var(name)) if name == var))
-            .and_then(|param| param.bind.as_ref())
-            .and_then(|name| scope.get(name))
+            .and_then(|param| scope.get(&param.bind))
             .map(|value| value_kind(&value));
         let Some(type_name) = type_name else {
             continue; // unresolved here — a caller deeper in may pin it
@@ -1158,17 +1166,18 @@ pub(crate) fn register_impl(expr: &Expr, value: &Value, env: &Env) {
     }
 }
 
-/// Binds an arm against `arg`, returning the call scope on a match.
+/// Binds an arm's parameters against `arg`, returning the call scope.
 ///
-/// A single-parameter arm binds the whole argument. A multi-parameter arm
-/// (`(a, b) -> ...`) destructures a product argument positionally — one
-/// parameter per member. Returns None if any parameter's pattern fails to match.
+/// One parameter binds the whole argument; several (`(a, b) -> …`) destructure a
+/// product positionally — one parameter per member. Returns None only on an
+/// arity mismatch against a product (the sole structural failure); parameters
+/// themselves always bind (al is dynamically typed — annotations don't gate).
 pub(crate) fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
     let scope = captured.child();
     match arm.params.as_slice() {
         // `() -> body` — nullary: accepts and ignores its argument.
         [] => {}
-        [param] => bind_param(param, arg, &scope)?,
+        [param] => scope.set(param.bind.clone(), arg.clone()),
         params => {
             let Value::Record(members) = arg else {
                 return None;
@@ -1177,90 +1186,29 @@ pub(crate) fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
                 return None;
             }
             for (param, (_, value)) in params.iter().zip(members.iter()) {
-                bind_param(param, value, &scope)?;
+                scope.set(param.bind.clone(), value.clone());
             }
         }
     }
     Some(scope)
 }
 
-/// Match one parameter against one value, inserting its binding into `scope`.
-/// An annotation (`tag`) is type-dispatch: against a tagged value it checks the
-/// constructor and binds the payload; against a primitive it matches only when
-/// the tag names that primitive's own kind (`Int`, `Str`, …). Returns None on a
-/// mismatch, so a constructor arm like `n: Circle` does not swallow an `Int`.
-/// Match `param` against `value`, binding into `scope`; returns whether it
-/// matched. The VM's `IsPattern` op uses this for `if x is Pat`.
-pub(crate) fn bind_param_public(param: &Param, value: &Value, scope: &Env) -> bool {
-    bind_param(param, value, scope).is_some()
-}
-
-fn bind_param(param: &Param, value: &Value, scope: &Env) -> Option<()> {
-    // Literal pattern (`"+" -> ...`, `0 -> ...`): match the value by equality,
-    // bind nothing. A singleton member match, dual to a nullary constructor.
-    if let Some(lit) = &param.lit {
-        let lit_value = match lit {
-            Expr::Int(n) => Value::Int(*n),
-            Expr::Str(s) => Value::Str(s.clone()),
-            _ => return None,
-        };
-        return value_eq(value, &lit_value).then_some(());
-    }
-    let bound = match (&param.tag, &param.bind, value) {
-        // `n: Circle` — match the constructor, bind its payload.
-        (Some(tag), Some(_), Value::Tagged(actual, payload)) if tag == actual => {
-            (**payload).clone()
-        }
-        (Some(tag), Some(_), Value::Ctor(actual)) if tag == actual => Value::Unit,
-        // `n: Int` against a primitive — matches only when the annotation names
-        // the value's own primitive kind, binding the whole value.
-        (Some(tag), Some(_), value) if !is_tagged(value) && primitive_matches(tag, value) => {
-            value.clone()
-        }
-        // A type-hint annotation (from a parenthesized param list) that didn't
-        // match a constructor or primitive kind is gradual — bind the value as-is.
-        (Some(_), Some(_), value) if param.type_hint => value.clone(),
-        (Some(_), Some(_), _) => return None,
-        // `True` — nullary tag pattern, no binder. Matches a bare constructor
-        // or a tag carrying Unit (e.g. comparison results), but NOT a tag with
-        // a real payload — `Foo` does not match `Foo(42)`.
-        (Some(tag), None, Value::Ctor(actual)) if tag == actual => Value::Unit,
-        (Some(tag), None, Value::Tagged(actual, payload))
-            if tag == actual && matches!(**payload, Value::Unit) =>
-        {
-            Value::Unit
-        }
-        // `Unit ->` matches the unit value, like `True ->` matches a True tag.
-        (Some(tag), None, Value::Unit) if tag == "Unit" => Value::Unit,
-        (Some(_), None, _) => return None,
-        // `n` — catch-all.
-        (None, _, value) => value.clone(),
+/// Match a sum value against an `is`-pattern, binding its payload on success.
+/// Returns whether the value's variant tag equals the pattern's; on a match the
+/// payload (Unit for a nullary variant) is bound to the pattern's binder, if any.
+pub(crate) fn match_pattern(pattern: &crate::ast::Pattern, value: &Value, scope: &Env) -> bool {
+    let (tag, payload) = match value {
+        Value::Tagged(tag, payload) => (tag, (**payload).clone()),
+        Value::Ctor(tag) => (tag, Value::Unit),
+        _ => return false,
     };
-    if let Some(name) = &param.bind {
-        scope.set(name.clone(), bound);
+    if *tag != pattern.tag {
+        return false;
     }
-    Some(())
-}
-
-/// Whether a value carries a constructor tag (so an arm annotation dispatches
-/// on it rather than being an ignored type hint).
-fn is_tagged(value: &Value) -> bool {
-    matches!(value, Value::Tagged(..) | Value::Ctor(_))
-}
-
-/// Whether a primitive (non-tagged) value satisfies a type annotation `tag`.
-/// `Char` is a single-char `Str`, so both `Str` and `Char` accept a string.
-fn primitive_matches(tag: &str, value: &Value) -> bool {
-    match value {
-        Value::Int(_) => tag == "Int",
-        Value::Float(_) => tag == "Float",
-        Value::Str(text) => tag == "Str" || (tag == "Char" && text.chars().count() == 1),
-        Value::Unit => tag == "Unit",
-        Value::List(_) => tag == "List",
-        Value::Record(_) => tag == "Record",
-        Value::Closure(..) | Value::Native(..) => tag == "Fn",
-        _ => false,
+    if let Some(bind) = &pattern.bind {
+        scope.set(bind.clone(), payload);
     }
+    true
 }
 
 impl std::fmt::Display for Value {

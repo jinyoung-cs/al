@@ -94,8 +94,8 @@ a sum **is** a product of one handler per case — so `match` is not a keyword,
 it's a product literal of functions, eliminated by calling it:
 
 ```
-Shape = Circle | Square
-area = (r: Circle -> 3 * r ^ 2, s: Square -> s ^ 2)   // : Shape -> Int
+Shape = circle: Int | square: Int
+area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // : Shape -> Int
 my_shape.area
 ```
 
