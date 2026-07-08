@@ -72,12 +72,12 @@ id = (x: A) -> x: A
 echoed = id("al")
 
 // ── traits = record dictionaries; a bound `& A: Ord` is implicit ──────
-// `Ord` is the dictionary's *type*; `int_ord` is an impl, registered by its
-// trailing ascription. `min(3, 5)` resolves that impl by the argument type and
+// `Ord` is a declared record *type* (the dictionary's shape). It is an ordinary
+// binding — a type expression is a value (full-B), so declaring it runs. The
+// checker structurally verifies each impl against it: `int_ord` must have `Ord`'s
+// shape with `A := Int`. `min(3, 5)` resolves that impl by the argument type and
 // threads it in, so `x |> lt(y)` dispatches through the dictionary — it runs.
-// (When `Ord` is a *declared* type the checker structurally verifies the impl
-// against it; undeclared, it stays gradual. A declaration can't be a runtime
-// statement until type expressions evaluate — the types-as-values keystone.)
+Ord = (lt: (A, A) -> Bool, eq: (A, A) -> Bool)
 int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
