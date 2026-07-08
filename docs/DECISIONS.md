@@ -385,13 +385,12 @@ a typo `Odr(Int)` checks clean; an impl with wrong fields (`wrong = ...`) checks
 clean. Nothing is verified. This is smuggled nominalism that "works" by checking
 nothing — flagged in APPROACH as the trait/Fω-honesty hole.
 
-**Independence check (done, not assumed).** Registering *product-type
-declarations* (`Point = (x: Int, y: Int)`) is entangled with the keystone: such a
-binding's RHS doesn't even evaluate at runtime (`Var("x")` is unbound), so "is the
-RHS a type or a value" is the A2/A3 types-as-values question — deferred. But a
-*trait* declaration does NOT need product-type-values: the checker can read a
-trait's declared shape from the annotation and structurally match impls against
-it, entirely within the checker's pre-pass. So D3 is genuinely keystone-independent.
+**Independence check.** The *runtime* evaluation of a product-type literal is
+keystone-entangled (`Point = (x: Int, y: Int)` doesn't evaluate — `Var("x")` is
+unbound). But the *checker's* registration of a declared type is not: the checker
+reads structure from the annotation via `type_of_annotation` without running it,
+exactly as the impl registry is already checker-only. So D3 (and the checker side
+of product-A4) is genuinely keystone-independent.
 
 **Derivation.** A trait is "a record of function signatures" (Wadler-Blott
 dictionary; already how al frames it in FEATURES/CONCEPTS). Under structural types
@@ -404,33 +403,51 @@ that is literally a `Product` of `Labeled` function types. So:
 - A bound `& A: Ord` requires `Ord` declared and, at a call, an impl registered for
   the concrete `A`.
 
-**The fork (D3-a): how is a trait declaration distinguished from any other
-product-type binding?** Same problem as product-A4 — `Ord = (lt: …, eq: …)` is a
-product-type RHS that doesn't evaluate at runtime. BUT: the checker's pre-pass can
-recognize a *product-of-function-types* annotation shape and register it as a trait
-without the runtime needing to evaluate it (traits are checker-only, like the impl
-registry already is). This sidesteps the keystone: the runtime never sees a trait
-declaration as a value (it is checker metadata), exactly as the impl registry is
-already checker-only.
+**Adversarial check — the panel unanimously (91%) confirmed my own pre-check
+worry: my shape-recognition proposal IS the same sin as `single_variant_decl`.**
+Rejected. The winning path is strictly better.
 
-**Ruling (proceeding; flagged author-worthy for the surface).**
-- Add a checker pre-pass that registers a PascalCase binding whose RHS is a
-  product of `Labeled` function-typed members as a **trait**: name → (type params,
-  field signatures). Runtime ignores it (checker-only, like impls).
-- `register_impl`: require the trait name to be a registered trait; structurally
-  check the impl record against the trait shape (unify the trait's type param with
-  the impl's concrete type arg, then field-by-field compatibility). Typo → "no
-  such trait"; wrong/missing fields → structural mismatch.
-- `& A: Trait` bound: require `Trait` registered; unchanged call-site impl demand.
+- **My proposed fork (recognize "PascalCase = product-of-function-types" as a
+  trait) is REJECTED — same sin.** It keys a binding's *semantic category* on its
+  RHS shape; checker-vs-parser is not a real distinction, the principle is "shape
+  must not determine meaning." Decisive counterexample: `Dispatcher = (on_message:
+  (Msg) -> Unit, on_error: (Err) -> Unit)` — an all-function-field record — would
+  be silently mistaken for a trait, and a stray `& T: Dispatcher` would "work."
+- **Usage-driven wins.** A name is checked as a trait *iff used as one* (in an
+  impl ascription or a bound). The declaration is an *ordinary structural type
+  binding*. Concretely: generalize `register_sum` → `register_type_binding` — any
+  top-level `Bind(name, _, value)` with a PascalCase `name` and a type-expression
+  RHS (`Expr::Sum` OR `Expr::Record`) is registered into `declared_types` via
+  `type_of_annotation`/`sum_type`. No trait map, no heuristic. **This dissolves
+  the trait hole AND product-A4 (checker side) in one uniform change.**
+- **Impl check = unify-then-substitute (not flat compatible).** `register_impl`
+  looks the trait name up in `declared_types`; absent → "no such type `Ord`";
+  present → `unify(stored_trait_type, impl_record_type, subst)` to bind the trait's
+  free `Var("A")` to the concrete arg, then `apply_subst` and field-by-field
+  `compatible`. `unify`/`apply_subst` already exist.
+- **Multi-param gap (concrete, must fix):** `type_arg_name` only matches a bare
+  `Expr::Tag`, so `Convert(Int, Str)` is silently dropped. The impl key must carry
+  the full resolved type-arg(s); since the trait's structure already encodes its
+  params, keying `(trait_name, resolved_trait_type_with_args)` subsumes arity.
+- **Pre-pass scope timing (noted, mitigated):** the impl check runs before
+  `check_stmt` populates value scope, so it must be *type-annotation-based only*
+  (compare declared field types), never infer lambda-body types — else it degrades
+  to vacuous for impls calling other top-levels. Keep it structural-only.
 
-**Scope guard.** This stays *checker-only* — no runtime/vm change, no keystone
-dependency. The trait *declaration syntax* coinciding with a product-type binding
-is noted as a surface question for the keystone (when product-type-values land,
-trait declarations become ordinary type-values); until then the checker recognizes
-the shape.
+**The check/run gap (I raised it; the panel didn't — adjudicated safe).**
+Registering `Point = (x: Int, y: Int)` makes it *check-clean* while it *run-fails*
+("unbound variable x", because a product-type literal doesn't evaluate). But that
+divergence is **pre-existing** (it check-cleans and run-fails today, unregistered)
+and registration only makes `Point` *resolvable*, fixing product-A4 identity — it
+does not widen the gap. The bare-product-type-decl-as-statement not evaluating is
+a *separate* keystone issue (product literals as values). Noted, not smuggled.
 
-**Adversarial check.** PENDING.
-**Confidence (pre-check).** 72% — the hole is real and the fix is sound; the risk
-is (a) the shape-recognition heuristic being a smuggled special-case, and (b) the
-type-parameter binding (`Ord`'s `A` vs the impl's `Int`) being subtler than
-"unify once."
+**Ruling.** Generalize `register_sum` → `register_type_binding` (sum OR product
+RHS → `declared_types`). `register_impl` requires the trait to be a declared type
+and does unify-then-substitute-then-compatible. Fix multi-arg type resolution.
+Keep the impl check annotation-based. Runtime untouched, keystone-free.
+
+**Confidence (post-check).** 90%. The residual: multi-param key ergonomics and the
+single-unification-overwrite latent deficiency (a var appearing in multiple fields
+with conflicting concrete types — the later `unify` write silently wins; fine for
+`Ord`, noted for the future).
