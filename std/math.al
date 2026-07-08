@@ -17,12 +17,8 @@ pow = (base: Int, exp: Int) -> (exp == 0).(
   false = _ -> base * pow(base, exp - 1)
 ): Int
 
-even = (n: Int) -> {
-  n % 2 == 0
-}: Bool
-odd  = (n: Int) -> {
-  std.not(n.even)
-}: Bool
+even = (n: Int) -> n % 2 == 0: Bool
+odd  = (n: Int) -> not(n.even): Bool
 
 // public surface (field shorthand)
 abs, max, min, gcd, pow, even, odd

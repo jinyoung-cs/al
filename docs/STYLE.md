@@ -9,6 +9,9 @@ should flag violations; the parser accepts them regardless.
 - A variant label is a constructor — it is a value, so it is lowercase:
   `Result = ok: t | err: e`, `Bool = true | false`. PascalCase names (`Int`,
   `Shape`) are types (and sum-type names).
+- A single variant needs no `|`, dual to a one-field product: `Id = wrap: Int`.
+  The PascalCase LHS marks a type declaration, so the case law decides — a
+  lowercase `y = wrap: Int` of the same shape is a value ascription.
 
 ## Type annotations on bound functions
 
@@ -74,9 +77,10 @@ should flag violations; the parser accepts them regardless.
     show(n)
   }: Str
   ```
-- **`try expr`** unwraps a sum's head (`ok`/`some`), or early-exits on its tail
-  variant (`err`/`none`) — the Result/Option propagation form. Composes inline:
-  `(try parse(s)) + 1`.
+- **`try expr`** unwraps a sum's head, or early-exits on its *tail* (last-
+  declared) variant — the Result/Option propagation form. Composes inline:
+  `(try parse(s)) + 1`. Tail is positional, not name-based, so declare variants
+  head-first, failure-last (`ok: t | err: e`) — the names are convention.
 
 ## Closing brackets
 

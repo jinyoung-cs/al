@@ -261,7 +261,8 @@ fn neg(value: Value) -> anyhow::Result<Value> {
                 anyhow::anyhow!("integer overflow in negation")
             })?))
         }
-        other => anyhow::bail!("cannot negate {other} — not an Int"),
+        Value::Float(n) => Ok(Value::Float(-n)),
+        other => anyhow::bail!("cannot negate {other} — not a number"),
     }
 }
 

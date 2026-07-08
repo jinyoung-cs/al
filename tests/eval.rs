@@ -775,6 +775,9 @@ fn negation_and_modulo() {
     assert_eq!(run("-5 + 3"), "-2");
     assert_eq!(run("-2 ^ 2"), "-4"); // unary minus binds looser than `^`, as in math
     assert_eq!(run("17 % 5"), "2");
+    // negation is numeric, not Int-only — floats negate and check
+    assert_eq!(run("-3.14"), "-3.14");
+    assert!(check("x = -2.5: Float").0);
 }
 
 #[test]

@@ -316,7 +316,7 @@ module.exports = grammar({
     // A lambda: optional capture group, then a single bound name or a
     // parenthesized param list, then `-> body`.
     // There is no pattern dispatch in a lambda — dispatch is application of
-    // a record of handler lambdas to a sum value (see docs/SUMS.md).
+    // a record of handler lambdas to a sum value.
     lambda_expr: $ => prec.right(2, seq(
       optional(field('captures', $.capture_group)),
       field('params', choice($.identifier, $.param_list)),

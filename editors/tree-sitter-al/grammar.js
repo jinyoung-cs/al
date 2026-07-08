@@ -4,7 +4,7 @@
 // evaluator. A match is not a special form: it is a record of handler lambdas
 // (`(ok = v -> …, err = e -> …)`) eliminated by application, so this grammar has
 // no match-arm rule — handlers are ordinary record fields whose values are
-// lambdas. See docs/SUMS.md.
+// lambdas.
 //
 // Newline handling: `\n` and `;` separate statements at top level and inside
 // `{}` blocks, but are insignificant inside `()` and `[]`. Newlines are kept

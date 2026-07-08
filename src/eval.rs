@@ -602,7 +602,8 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
                     .checked_neg()
                     .context("integer overflow in negation")?,
             ),
-            other => anyhow::bail!("cannot negate {other} — not an Int"),
+            Value::Float(value) => Value::Float(-value),
+            other => anyhow::bail!("cannot negate {other} — not a number"),
         },
         Expr::Lambda(arm) => {
             // An explicit capture group restricts the closure to exactly the

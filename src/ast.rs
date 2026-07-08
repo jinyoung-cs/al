@@ -30,8 +30,7 @@ pub enum Expr {
     /// `()` — the unit value.
     Unit,
     /// `params -> body` — a single lambda. A match is not a lambda; it is a
-    /// `Record` of handler lambdas, dispatched by applying it to a sum value
-    /// (see `docs/SUMS.md`).
+    /// `Record` of handler lambdas, dispatched by applying it to a sum value.
     Lambda(Arm),
     /// `f x` — application. Receiver then argument.
     Apply(Box<Expr>, Box<Expr>),

@@ -434,8 +434,14 @@ impl Checker {
             Expr::Tag(tag) => self.tag_type(tag),
             Expr::Neg(inner) => {
                 let ty = self.infer(inner);
-                self.require(&ty, &Type::Int, "negation operand");
-                Type::Int
+                match ty {
+                    Type::Int | Type::Float => ty,
+                    Type::Unknown | Type::Var(_) | Type::Named(_) => Type::Unknown,
+                    other => {
+                        self.error(format!("cannot negate {other} — not a number"));
+                        Type::Unknown
+                    }
+                }
             }
             Expr::Bin(op, lhs, rhs) => self.infer_bin(*op, lhs, rhs),
             Expr::List(items) => {

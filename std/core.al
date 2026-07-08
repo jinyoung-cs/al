@@ -6,13 +6,12 @@
 // the `.` pipe — `xs.map(f)`, `xs.fold(0, add)`, `xs.empty`, `xs.first`.
 
 // ── Bool ────────────────────────────────────────────────────────────
-// `true` / `false` are nullary sum variants produced by `== < >`. A match is a
-// record of handlers, each a function of the variant's payload (Unit here).
+// `true` / `false` are nullary sum variants produced by `== < >`.
 Bool = true | false
 
-not = (flag: Bool) -> flag.(true = _ -> false, false = _ -> true): Bool
-and = (a: Bool, b: Bool) -> a.(true = _ -> b, false = _ -> false): Bool
-or  = (a: Bool, b: Bool) -> a.(true = _ -> true, false = _ -> b): Bool
+not = (flag: Bool) -> if flag { false } else { true }: Bool
+and = (a: Bool, b: Bool) -> if a { b } else { false }: Bool
+or  = (a: Bool, b: Bool) -> if a { true } else { b }: Bool
 
 // `>=`, `<=`, `!=` derived from the primitive comparisons.
 gte = (x: a, y: a) -> not(x < y): Bool
@@ -44,24 +43,25 @@ map_ok = (res: Result, f: Fn) -> res.(
 ): Result
 
 // ── List ────────────────────────────────────────────────────────────
-map = (xs: List, f: Fn) -> xs.empty.(
-  true  = _ -> [],
-  false = _ -> prepend(f(xs.first), xs.rest.map(f))
-): List
+map = (xs: List, f: Fn) -> if xs.empty {
+  []
+} else {
+  prepend(f(xs.first), xs.rest.map(f))
+}: List
 
-filter = (xs: List, pred: Fn) -> xs.empty.(
-  true  = _ -> [],
-  false = _ -> {
-    kept = xs.rest.filter(pred)
-    head = xs.first
-    pred(head).(true = _ -> prepend(head, kept), false = _ -> kept)
-  }
-): List
+filter = (xs: List, pred: Fn) -> if xs.empty {
+  []
+} else {
+  kept = xs.rest.filter(pred)
+  head = xs.first
+  if pred(head) { prepend(head, kept) } else { kept }
+}: List
 
-fold = (xs: List, acc: a, f: Fn) -> xs.empty.(
-  true  = _ -> acc,
-  false = _ -> xs.rest.fold(f(acc, xs.first), f)
-): a
+fold = (xs: List, acc: a, f: Fn) -> if xs.empty {
+  acc
+} else {
+  xs.rest.fold(f(acc, xs.first), f)
+}: a
 
 reverse = (xs: List) -> xs.fold([], (acc, x) -> prepend(x, acc)): List
 
@@ -70,7 +70,8 @@ sum_list = (xs: List) -> xs.fold(0, (acc, x) -> acc + x): Int
 length = (xs: List) -> xs.fold(0, (acc, x) -> acc + 1): Int
 
 // range(a, b) -> [a, a+1, ..., b-1]
-range = (a: Int, b: Int) -> (a < b).(
-  true  = _ -> prepend(a, range(a + 1, b)),
-  false = _ -> []
-): List
+range = (a: Int, b: Int) -> if a < b {
+  prepend(a, range(a + 1, b))
+} else {
+  []
+}: List
