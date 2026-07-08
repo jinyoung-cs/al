@@ -1011,9 +1011,11 @@ fn run_closure(
     captured: Env,
     bounds: Option<&[(String, String)]>,
 ) -> anyhow::Result<Flow> {
-    Ok(Flow::Value(match run_closure_body(arm, arg, captured, bounds)? {
-        Flow::Value(value) | Flow::Propagate(value) => value,
-    }))
+    Ok(Flow::Value(
+        match run_closure_body(arm, arg, captured, bounds)? {
+            Flow::Value(value) | Flow::Propagate(value) => value,
+        },
+    ))
 }
 
 /// Bind a closure's params and evaluate its body, returning the raw `Flow` —

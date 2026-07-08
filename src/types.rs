@@ -763,6 +763,13 @@ impl Checker {
                         }
                     };
                 }
+                // `scrut.(handlers)` — match. When the scrutinee is a known sum
+                // and the rhs is a handler-record literal, type each handler
+                // against its variant's payload (so `ok = v -> …` types `v` as
+                // ok's payload). This is what makes `.()` as precise as `if…is`.
+                if let (Type::Sum(variants), Expr::Record(handlers)) = (&recv_ty, rhs.as_ref()) {
+                    return self.check_match(variants, handlers);
+                }
                 self.infer(rhs);
                 Type::Unknown
             }
@@ -811,6 +818,49 @@ impl Checker {
                 self.infer(inner)
             }
         }
+    }
+
+    /// Type a match `scrut.(handlers)` where `scrut` is a known sum. Each handler
+    /// `variant = binder -> body` is typed with `binder` bound to that variant's
+    /// declared payload, so a mistyped use of the payload is caught (parity with
+    /// `if…is`). The result is the common body type across arms, or gradual when
+    /// they disagree or a handler shape is unexpected. A `_` handler matches any
+    /// remaining variant (payload gradual, since it spans several).
+    fn check_match(&mut self, variants: &[Type], handlers: &[crate::ast::Field]) -> Type {
+        let payload_of = |name: &str| {
+            variants.iter().find_map(|variant| match variant {
+                Type::Labeled(Some(tag), payload) if tag == name => Some((**payload).clone()),
+                _ => None,
+            })
+        };
+        let mut result = Type::Unknown;
+        for handler in handlers {
+            // A handler is `label = lambda`; the label names the variant.
+            let payload = match &handler.label {
+                Some(label) if label != "_" => payload_of(label).unwrap_or(Type::Unknown),
+                _ => Type::Unknown, // `_` fallback spans variants — gradual payload
+            };
+            let body_ty = match &handler.value {
+                Expr::Lambda(arm) => {
+                    self.push_frame();
+                    // Bind the (single) handler param to the variant payload.
+                    if let [param] = arm.params.as_slice() {
+                        self.bind(&param.bind, payload);
+                    }
+                    let body_ty = self.infer(&arm.body);
+                    self.pop_frame();
+                    body_ty
+                }
+                other => self.infer(other),
+            };
+            let gradual = |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_));
+            if gradual(&result) {
+                result = body_ty;
+            } else if !gradual(&body_ty) && !compatible(&result, &body_ty) {
+                result = Type::Unknown; // arms disagree — stay gradual, like `if`
+            }
+        }
+        result
     }
 
     /// Type an `if`. A plain condition must be Bool; an `is`-pattern condition
