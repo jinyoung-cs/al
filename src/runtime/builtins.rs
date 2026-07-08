@@ -318,7 +318,7 @@ fn kind(arg: Value) -> anyhow::Result<Value> {
         Value::Map(_) => "Map",
         Value::Record(_) => "Record",
         Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
-        Value::Sum(_) => "Type",
+        Value::Sum(_) | Value::Type(_) => "Type",
         Value::Dir(_) => "Module",
         // a sum value reports its own constructor tag.
         Value::Ctor(tag) | Value::Tagged(tag, _) => return Ok(Value::Ctor(tag.clone())),

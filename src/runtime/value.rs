@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use crate::front::ast::Arm;
+use crate::front::ast::Expr;
 use crate::runtime::eval::Env;
 
 #[derive(Clone, Debug)]
@@ -12,6 +13,11 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(String),
+    /// A type as a first-class value (full-B): a product/labeled type expression
+    /// evaluates to this, carrying the raw annotation AST. Inert for now — the
+    /// resolved structure is the checker's job; a later stage projects (`.Type`)
+    /// and erases it. `Point = (x: Int, y: Int)` binds `Point` to `Type(...)`.
+    Type(Box<Expr>),
     /// Labeled members (`x = 1`) and positional members keyed by index.
     Record(Vec<(Option<String>, Value)>),
     /// A sum value: constructor tag + payload.
@@ -88,6 +94,11 @@ pub(crate) fn value_eq(lhs: &Value, rhs: &Value) -> bool {
         // Sum types are equal when they admit the same multiset of variant
         // tags, regardless of order.
         (Value::Sum(left), Value::Sum(right)) => bijection(left, right, |a, b| a == b),
+        // Type-values compare by their rendered type syntax — a stage-1 stand-in
+        // for structural type equality (the checker already compares structurally;
+        // this keeps the runtime consistent until type-values carry resolved
+        // structure). `(x: Int, y: Int) == (x: Int, y: Int)`.
+        (Value::Type(left), Value::Type(right)) => render_type(left) == render_type(right),
         _ => false,
     }
 }
@@ -181,6 +192,8 @@ impl std::fmt::Display for Value {
             Value::Closure(..) | Value::Bounded(..) => write!(formatter, "<fn>"),
             Value::Native(name, _) => write!(formatter, "<native {name}>"),
             Value::Dir(path) => write!(formatter, "<dir {}>", path.display()),
+            // A type-value renders as its type syntax (`(x: Int, y: Int)`).
+            Value::Type(annotation) => write!(formatter, "{}", render_type(annotation)),
             Value::List(items) => {
                 write!(formatter, "[")?;
                 for (idx, value) in items.iter().enumerate() {
@@ -216,5 +229,24 @@ impl std::fmt::Display for Value {
                 write!(formatter, "}}")
             }
         }
+    }
+}
+
+/// Render a type-annotation `Expr` as al type syntax, for displaying a
+/// `Value::Type`. Covers the shapes a type-value carries — a product of labeled
+/// members `(x: Int, y: Int)`, a bare type name, a nested product; anything else
+/// falls back to a terse debug form (unreachable for well-formed type-values).
+fn render_type(expr: &Expr) -> String {
+    match expr {
+        Expr::Var(name) | Expr::Tag(name) => name.clone(),
+        Expr::Ascribe(inner, ty) => match inner.as_ref() {
+            Expr::Var(label) => format!("{label}: {}", render_type(ty)),
+            _ => render_type(ty),
+        },
+        Expr::Record(fields) => {
+            let members: Vec<String> = fields.iter().map(|f| render_type(&f.value)).collect();
+            format!("({})", members.join(", "))
+        }
+        other => format!("{other:?}"),
     }
 }

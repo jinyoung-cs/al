@@ -40,11 +40,25 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             chunk.ops.push(Op::Sum(tags));
         }
         Expr::Record(fields) => {
-            let labels: Vec<Option<String>> = fields.iter().map(|f| f.label.clone()).collect();
-            for field in fields {
-                compile(&field.value, chunk);
+            // A type-record (all unlabeled `name: T` members) is an inert type-
+            // value known at compile time — push it as a constant, don't evaluate
+            // the members (their names are labels, not values). Mirrors the tree-
+            // walker's `Expr::Record` shape-check so both backends agree. (D5.)
+            let is_type_record = fields.iter().all(|field| {
+                field.label.is_none()
+                    && matches!(&field.value, Expr::Ascribe(inner, _) if matches!(inner.as_ref(), Expr::Var(_)))
+            });
+            if is_type_record {
+                chunk
+                    .ops
+                    .push(Op::Push(Value::Type(Box::new(expr.clone()))));
+            } else {
+                let labels: Vec<Option<String>> = fields.iter().map(|f| f.label.clone()).collect();
+                for field in fields {
+                    compile(&field.value, chunk);
+                }
+                chunk.ops.push(Op::Record(labels));
             }
-            chunk.ops.push(Op::Record(labels));
         }
         Expr::List(items) => {
             for item in items {

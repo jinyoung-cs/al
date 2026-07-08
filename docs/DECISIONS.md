@@ -598,3 +598,84 @@ checker bug.
 **Lesson (durable):** green self-written tests are not correctness. An adversarial
 read found soundness holes (#1, #2) in a change that looked clean. The review is
 not optional polish — it is where the real bugs surfaced.
+
+---
+
+## D5 — keystone stage 1: type expressions evaluate to `Value::Type`
+
+**Goal.** A type expression evaluates (via the one evaluator) to a runtime value
+that *is* a type — closing the gap where `Point = (x: Int, y: Int)` fails with
+"unbound variable x" (eval tries to read `x` as a value). This is full-B's first
+brick (D4), and the smallest one: it must not disturb the 79 tests.
+
+**The representation (from D4, verified).** Add `Value::Type(checker_type)` — a
+dedicated variant carrying the checker's structural `crate::check::types::Type`.
+NOT a plain record/sum: `Type::Var("A")` (a generic) and `Ctor("A")` collide at
+the plain-value level, so generics couldn't round-trip. eval and the checker
+already share `types::Type` (it's `pub`), so this is a re-use, not new coupling.
+
+**How a type expression is recognized (NOT a new special-case — derived).** The
+distinction is already in the AST shape, the same one the checker's
+`register_type_binding` uses:
+- a *value* record field is `label = value` → `Field{label: Some, value}`
+- a *type* member is `x: Int` → `Field{label: None, value: Ascribe(Var("x"), _)}`
+So `eval` of `Ascribe(Var(name), ty)` in a context where `name` is unbound is a
+*labeled type member*, evaluating to `Value::Type(Labeled(name, ty-as-type))` —
+it does not try to read `name` as a value. This is the A2 unification (`:` is one
+thing) falling out.
+
+**The fork (D5-a): when does `Ascribe(v, t)` mean "ascribe value v" vs "labeled
+type l: T"?** Today `Ascribe` is overloaded: `5: Int` (ascribe the value 5) vs
+`x: Int` (a type member). Resolution, derived from full-B: evaluate the value
+side; if it resolves to a value, it is an ascription (`5: Int` → 5); if the value
+side is an *unbound lowercase name*, it is a labeled-type member (`x: Int` →
+`Value::Type(Labeled("x", Int))`). The label is the name that would-be-unbound.
+This is coherent because in full-B a type IS a value — `x: Int` where `x` is
+unbound is not an error, it is the *type-value* "a field x of type Int".
+
+**Staging (what stage 1 does NOT do — deferred, flagged):**
+- Does NOT dissolve `Expr::Sum` yet (A2/A3 full) — sum decls keep their current
+  eval (bind constructors + register tail). Stage 1 only makes *product-type* and
+  bare *type-annotation* expressions evaluate to `Value::Type`.
+- Does NOT erase/compile — `Value::Type` is a runtime value for now (the erasure
+  discipline D4 verified applies at the compile stage, which doesn't exist yet).
+- Does NOT change the checker — it already handles these structurally.
+- `.Type` projection, trait-decls-as-runtime-values, one-variant literals: all
+  later stages, each their own step.
+
+**Fuel-bound (D4 forced-now item):** deferred to when `type_of_annotation` calls
+the evaluator. Stage 1's eval of a type expression does NOT recurse through
+arbitrary type-level computation yet (no type functions), so the checker can't
+diverge from this change alone. Wiring MAX_DEPTH→TypeError stays on the list for
+when type functions land, not blocking stage 1.
+
+**Adversarial check — panel found my eval-time fork FATAL; corrected to parse-
+time shape. Two fatals, both fixed:**
+
+1. **My "unbound lowercase Var ⟹ type-member" eval-time rule was wrong.** It (a)
+   breaks the `binding_is_case_uniform` test — `Foo = bar: Int` must error
+   "unbound", but the rule would silently make it a `Value::Type`; (b) misfires on
+   typos (`n = typoo: Int` → silent type-value); (c) is undermined by ambient
+   resolution (a stray `x.al` makes `Var("x")` resolve, so "unbound" isn't simple).
+   **Root:** the rule reconstructs at eval time what the *parser already encoded*.
+   **Fix:** discriminate on **parse-time AST shape** — a type-member is
+   `Field{label: None, value: Ascribe(Var(_), _)}` (a `:` field always has
+   `label: None`; a `=` field always `label: Some`). No env lookup. The `Ascribe`
+   eval arm is UNCHANGED, so `5: Int`, `n = expr: Int`, and the `Foo = bar: Int`
+   unbound-error are all preserved.
+2. **`Value::Type` carries the raw annotation `Expr`, NOT a resolved
+   `types::Type`.** Resolving needs the checker's `declared_types` (else `Int` →
+   `Var("Int")`, wrong), which would couple `runtime` → `check`. For stage 1 the
+   type-value is inert; carry `Box<Expr>` and defer resolution to a later stage.
+
+**Corrected ruling.** Add `Value::Type(Box<crate::front::ast::Expr>)`. In the
+`Expr::Record` eval arm only: if ALL fields match `Field{label: None, value:
+Ascribe(Var(_), _)}`, return `Value::Type(Box::new(record_expr.clone()))` without
+evaluating any field — this is the type-record. Otherwise the existing value-
+record path. `Ascribe`/`Sum`/checker all unchanged. Mixed `:`/`=` records defer to
+a parse-time reject later (they currently fall to the value path and error on the
+unbound `:` field, which is acceptable).
+
+**Confidence (post-check).** 88% — the parse-time-shape rule is the same guard the
+checker's `register_type_binding` already uses, so runtime and checker agree by
+construction; scoped to the Record arm, the 79 tests are traced safe.

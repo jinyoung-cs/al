@@ -333,6 +333,26 @@ fn checker_product_structural_identity() {
 }
 
 #[test]
+fn type_expression_evaluates_to_a_type_value() {
+    // full-B stage 1: a product-type expression evaluates to a type-value
+    // instead of crashing on "unbound variable x". (Was the keystone gap.)
+    assert_eq!(run("Point = (x: Int, y: Int)\nPoint"), "(x: Int, y: Int)");
+    // its kind is Type.
+    assert_eq!(run("Point = (x: Int, y: Int)\nkind(Point)"), "Type");
+    // type-values compare by structure.
+    assert_eq!(
+        run("a = (x: Int, y: Int)\nb = (x: Int, y: Int)\n(a == b).(true = _ -> 1, false = _ -> 0)"),
+        "1"
+    );
+    // a scalar ascription is NOT a type-value — it evaluates to its value.
+    assert_eq!(run("n = 5: Int\nn"), "5");
+    // a bare `Foo = bar: Int` (a Bind, not a record) still errors: `bar` is an
+    // unbound value, not a type member (only unlabeled `:` fields inside a record
+    // are type members). Guards the disambiguation.
+    assert!(run_err("Foo = bar: Int\nFoo").contains("unbound"));
+}
+
+#[test]
 fn checker_trait_is_declared_record_type() {
     let ord = "Ord = (lt: (A, A) -> Bool, eq: (A, A) -> Bool)\n";
     // a declared trait: an impl whose shape does not match is rejected (the
@@ -1212,6 +1232,8 @@ fn vm_matches_tree_walker() {
         // sums, construction, display; pipe into a handler record
         "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r, square = s -> s)\ncircle(5) |> area",
         "some(some(1))",
+        // a type-record evaluates to a type-value on both backends (full-B).
+        "Point = (x: Int, y: Int)\nPoint",
         // recursion runs *in* the VM (bodies compile, not delegate)
         "fib = (n: Int) -> (n < 2).(true = _ -> n, false = _ -> fib(n - 1) + fib(n - 2)): Int\nfib(15)",
         // a function body that itself pipes through higher-order std

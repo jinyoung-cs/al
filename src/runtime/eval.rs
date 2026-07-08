@@ -138,11 +138,27 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             eval_bin(*op, lhs, rhs)?
         }
         Expr::Record(fields) => {
-            let mut members = Vec::with_capacity(fields.len());
-            for field in fields {
-                members.push((field.label.clone(), value!(eval(&field.value, env))));
+            // A *type* record — every field is an unlabeled `name: T` member
+            // (`Field{label: None, value: Ascribe(Var, _)}`, the parser's shape
+            // for a `:` field) — evaluates to a type-value carrying the raw AST,
+            // WITHOUT evaluating the members (their `name`s are labels, not values
+            // to read). A *value* record (`=` fields) takes the normal path. The
+            // discrimination is purely structural, matching the checker's
+            // `register_type_binding` guard — no name resolution. (Full-B: a type
+            // expression is a value; see DECISIONS.md D5.)
+            let is_type_record = fields.iter().all(|field| {
+                field.label.is_none()
+                    && matches!(&field.value, Expr::Ascribe(inner, _) if matches!(inner.as_ref(), Expr::Var(_)))
+            });
+            if is_type_record {
+                Value::Type(Box::new(expr.clone()))
+            } else {
+                let mut members = Vec::with_capacity(fields.len());
+                for field in fields {
+                    members.push((field.label.clone(), value!(eval(&field.value, env))));
+                }
+                Value::Record(members)
             }
-            Value::Record(members)
         }
         Expr::Sum(variants) => {
             // Declaring a sum binds each variant as a constructor in scope:
@@ -530,7 +546,7 @@ fn value_kind(value: &Value) -> String {
         Value::Record(_) => "Record",
         Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
         Value::Ctor(tag) | Value::Tagged(tag, _) => tag,
-        Value::Sum(_) => "Type",
+        Value::Sum(_) | Value::Type(_) => "Type",
         Value::Dir(_) => "Module",
     }
     .to_string()
