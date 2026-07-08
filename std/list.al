@@ -34,7 +34,7 @@ drop = (xs: List, n: Int) -> (n == 0).(
 last = (xs: List) -> xs.rest.empty.(
   true  = _ -> xs.first,
   false = _ -> xs.rest.last
-): a
+): A
 
 any = (xs: List, pred: Fn) -> {
   if xs.empty { ret false }

@@ -40,14 +40,15 @@ A type parameter is an ordinary parameter of kind `Type`. What a thing
 *returns* tells you which of two distinct constructs it is:
 
 ```
-id  = (x: a) -> x: a                       // returns a VALUE → universal (∀)
+id  = (x: A) -> x: A                       // returns a VALUE → universal (∀)
 Map = (k: Type, v: Type) -> (… : Type)     // returns a TYPE  → constructor (Fω)
 ```
 
-- **Universal (∀):** a *value* whose type quantifies over `a`. The variable is a
-  free lowercase name in type position, **implicitly** quantified and inferred
-  per call site — you never pass it (`id(5)`, not `id(Int)(5)`). `length :
-  (List(a)) -> Int` can't inspect elements; the ∀ proves it.
+- **Universal (∀):** a *value* whose type quantifies over `A`. The variable is a
+  free PascalCase name in type position (one that names no declared type),
+  **implicitly** quantified and inferred per call site — you never pass it
+  (`id(5)`, not `id(Int)(5)`). `length : (List(A)) -> Int` can't inspect
+  elements; the ∀ proves it.
 - **Type constructor / HKT:** a type *function* — give it types, it builds one.
   Its parameter is **explicit** (`(k: Type, …)`) because you apply it by name
   (`Map(Str, Int)`), so its arity must be visible. Being able to take a
@@ -69,12 +70,12 @@ interface. A closure is the everyday case — its captured environment's type is
 existential. So is `dyn Trait` / `impl Trait` (return) in Rust.
 
 ```
-Widget = exists a, (self: a, render: (a) -> Pixels)
+Widget = exists A, (self: A, render: (A) -> Pixels)
 ui = [button, slider, label]: List(Widget)    // different types, one list
 ```
 
-∀ vs ∃ in one line: `(x: a) -> a` — caller picks `a`. `exists a, …` — producer
-picked `a`, caller can't see it.
+∀ vs ∃ in one line: `(x: A) -> A` — caller picks `A`. `exists A, …` — producer
+picked `A`, caller can't see it.
 
 ---
 
@@ -153,10 +154,12 @@ formal backbone is System Fω, and only the laws stated here apply.
 
 ## Settled since this was written
 
-- **∀ surface:** a free lowercase name in type position is the type variable —
-  implicit, no `forall`, no keyword (`(x: a) -> a`). Type *functions* bind their
-  parameter explicitly (`(a: Type) -> …`) because they are applied by name.
-- **Bounds:** `& a: Ord` (a glyph, not `where`); same-vs-different type by
+- **∀ surface:** a free PascalCase name in type position (one that names no
+  declared type) is the type variable — implicit, no `forall`, no keyword
+  (`(x: A) -> A`). Casing is the tier law: a lowercase name in type position is a
+  value and a type error. Type *functions* bind their parameter explicitly
+  (`(k: Type) -> …`) because they are applied by name.
+- **Bounds:** `& A: Ord` (a glyph, not `where`); same-vs-different type by
   reusing or not reusing the variable name.
 - **Application direction:** forward, `Map(K, V)` — it is ordinary application,
   which is what "types are values" buys.

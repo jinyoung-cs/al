@@ -22,14 +22,15 @@ pub enum Type {
     Unit,
     List(Box<Type>),
     /// A function from one (possibly product) argument to a result. Built from a
-    /// single-arm lambda and from `(a) -> b` annotations; unified at call sites.
+    /// single-arm lambda and from `(A) -> B` annotations; unified at call sites.
     Fn(Box<Type>, Box<Type>),
     /// A record: labeled members (order-independent) and positional members.
     Record(Vec<(Option<String>, Type)>),
     /// A nominal/declared type referenced by name — sums, brands, user types.
     Named(String),
-    /// A type variable — a lowercase name in type position (`a` in `(x: a)`). A
-    /// fresh, universally-quantified slot, resolved per call site by unification.
+    /// A type variable — a PascalCase name in type position that names no
+    /// declared type (`A` in `(x: A)`). A fresh, universally-quantified slot,
+    /// resolved per call site by unification.
     Var(String),
 }
 
@@ -173,6 +174,7 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
         scope: Vec::new(),
         variant_of: std::collections::HashMap::new(),
         head_payload: std::collections::HashMap::new(),
+        declared_types: std::collections::HashSet::new(),
         impls: std::collections::HashMap::new(),
         bounds: std::collections::HashMap::new(),
         errors: Vec::new(),
@@ -200,9 +202,13 @@ struct Checker {
     /// Variant-tag -> owning sum type name, from `Shape = circle | square`.
     variant_of: std::collections::HashMap<String, String>,
     /// Sum type name -> its head variant's payload type, from a typed sum decl
-    /// (`Result = ok: t | err: e` records `Result -> t`). `try` on a value of
+    /// (`Result = ok: T | err: E` records `Result -> T`). `try` on a value of
     /// that sum unwraps the head, so this is the type it yields.
     head_payload: std::collections::HashMap<String, Type>,
+    /// PascalCase names bound to a declared type (sums, and the built-in
+    /// primitives). A PascalCase name in type position that is NOT here is a
+    /// type variable; a declared one is that concrete type.
+    declared_types: std::collections::HashSet<String>,
     /// Registered trait impls: `(trait, type) -> impl binding name`. Populated
     /// from `value: Trait(Type)` ascriptions; a second entry for the same key is
     /// an overlap (coherence) error.
@@ -248,6 +254,7 @@ impl Checker {
         let Expr::Sum(variants) = value.as_ref() else {
             return;
         };
+        self.declared_types.insert(name.clone());
         for (index, variant) in variants.iter().enumerate() {
             // `ok: t` carries a payload type, bare `true` carries none (Unit).
             let payload = variant
@@ -729,15 +736,20 @@ impl Checker {
         }
     }
 
-    /// Interpret a type annotation expression as a `Type`. Unknown annotations
-    /// (anything not a recognized primitive/constructor shape) degrade to
-    /// `Unknown` rather than erroring — gradual by default.
-    fn type_of_annotation(&self, expr: &Expr) -> Type {
+    /// Interpret a type annotation expression as a `Type`. A name in type
+    /// position obeys the casing law: PascalCase is a type (a known primitive, a
+    /// declared sum, else a fresh type variable); lowercase is a value name,
+    /// which is illegal here — a type annotation may not name a value.
+    fn type_of_annotation(&mut self, expr: &Expr) -> Type {
         match expr {
-            // PascalCase `Tag` → primitive/nominal; lowercase `Var` → type
-            // variable. Both route through `primitive_type`, which keys on case.
-            Expr::Tag(name) | Expr::Var(name) => primitive_type(name),
-            // Applied type constructor: `List(a)`, `Map(k, v)`. `List` is the
+            Expr::Tag(name) => self.named_type(name),
+            Expr::Var(name) => {
+                self.error(format!(
+                    "type annotation names a value `{name}` — types are PascalCase"
+                ));
+                Type::Unknown
+            }
+            // Applied type constructor: `List(A)`, `Map(K, V)`. `List` is the
             // built-in container with a dedicated `Type::List`; others stay
             // nominal (the element types still recurse for nested annotations).
             Expr::Apply(head, arg) => match head.as_ref() {
@@ -747,29 +759,50 @@ impl Checker {
                 Expr::Tag(name) => Type::Named(name.clone()),
                 _ => Type::Unknown,
             },
-            // A function-type annotation `(a) -> b`, parsed as a lambda: the
+            // A function-type annotation `(A) -> B`, parsed as a lambda: the
             // param annotation is the argument type, the body the result type.
             Expr::Lambda(arm) => {
                 let arg = match arm.params.as_slice() {
-                    [param] => param
-                        .ann
-                        .as_deref()
-                        .map_or(Type::Unknown, |ann| self.type_of_annotation(ann)),
+                    [param] => match param.ann.as_deref() {
+                        Some(ann) => self.type_of_annotation(ann),
+                        None => Type::Unknown,
+                    },
                     _ => Type::Unknown,
                 };
-                Type::Fn(Box::new(arg), Box::new(self.type_of_annotation(&arm.body)))
+                let ret = self.type_of_annotation(&arm.body);
+                Type::Fn(Box::new(arg), Box::new(ret))
             }
             // `A | B | ...` — a sum; without a name we treat it as Unknown for
             // now (nominal sums are named at their binding site).
             Expr::Sum(_) => Type::Unknown,
-            // `a, b` product annotation.
+            // `A, B` product annotation.
             Expr::Record(fields) => Type::Record(
                 fields
                     .iter()
-                    .map(|field| (field.label.clone(), self.type_of_annotation(&field.value)))
+                    .map(|field| {
+                        let value = self.type_of_annotation(&field.value);
+                        (field.label.clone(), value)
+                    })
                     .collect(),
             ),
             _ => Type::Unknown,
+        }
+    }
+
+    /// Resolve a PascalCase name in type position: a known primitive, then a
+    /// declared sum (`Named`), else a fresh type variable. `Fn`/`Type` are known
+    /// opaque types (function values, the kind of types), not variables.
+    fn named_type(&self, name: &str) -> Type {
+        match name {
+            "Int" => Type::Int,
+            "Float" => Type::Float,
+            "Str" => Type::Str,
+            "Bool" => Type::Bool,
+            "Char" => Type::Str,
+            "Unit" => Type::Unit,
+            "Fn" | "Type" => Type::Named(name.to_string()),
+            _ if self.declared_types.contains(name) => Type::Named(name.to_string()),
+            _ => Type::Var(name.to_string()),
         }
     }
 }
@@ -816,7 +849,9 @@ fn signature_vars(expr: &Expr) -> std::collections::HashSet<String> {
 
 fn collect_vars(expr: &Expr, vars: &mut std::collections::HashSet<String>) {
     match expr {
-        Expr::Var(name) if name.starts_with(char::is_lowercase) => {
+        // A type variable is a PascalCase name in type position (concrete types
+        // are filtered by the caller, which only checks bound vars appear here).
+        Expr::Tag(name) => {
             vars.insert(name.clone());
         }
         Expr::Lambda(arm) => {
@@ -836,20 +871,5 @@ fn collect_vars(expr: &Expr, vars: &mut std::collections::HashSet<String>) {
             collect_vars(ty, vars);
         }
         _ => {}
-    }
-}
-
-/// Map an annotation name to a type. PascalCase → primitive or nominal `Named`;
-/// lowercase → a type variable (a fresh slot, per the case convention).
-fn primitive_type(name: &str) -> Type {
-    match name {
-        "Int" => Type::Int,
-        "Float" => Type::Float,
-        "Str" => Type::Str,
-        "Bool" => Type::Bool,
-        "Char" => Type::Str,
-        "Unit" => Type::Unit,
-        other if other.starts_with(char::is_lowercase) => Type::Var(other.to_string()),
-        other => Type::Named(other.to_string()),
     }
 }

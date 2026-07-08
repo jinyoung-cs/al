@@ -130,8 +130,8 @@ impl Parser {
         Ok(Expr::Bound(Box::new(value), bounds))
     }
 
-    /// One constraint `var: Trait` — a lowercase type variable bounded by a
-    /// PascalCase trait (dictionary) name.
+    /// One constraint `Var: Trait` — a type variable bounded by a trait
+    /// (dictionary) name; both are PascalCase.
     fn constraint(&mut self) -> anyhow::Result<(String, String)> {
         let Tok::Ident(var) = self.bump() else {
             anyhow::bail!("expected a type variable before `:` in a constraint");

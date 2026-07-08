@@ -61,12 +61,12 @@ unit_circle = circle_area(1.0)
 words = "a,b,c".split(",")
 initials = "hello".slice(0, 3)
 
-// ── generics: a lowercase type variable is a fresh, per-call slot ─────
+// ── generics: a PascalCase type variable is a fresh, per-call slot ────
 // `id(5)` checks as Int, `id("hi")` as Str — resolved by local unification.
-id = (x: a) -> x: a
+id = (x: A) -> x: A
 echoed = id("al")
 
-// ── traits = record dictionaries; a bound `& a: Ord` is implicit ──────
+// ── traits = record dictionaries; a bound `& A: Ord` is implicit ──────
 // `Ord` is the dictionary's *type*; `int_ord` is an impl, registered by its
 // trailing ascription. `min(3, 5)` resolves that impl by the argument type and
 // threads it in, so `x.lt(y)` dispatches through the dictionary — it runs.
@@ -74,7 +74,7 @@ int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)
-min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord
+min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord
 smaller = min(3, 5)
 
 // ── capture groups: `[...]` lists what a closure closes over ──────────

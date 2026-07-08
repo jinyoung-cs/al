@@ -290,16 +290,20 @@ fn checker_function_types() {
 
 #[test]
 fn checker_resolves_type_variables() {
-    // a lowercase type var in a signature resolves per call site: id(5) is Int
-    let (ok, err) = check("id = (x: a) -> x: a\nbad = id(5): Str");
+    // a PascalCase type var in a signature resolves per call site: id(5) is Int
+    let (ok, err) = check("id = (x: A) -> x: A\nbad = id(5): Str");
     assert!(
         !ok && err.contains("Int") && err.contains("Str"),
         "got: {err}"
     );
     // and the same identity resolves to Str for a Str argument
-    assert!(check("id = (x: a) -> x: a\nok = id(\"hi\"): Str").0);
+    assert!(check("id = (x: A) -> x: A\nok = id(\"hi\"): Str").0);
     // the resolved return flows to a binding annotation
-    assert!(check("id = (x: a) -> x: a\nn: Int = id(5)").0);
+    assert!(check("id = (x: A) -> x: A\nn: Int = id(5)").0);
+    // casing is a hard law: a lowercase name in type position is a value, which
+    // may not appear where a type goes — a strict error, not a silent type var.
+    let (ok, err) = check("f = (n: foo) -> n: Int");
+    assert!(!ok && err.contains("names a value"), "got: {err}");
 }
 
 #[test]
@@ -312,29 +316,29 @@ fn function_returning_function_annotates_its_return() {
 
 #[test]
 fn checker_generic_containers() {
-    // List(a) annotation resolves its element type per call
-    let (ok, err) = check("f = (xs: List(a)) -> xs: List(a)\nbad = f([1,2,3]): List(Str)");
+    // List(A) annotation resolves its element type per call
+    let (ok, err) = check("f = (xs: List(A)) -> xs: List(A)\nbad = f([1,2,3]): List(Str)");
     assert!(
         !ok && err.contains("List(Int)") && err.contains("List(Str)"),
         "got: {err}"
     );
-    assert!(check("f = (xs: List(a)) -> xs: List(a)\nok = f([1,2,3]): List(Int)").0);
+    assert!(check("f = (xs: List(A)) -> xs: List(A)\nok = f([1,2,3]): List(Int)").0);
     // a function-type parameter annotation parses and runs
-    assert!(check("apply = (f: (a) -> b, x: a) -> f(x): b\napply((n) -> n + 1, 5)").0);
+    assert!(check("apply = (f: (A) -> B, x: A) -> f(x): B\napply((n) -> n + 1, 5)").0);
 }
 
 #[test]
 fn checker_trait_bounds() {
-    // a `& a: Ord` constraint parses; with an impl in scope the bounded call
+    // a `& A: Ord` constraint parses; with an impl in scope the bounded call
     // resolves the dictionary and runs (see traits_run for the full path)
     let prog = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-                min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(3, 5)";
+                min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)";
     assert_eq!(run(prog), "3");
     // a bound on a variable absent from the signature is flagged
-    let (ok, err) = check("min = (x: a, y: a) -> x: a & b: Ord\nmin(3, 5)");
+    let (ok, err) = check("min = (x: A, y: A) -> x: A & B: Ord\nmin(3, 5)");
     assert!(!ok && err.contains("not in the signature"), "got: {err}");
     // a bound declaration alone (uncalled) type-checks
-    assert!(check("foo = (x: a, y: b) -> x: a & a: Show, b: Show").0);
+    assert!(check("foo = (x: A, y: B) -> x: A & A: Show, B: Show").0);
 }
 
 #[test]
@@ -343,12 +347,12 @@ fn traits_run() {
     // by the argument's runtime type and threaded so `x.lt(y)` dispatches
     let ord = "int_ord = (\n  lt = (x: Int, y: Int) -> x < y: Bool,\n  \
                eq = (x: Int, y: Int) -> x == y: Bool\n): Ord(Int)\n\
-               min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\n";
+               min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\n";
     assert_eq!(run(&format!("{ord}min(3, 5)")), "3");
     assert_eq!(run(&format!("{ord}min(9, 4)")), "4");
     // a bounded call with no matching impl in scope is a clean runtime error
     let err = run_err(
-        "min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(3, 5)",
+        "min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)",
     );
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
@@ -357,10 +361,10 @@ fn traits_run() {
 fn checker_impl_resolution_and_coherence() {
     // a bounded call needs a registered impl for the resolved type
     let with_impl = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-                     min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)";
+                     min = (x: A, y: A) -> x: A & A: Ord\nmin(3, 5)";
     assert!(check(with_impl).0);
     // missing impl is an error naming the trait, type, and constraint
-    let (ok, err) = check("min = (x: a, y: a) -> x: a & a: Ord\nmin(3, 5)");
+    let (ok, err) = check("min = (x: A, y: A) -> x: A & A: Ord\nmin(3, 5)");
     assert!(!ok && err.contains("no impl `Ord(Int)`"), "got: {err}");
     // two impls for the same (trait, type) overlap — the coherence error
     let dup = "a_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
@@ -384,7 +388,7 @@ fn impls_are_top_level_only() {
     // the runtime agrees with the checker: a block-level impl is NOT registered,
     // so a bounded call can't resolve it — both backends error identically (the
     // tree-walker used to register it, diverging from the VM).
-    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nf(())";
+    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nf(())";
     let err = run_err(nested_run);
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
@@ -1068,7 +1072,7 @@ fn vm_matches_tree_walker() {
         "circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.5)",
         // a bounded call resolving + running through a trait dictionary
         "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-         min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nmin(9, 4)",
+         min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(9, 4)",
         // a map round-trip
         "m = Map([(\"a\", 1)]).set(\"b\", 2)\nm.get(\"b\")",
         // record-of-handlers dispatch through the `_` fallback field

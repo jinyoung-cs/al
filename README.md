@@ -28,8 +28,9 @@ treatment (generics, kinds, ∀/∃).
   shape with `:` fields, `(x: Int, y: Int)`.
 - **snake_case is a value, PascalCase is a type.** Variant labels (constructors)
   are lowercase — `ok`, `err`, `true`, `circle` — because they are values.
-  PascalCase names (`Int`, `Result`, `Shape`) are types. In type position a
-  free lowercase name (`a` in `(x: a)`) is a type variable.
+  PascalCase names (`Int`, `Result`, `Shape`) are types. A type variable is a
+  PascalCase name that names no declared type (`A` in `(x: A)`) — free, so
+  fresh. A lowercase name in type position is a value, which is a type error.
 
 ## Run
 
@@ -52,7 +53,7 @@ twelve = 10.inc.inc                     // the `.` pipe: recv.fn is fn(recv)
 Shape = circle: Int | square: Int       // sum: lowercase variant labels
 area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // handler record
 round_area = circle(5).area             // construct then dispatch
-id = (x: a) -> x: a                     // a generic: lowercase `a` is a type variable
+id = (x: A) -> x: A                     // a generic: free PascalCase `A` is a type variable
 ```
 
 `examples/tour/src/main.al` is the full feature walk — and the canonical syntax

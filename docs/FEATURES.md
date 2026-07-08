@@ -190,23 +190,24 @@ a **kind** classifies type functions and stays invisible (inferred from arity,
 never written) until HKT.
 
 ```
-// universal value — `t` is a free, implicitly-quantified type variable
-id  = (x: t) -> x: t                 // ∀t. t -> t
-min = (x: t, y: t) -> x: t & t: Ord  // ∀t. (t,t) -> t, where t is Ord
+// universal value — `A` is a free, implicitly-quantified type variable
+id  = (x: A) -> x: A                 // ∀A. A -> A
+min = (x: A, y: A) -> x: A & A: Ord  // ∀A. (A,A) -> A, where A is Ord
 
 // type functions — Ord and HashMap are siblings, both `Type -> ... -> Type`
-Ord     = (lt: (t, t) -> Bool, eq: (t, t) -> Bool)
-HashMap = (buckets: List(List((k, v))), size: Int)
+Ord     = (lt: (A, A) -> Bool, eq: (A, A) -> Bool)
+HashMap = (buckets: List(List((K, V))), size: Int)
 ```
 
-**Casing carries the distinction:** a lowercase name in *type position* (`t` in
-`(x: t)`) is a fresh type variable; PascalCase is a concrete/nominal type. A
-variable is resolved per call site by **local unification** — `id(5)` checks as
-`Int`, `id("hi")` as `Str`, no whole-program inference. (`src/types.rs`:
-`Type::Var`, `unify`, `apply_subst`.)
+**Casing carries the distinction, strictly enforced:** in *type position* a
+PascalCase name that names a declared type (`Int`, `Shape`) is that type; a
+PascalCase name that names none (`A`) is a fresh type variable; a lowercase name
+is a *value*, which is a type error there. A variable resolves per call site by
+**local unification** — `id(5)` checks as `Int`, `id("hi")` as `Str`, no
+whole-program inference. (`src/types.rs`: `Type::Var`, `unify`, `apply_subst`.)
 
-**Containers** are type variables applied to a constructor: `List(t)`, and a
-parameter may be annotated with a function type, `(t) -> u`. Element and result
+**Containers** are type variables applied to a constructor: `List(A)`, and a
+parameter may be annotated with a function type, `(A) -> B`. Element and result
 types flow through the same unification.
 
 ### Bounds — `&`, not `where`
@@ -216,12 +217,12 @@ as "and also", conjoining the return-type ascription with one or more
 `var: Trait` constraints.
 
 ```
-min = (x: t, y: t) -> x: t & t: Ord            // one bound
-foo = (x: a, y: b) -> x: a & a: Show, b: Show  // independent vars, comma-sep
+min = (x: A, y: A) -> x: A & A: Ord            // one bound
+foo = (x: A, y: B) -> x: A & A: Show, B: Show  // independent vars, comma-sep
 ```
 
 Same-vs-different type is expressed by **reusing or not reusing** the variable
-name (`(x: t, y: t)` same; `(x: a, y: b)` different) — strictly more expressive
+name (`(x: A, y: A)` same; `(x: A, y: B)` different) — strictly more expressive
 than `impl Trait` (which can't say "same"), as expressive as Rust's `<T> where`,
 in one form. Cross-variable and return-only constraints (the cases inline-on-a-
 param can't reach) are exactly what the trailing `&` clause is for.

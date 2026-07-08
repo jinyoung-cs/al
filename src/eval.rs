@@ -1109,7 +1109,7 @@ pub(crate) fn thread_dictionaries(
         let type_name = arm
             .params
             .iter()
-            .find(|param| matches!(param.ann.as_deref(), Some(Expr::Var(name)) if name == var))
+            .find(|param| matches!(param.ann.as_deref(), Some(Expr::Tag(name)) if name == var))
             .and_then(|param| scope.get(&param.bind))
             .map(|value| value_kind(&value));
         let Some(type_name) = type_name else {

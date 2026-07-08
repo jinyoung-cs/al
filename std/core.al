@@ -14,27 +14,27 @@ and = (a: Bool, b: Bool) -> if a { b } else { false }: Bool
 or  = (a: Bool, b: Bool) -> if a { true } else { b }: Bool
 
 // `>=`, `<=`, `!=` derived from the primitive comparisons.
-gte = (x: a, y: a) -> not(x < y): Bool
-lte = (x: a, y: a) -> not(x > y): Bool
-neq = (x: a, y: a) -> not(x == y): Bool
+gte = (x: A, y: A) -> not(x < y): Bool
+lte = (x: A, y: A) -> not(x > y): Bool
+neq = (x: A, y: A) -> not(x == y): Bool
 
 // `unless(cond, { body })` runs the block only when the condition is false — an
 // ordinary function over a lazy `{ }` block (deferred, forced on call). `if` is
 // a keyword; `unless` stays a function, showing control flow needs no special
 // form. Arguments are one product `(cond, body)`, al's house style.
-unless = (cond: Bool, body: Fn) -> cond.(true = _ -> (), false = _ -> body(())): a
+unless = (cond: Bool, body: Fn) -> cond.(true = _ -> (), false = _ -> body(())): A
 
 // ── Result / Option ──────────────────────────────────────────────────
 // Sum types for fallible/optional values. `try expr` early-exits on the tail
 // variant (err / none) and unwraps the head otherwise.
-Result = ok: t | err: e
-Option = some: t | none
+Result = ok: T | err: E
+Option = some: T | none
 
 // unwrap with a fallback.
-or_else = (opt: Option, fallback: a) -> opt.(
+or_else = (opt: Option, fallback: A) -> opt.(
   some = v -> v,
   none = _ -> fallback
-): a
+): A
 
 // map over the success/present case.
 map_ok = (res: Result, f: Fn) -> res.(
@@ -57,11 +57,11 @@ filter = (xs: List, pred: Fn) -> if xs.empty {
   if pred(head) { prepend(head, kept) } else { kept }
 }: List
 
-fold = (xs: List, acc: a, f: Fn) -> if xs.empty {
+fold = (xs: List, acc: A, f: Fn) -> if xs.empty {
   acc
 } else {
   xs.rest.fold(f(acc, xs.first), f)
-}: a
+}: A
 
 reverse = (xs: List) -> xs.fold([], (acc, x) -> prepend(x, acc)): List
 
