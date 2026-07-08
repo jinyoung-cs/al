@@ -350,6 +350,32 @@ fn checker_trait_is_declared_record_type() {
     assert!(check("x = (lt = (a: Int, b: Int) -> a < b: Bool): Undeclared(Int)").0);
 }
 
+// Regressions for bugs an adversarial correctness review found that the
+// happy-path tests missed — each was a real defect in the structural rewrite.
+#[test]
+fn checker_structural_soundness_regressions() {
+    // sum compatibility is a true multiset bijection, not a one-directional
+    // existential: a|a|b and a|b|b are equal-length and each variant matches
+    // *some* other, but they are distinct multisets — must be rejected.
+    let (ok, _) = check(
+        "Foo = a: Int | a: Int | b: Int\nBar = a: Int | b: Int | b: Int\nx: Foo = a(1)\nbad: Bar = x",
+    );
+    assert!(!ok, "distinct sum multisets must not be compatible");
+    // a labeled product is a distinct type from a positional one (D1, no label-
+    // stripping): a positional value does not satisfy a labeled annotation.
+    let (ok, _) = check("bad: (x: Int, y: Str) = (1, \"s\")");
+    assert!(
+        !ok,
+        "positional value must not satisfy a labeled product type"
+    );
+    // but matching shapes on each side still check.
+    assert!(check("ok: (x: Int, y: Str) = (x = 1, y = \"s\")").0);
+    assert!(check("ok: (Int, Str) = (1, \"s\")").0);
+    // projecting a field off a single-field record (normalized to a bare
+    // Labeled, not a Product) still resolves the member type.
+    assert!(check("p: (x: Int) = (x = 1)\nn = p.x: Int").0);
+}
+
 #[test]
 fn checker_function_types() {
     // a single-param lambda has a known function type; arg is checked

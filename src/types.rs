@@ -148,14 +148,54 @@ pub fn compatible(left: &Type, right: &Type) -> bool {
     }
 }
 
-/// Two sums are compatible as **sets** of variants — order-independent, each
-/// variant on one side matching one on the other (mirrors the runtime bijection
-/// in `value_eq`). Gradual: a variant may match via `compatible`, not equality.
+/// Two sums are compatible as **multisets** of variants — order-independent, via
+/// a bijection (each right variant consumed at most once). A one-directional
+/// existential would wrongly accept `ok | ok | err` ≡ `ok | err | err`; greedily
+/// consuming matched variants enforces the true set equality (mirrors the runtime
+/// bijection in `value_eq`). Gradual: a variant may match via `compatible`.
 fn sum_compatible(left: &[Type], right: &[Type]) -> bool {
-    left.len() == right.len()
-        && left
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut used = vec![false; right.len()];
+    left.iter().all(|variant| {
+        match right
             .iter()
-            .all(|variant| right.iter().any(|other| compatible(variant, other)))
+            .enumerate()
+            .find(|(idx, other)| !used[*idx] && compatible(variant, other))
+        {
+            Some((idx, _)) => {
+                used[idx] = true;
+                true
+            }
+            None => false,
+        }
+    })
+}
+
+/// Canonicalize a type for use as a `HashMap` key: sort a fully-labeled product's
+/// members by label, recursively. Structural identity treats a labeled product as
+/// an order-independent set (`product_compatible`), but the derived `Hash`/`Eq`
+/// used for map keys is order-*sensitive* — so a reordered `(y: Int, x: Int)`
+/// would miss a key stored as `(x: Int, y: Int)`. Canonicalizing both the stored
+/// key and the lookup makes the map agree with `compatible`. (Unlabeled products
+/// stay positional; sums are left as-is — variant reordering in impl keys is not
+/// yet exercised and folds into the same helper when it is.)
+fn canonicalize(ty: &Type) -> Type {
+    match ty {
+        Type::List(inner) => Type::List(Box::new(canonicalize(inner))),
+        Type::Fn(arg, ret) => Type::Fn(Box::new(canonicalize(arg)), Box::new(canonicalize(ret))),
+        Type::Labeled(label, inner) => Type::Labeled(label.clone(), Box::new(canonicalize(inner))),
+        Type::Product(members) => {
+            let mut members: Vec<Type> = members.iter().map(canonicalize).collect();
+            if members.iter().all(|m| member_parts(m).0.is_some()) {
+                members.sort_by(|a, b| member_parts(a).0.cmp(&member_parts(b).0));
+            }
+            Type::Product(members)
+        }
+        Type::Sum(members) => Type::Sum(members.iter().map(canonicalize).collect()),
+        _ => ty.clone(),
+    }
 }
 
 /// A variable-to-type substitution, accumulated by unification at a call site.
@@ -215,16 +255,23 @@ fn member_parts(member: &Type) -> (Option<&str>, &Type) {
     }
 }
 
-/// Products compatible as sets when both sides are fully labeled (match by
-/// label, order-independent); otherwise positionally (same arity, pairwise
-/// compatible). The positional fallback keeps gradual checks lenient when one
-/// side is a positional parameter list and the other carries shorthand labels.
+/// Products compatible when both sides are fully labeled (match by label,
+/// order-independent) or both positional (same arity, pairwise compatible). A
+/// *mixed* pairing — one side fully labeled, the other not — is incompatible: a
+/// labeled product `(x: Int, y: Str)` is a distinct type from the tuple `(Int,
+/// Str)` (D1, no label-stripping). Gradual members (`Unknown`/`Var`) still match
+/// via `compatible` within the positional branch, so an unannotated param list
+/// stays lenient without needing to strip concrete labels.
 fn product_compatible(left: &[Type], right: &[Type]) -> bool {
     if left.len() != right.len() {
         return false;
     }
     let all_labeled = |members: &[Type]| members.iter().all(|m| member_parts(m).0.is_some());
-    if all_labeled(left) && all_labeled(right) {
+    let (left_labeled, right_labeled) = (all_labeled(left), all_labeled(right));
+    if left_labeled != right_labeled {
+        return false;
+    }
+    if left_labeled {
         return left.iter().all(|member| {
             let (label, ty) = member_parts(member);
             right
@@ -258,10 +305,15 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
         errors: Vec::new(),
     };
     checker.push_frame();
-    // Pre-pass, two sweeps: register every declared type first (so a name
-    // resolves to its structure), *then* every impl — an impl's type argument
-    // (`Ord(Shape)`) must resolve `Shape` to its structure, which requires all
-    // type declarations already registered regardless of source order.
+    // Pre-pass: register every declared type (so a name resolves to its
+    // structure), then every impl (whose type argument must resolve against the
+    // full set). A payload that forward-references a *sibling sum/product* still
+    // resolves because the sweep registers all such names first; a forward-ref to
+    // a bare *alias* (`A = foo: B`, `B = Int`) does NOT resolve, because a bare-
+    // name-RHS binding (`B = Int`) is not registered as a type alias — whether it
+    // should be is the types-as-values keystone decision (is `B = Int` a type
+    // alias or a value binding of a constructor?). Deferred; today `B` stays a
+    // gradual `Var`, so the forward-ref is gradual, not wrong. See KEYSTONE.md.
     for stmt in stmts {
         checker.register_type_binding(stmt);
     }
@@ -323,9 +375,6 @@ impl Checker {
         self.errors.push(TypeError(message));
     }
 
-    /// Record a `Name = A | B | ...` sum declaration: build its structural type
-    /// `Sum[l: T | …]`, bind the name to that structure, and map each variant tag
-    /// to the sum it belongs to. A variant declared in two sums is flagged.
     /// Register a PascalCase `Name = <type-expr>` binding into `declared_types`,
     /// mapping the name to the *structure* it stands for. This covers both sum
     /// declarations (`Result = ok: T | err: E`) and product/record type
@@ -424,11 +473,16 @@ impl Checker {
         if let Some(trait_ty) = self.declared_types.get(&trait_name).cloned() {
             let impl_ty = self.infer(record);
             let mut subst = Subst::new();
-            // Single-param trait: bind its (first) free variable to the impl
-            // target, then substitute before comparing. Annotation-based only —
-            // the value scope isn't populated in this pre-pass, so `infer` reads
-            // the impl record's own field ascriptions.
-            if let Some(param) = free_var(&trait_ty) {
+            // Bind *every* free type variable in the trait to the impl target. A
+            // single-arg ascription (`Ord(Int)`) supplies one type; a single-
+            // parameter trait whose variable repeats (`Ord`'s `A`) binds exactly
+            // right. The prior code bound only the *first* free var, leaving any
+            // others gradual and silently accepting a mismatched later field —
+            // that soundness leak is closed. A trait with multiple *distinct*
+            // parameters over-constrains under a single arg (errs toward
+            // rejection, never toward silent acceptance) until multi-arg
+            // ascriptions (`Convert(Int, Str)`) land.
+            for param in free_vars(&trait_ty) {
                 subst.insert(param, ty.clone());
             }
             let expected = apply_subst(&trait_ty, &subst);
@@ -438,7 +492,7 @@ impl Checker {
                 ));
             }
         }
-        let key = (trait_name.clone(), ty);
+        let key = (trait_name.clone(), canonicalize(&ty));
         if let Some(existing) = self.impls.get(&key) {
             self.error(format!(
                 "overlapping impls for `{trait_name}({type_name})`: `{existing}` and `{name}`"
@@ -466,7 +520,10 @@ impl Checker {
             if matches!(ty, Type::Unknown | Type::Var(_)) {
                 continue;
             }
-            if !self.impls.contains_key(&(trait_name.clone(), ty.clone())) {
+            if !self
+                .impls
+                .contains_key(&(trait_name.clone(), canonicalize(ty)))
+            {
                 self.error(format!(
                     "no impl `{trait_name}({ty})` for the call to `{callee}` (required by `{var}: {trait_name}`)"
                 ));
@@ -671,8 +728,14 @@ impl Checker {
                 // `recv.label` on a known product projects the member's payload; a
                 // missing member is an error. On anything else (a piped receiver,
                 // an unknown one) it stays gradual — resolved at the call, not here.
-                if let (Type::Product(members), Expr::Var(label) | Expr::Tag(label)) =
-                    (&recv_ty, rhs.as_ref())
+                let members_slice: Option<&[Type]> = match &recv_ty {
+                    Type::Product(members) => Some(members.as_slice()),
+                    // A one-field record normalizes to Labeled (product() invariant).
+                    Type::Labeled(Some(_), _) => std::slice::from_ref(&recv_ty).into(),
+                    _ => None,
+                };
+                if let (Some(members), Expr::Var(label) | Expr::Tag(label)) =
+                    (members_slice, rhs.as_ref())
                 {
                     return match members.iter().find_map(|m| match m {
                         Type::Labeled(Some(name), ty) if name == label => Some(ty),
@@ -973,19 +1036,29 @@ fn impl_shape(value: &Expr) -> Option<(&Expr, String, String)> {
     }
 }
 
-/// The first free type variable in a type, in a left-to-right walk — a trait's
-/// declared type parameter (`A` in `Ord = (lt: (A, A) -> Bool, …)`). Returns the
-/// name to bind to the impl's concrete target. (Single-parameter traits; a
-/// multi-parameter trait would need positional collection — deferred with the
-/// multi-arg impl-key work, see DECISIONS.md D3.)
-fn free_var(ty: &Type) -> Option<String> {
-    match ty {
-        Type::Var(name) => Some(name.clone()),
-        Type::List(inner) | Type::Labeled(_, inner) => free_var(inner),
-        Type::Fn(arg, ret) => free_var(arg).or_else(|| free_var(ret)),
-        Type::Product(members) | Type::Sum(members) => members.iter().find_map(free_var),
-        _ => None,
+/// Every free type variable in a type — a trait's declared type parameter(s)
+/// (`A` in `Ord = (lt: (A, A) -> Bool, …)`, appearing more than once). All bind
+/// to the impl's concrete target so no field is left silently gradual.
+fn free_vars(ty: &Type) -> std::collections::HashSet<String> {
+    let mut vars = std::collections::HashSet::new();
+    fn walk(ty: &Type, vars: &mut std::collections::HashSet<String>) {
+        match ty {
+            Type::Var(name) => {
+                vars.insert(name.clone());
+            }
+            Type::List(inner) | Type::Labeled(_, inner) => walk(inner, vars),
+            Type::Fn(arg, ret) => {
+                walk(arg, vars);
+                walk(ret, vars);
+            }
+            Type::Product(members) | Type::Sum(members) => {
+                members.iter().for_each(|m| walk(m, vars));
+            }
+            _ => {}
+        }
     }
+    walk(ty, &mut vars);
+    vars
 }
 
 /// The set of type-variable names mentioned in a function value's signature —
