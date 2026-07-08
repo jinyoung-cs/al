@@ -29,12 +29,13 @@ round_area = circle(5) |> area                          // pipe into the handler
 fact = (n: Int) -> if n > 1 { n * fact(n - 1) } else { 1 }: Int
 fact_5 = fact(5)
 
-// `ret` early-exits, flattening prevalidation guards (no nesting).
-classify = (n: Int) -> {
-  if n == 0 { ret "zero" }
-  if n < 0  { ret "negative" }
-  "positive"
-}: Str
+// multi-way branching is nested total elimination `.()` — a match on Bool.
+// (Flat early-exit guards return with `.arm?` once types-as-values lands; until
+// then, branches nest.)
+classify = (n: Int) -> (n == 0).(
+  true = _ -> "zero",
+  false = _ -> (n < 0).(true = _ -> "negative", false = _ -> "positive")
+): Str
 sign = classify(-7)
 
 // `is` matches a sum and binds its payload.

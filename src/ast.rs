@@ -39,8 +39,6 @@ pub enum Expr {
     /// `try expr` — unwrap a sum's head, or early-exit the enclosing function
     /// with the tail variant (the Result/Option propagation form).
     Try(Box<Expr>),
-    /// `ret expr` — early-return: exit the enclosing function with `expr`.
-    Ret(Box<Expr>),
     /// `if cond { then } else { els }`, or `if scrut is variant(binder) { … }`.
     /// `pattern` is `Some` for the `is`-form — the scrutinee `cond` is matched
     /// against a variant, binding its payload; `None` for a plain Bool condition.

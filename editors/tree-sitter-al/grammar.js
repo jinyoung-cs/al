@@ -88,7 +88,6 @@ module.exports = grammar({
       $.application,
       $.dot_expr,
       $.if_expr,
-      $.ret_expr,
       $.try_expr,
       $.lambda_expr,
       $._atom,
@@ -146,8 +145,7 @@ module.exports = grammar({
       optional(seq('else', field('else', choice($.if_expr, $.block)))),
     )),
 
-    // `ret expr` — early return; `try expr` — unwrap / propagate a sum.
-    ret_expr: $ => prec.right(2, seq('ret', field('value', $._expr))),
+    // `try expr` — unwrap / propagate a sum.
     try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
 
     // `some(v)` — a variant pattern binding its payload; bare `none` binds none.

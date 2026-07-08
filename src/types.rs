@@ -785,12 +785,6 @@ impl Checker {
                     }
                 }
             }
-            // `ret expr` early-returns; its own type is irrelevant here (it never
-            // yields a value locally), but recurse so nested errors surface.
-            Expr::Ret(value) => {
-                self.infer(value);
-                Type::Unknown
-            }
             Expr::If {
                 cond,
                 pattern,

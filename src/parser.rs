@@ -646,18 +646,14 @@ impl Parser {
     }
 
     fn atom_inner(&mut self) -> anyhow::Result<Expr> {
-        // Control-flow keywords are prefix expression-starters: `if`, `try`,
-        // `ret`. They live at atom level so they compose — `(try f(x)) + 5`.
+        // Control-flow keywords are prefix expression-starters: `if`, `try`.
+        // They live at atom level so they compose — `(try f(x)) + 5`.
         if let Tok::Ident(name) = self.peek() {
             match name.as_str() {
                 "if" => return self.if_expr(),
                 "try" => {
                     self.pos += 1;
                     return Ok(Expr::Try(Box::new(self.postfix()?)));
-                }
-                "ret" => {
-                    self.pos += 1;
-                    return Ok(Expr::Ret(Box::new(self.bounded()?)));
                 }
                 _ => {}
             }

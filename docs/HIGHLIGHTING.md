@@ -97,7 +97,7 @@ The full grammar skeleton:
     },
     "keyword": {
       "name": "keyword.control.al",
-      "match": "\\b(pub|prv|async|const|if|else|is|ret|try)\\b"
+      "match": "\\b(pub|prv|async|const|if|else|is|try)\\b"
     },
     "operator": {
       "patterns": [
@@ -152,7 +152,7 @@ The full grammar skeleton:
 | `comment.line.double-slash.al` | `// ...` |
 | `string.quoted.double.al` | `"..."` |
 | `constant.numeric.integer.al` | `0`–`9` runs |
-| `keyword.control.al` | `if else is ret try pub prv async const` |
+| `keyword.control.al` | `if else is try pub prv async const` |
 | `keyword.operator.arrow.al` | `->` (lambda separator) |
 | `keyword.operator.comparison.al` | `== < >` |
 | `keyword.operator.assignment.al` | `=` (binding + record field) |
@@ -303,7 +303,6 @@ module.exports = grammar({
       optional(seq('else', field('else', choice($.if_expr, $.block)))),
     )),
 
-    ret_expr: $ => prec.right(2, seq('ret', field('value', $._expr))),
     try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
 
     // `some(v)` — variant with payload binding; bare `none` binds nothing.
@@ -463,7 +462,7 @@ function sepBy1(sep, rule) {
 ["{" "}"] @function
 
 ; ── control-flow keywords ────────────────────────────────────────────
-["if" "else" "is" "ret" "try"] @keyword.control
+["if" "else" "is" "try"] @keyword.control
 ; the variant tag and payload binder in `if x is some(v)`
 (variant_pattern tag: (identifier) @constructor)
 (variant_pattern bind: (identifier) @variable.parameter)
@@ -662,7 +661,7 @@ For Neovim without tree-sitter, add `editors/neovim/syntax/al.vim`:
 " editors/neovim/syntax/al.vim
 if exists("b:current_syntax") | finish | endif
 
-syn keyword alKeyword pub prv async const if else is ret try
+syn keyword alKeyword pub prv async const if else is try
 syn match alComment "//.*$"
 syn region alString start=+"+ end=+"+
 syn match alNumber "\b[0-9]\+\b"
@@ -729,7 +728,7 @@ pub fn legend() -> SemanticTokensLegend {
             SemanticTokenType::TYPE,       // 3  — PascalCase: types and sum-type names
             SemanticTokenType::VARIABLE,   // 4  — snake_case: values, binders, constructors
             SemanticTokenType::OPERATOR,   // 5
-            SemanticTokenType::KEYWORD,    // 6  — if/else/is/ret/try + reserved words
+            SemanticTokenType::KEYWORD,    // 6  — if/else/is/try + reserved words
             SemanticTokenType::PARAMETER,  // 7  — lambda binders
         ],
         token_modifiers: vec![

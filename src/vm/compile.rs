@@ -76,10 +76,6 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             compile(inner, chunk);
             chunk.ops.push(Op::Try);
         }
-        Expr::Ret(value) => {
-            compile(value, chunk);
-            chunk.ops.push(Op::Ret);
-        }
         Expr::If {
             cond,
             pattern,

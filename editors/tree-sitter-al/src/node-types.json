@@ -90,10 +90,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -208,10 +204,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -293,10 +285,6 @@
           },
           {
             "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
             "named": true
           },
           {
@@ -417,10 +405,6 @@
           },
           {
             "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
             "named": true
           },
           {
@@ -576,10 +560,6 @@
           "named": true
         },
         {
-          "type": "ret_expr",
-          "named": true
-        },
-        {
           "type": "string",
           "named": true
         },
@@ -664,10 +644,6 @@
           },
           {
             "type": "record_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
             "named": true
           },
           {
@@ -806,10 +782,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -885,10 +857,6 @@
           },
           {
             "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
             "named": true
           },
           {
@@ -983,10 +951,6 @@
           },
           {
             "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
             "named": true
           },
           {
@@ -1132,10 +1096,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -1254,10 +1214,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -1363,10 +1319,6 @@
         },
         {
           "type": "pipe_expr",
-          "named": true
-        },
-        {
-          "type": "ret_expr",
           "named": true
         },
         {
@@ -1518,10 +1470,6 @@
           "named": true
         },
         {
-          "type": "ret_expr",
-          "named": true
-        },
-        {
           "type": "string",
           "named": true
         },
@@ -1640,10 +1588,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -1722,10 +1666,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -1781,94 +1721,6 @@
           "named": true
         }
       ]
-    }
-  },
-  {
-    "type": "ret_expr",
-    "named": true,
-    "fields": {
-      "value": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "application",
-            "named": true
-          },
-          {
-            "type": "ascribe_expr",
-            "named": true
-          },
-          {
-            "type": "binary_expr",
-            "named": true
-          },
-          {
-            "type": "block",
-            "named": true
-          },
-          {
-            "type": "dot_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "if_expr",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "lambda_expr",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
-            "named": true
-          },
-          {
-            "type": "type_identifier",
-            "named": true
-          },
-          {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unit",
-            "named": true
-          }
-        ]
-      }
     }
   },
   {
@@ -1934,10 +1786,6 @@
         },
         {
           "type": "record_expr",
-          "named": true
-        },
-        {
-          "type": "ret_expr",
           "named": true
         },
         {
@@ -2024,10 +1872,6 @@
           "named": true
         },
         {
-          "type": "ret_expr",
-          "named": true
-        },
-        {
           "type": "string",
           "named": true
         },
@@ -2108,10 +1952,6 @@
           },
           {
             "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "ret_expr",
             "named": true
           },
           {
@@ -2291,10 +2131,6 @@
             "named": true
           },
           {
-            "type": "ret_expr",
-            "named": true
-          },
-          {
             "type": "string",
             "named": true
           },
@@ -2452,10 +2288,6 @@
   },
   {
     "type": "is",
-    "named": false
-  },
-  {
-    "type": "ret",
     "named": false
   },
   {

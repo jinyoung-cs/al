@@ -632,9 +632,6 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             let value = value!(eval(inner, env));
             return eval_try(value, env);
         }
-        // `ret expr` — early-return: hand the value back as a `Propagate` that
-        // unwinds to the enclosing call boundary, where `apply` returns it.
-        Expr::Ret(value) => return Ok(Flow::Propagate(value!(eval(value, env)))),
         Expr::If {
             cond,
             pattern,

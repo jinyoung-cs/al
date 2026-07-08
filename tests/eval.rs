@@ -762,8 +762,9 @@ fn if_else_and_ret() {
         ),
         "\"neg\""
     );
-    // `ret` early-exits the enclosing function; otherwise falls through
-    let body = "c = (n: Int) -> {\n  if n == 4 { ret \"hit\" }\n  \"miss\"\n}: Str\n";
+    // a two-way branch is total elimination `.()` on a Bool (replaces the old
+    // `ret`-guard — `ret` is gone; nested `.()` is the branch form).
+    let body = "c = (n: Int) -> (n == 4).(true = _ -> \"hit\", false = _ -> \"miss\"): Str\n";
     assert_eq!(run(&format!("{body}c(4)")), "\"hit\"");
     assert_eq!(run(&format!("{body}c(3)")), "\"miss\"");
     // `is` matches a sum and binds its payload
@@ -1193,8 +1194,8 @@ fn vm_matches_tree_walker() {
         "if 1 < 2 { \"y\" } else { \"n\" }",
         "f = (n: Int) -> if n == 0 { \"z\" } else if n < 0 { \"neg\" } else { \"pos\" }: Str\nf(-3)",
         "v = 9\nr = if some(1) is some(v) { v } else { 0 }\n(r, v)",
-        // ret early-exit through nesting
-        "f = (n: Int) -> {\n  if n > 5 { ret \"big\" }\n  \"small\"\n}: Str\nf(9)",
+        // two-way branch via nested total elimination (replaces the old ret-guard)
+        "f = (n: Int) -> (n > 5).(true = _ -> \"big\", false = _ -> \"small\"): Str\nf(9)",
         // try unwrap + propagate
         "f = () -> {\n  x = try ok(5)\n  ok(x + 1)\n}\nf(())",
         "f = () -> {\n  x = try err(\"e\")\n  ok(x)\n}\nf(())",

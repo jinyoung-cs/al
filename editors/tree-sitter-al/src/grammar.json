@@ -268,10 +268,6 @@
         },
         {
           "type": "SYMBOL",
-          "name": "ret_expr"
-        },
-        {
-          "type": "SYMBOL",
           "name": "try_expr"
         },
         {
@@ -727,27 +723,6 @@
                 "type": "BLANK"
               }
             ]
-          }
-        ]
-      }
-    },
-    "ret_expr": {
-      "type": "PREC_RIGHT",
-      "value": 2,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "STRING",
-            "value": "ret"
-          },
-          {
-            "type": "FIELD",
-            "name": "value",
-            "content": {
-              "type": "SYMBOL",
-              "name": "_expr"
-            }
           }
         ]
       }

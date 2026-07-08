@@ -55,8 +55,6 @@ pub(super) enum Op {
     PopScope,
     /// `try` the top of stack: unwrap a sum head, or early-exit on its tail.
     Try,
-    /// Early-return with the top of stack (`ret`).
-    Ret,
     /// Match the top of stack against a variant pattern, binding its payload
     /// in the current scope. Pushes a Bool tag (matched / not).
     IsPattern(Box<Pattern>),

@@ -68,25 +68,27 @@ should flag violations; the parser accepts them regardless.
   (UFCS was removed — `.` and `|>` share no machinery: `.` reads *into* a value's
   structure, `|>` feeds it *outward* as an argument.)
 
-## Control flow — keywords, not glyphs
+## Control flow — elimination, not keywords
 
-- **`if cond { … } else if … else { … }`** is an expression. Prefer it over a
-  `.(true = _ -> …, false = _ -> …)` handler for ordinary conditionals.
-- **`if x is some(v) { … }`** matches a sum and binds its payload.
-- **`ret value`** early-exits the enclosing function. Use it to flatten
-  prevalidation instead of nesting:
-  ```
-  fizzbuzz = (n: Int) -> {
-    if divisible(n, 15) { ret "FizzBuzz" }
-    if divisible(n, 3)  { ret "Fizz" }
-    if divisible(n, 5)  { ret "Buzz" }
-    show(n)
-  }: Str
-  ```
+The endpoint is two eliminators, zero control keywords. `if`/`is`/`try` are
+convenience forms over the first; `ret` is gone.
+
+- **`value.(handlers)`** — total elimination (a match). Since `Bool = true |
+  false`, a two-way branch *is* `cond.(true = _ -> a, false = _ -> b)`, and a
+  multi-way branch nests them. This is the primitive; everything below reduces to
+  it.
+- **`if cond { … } else if … else { … }`** and **`if x is some(v) { … }`** are
+  convenience forms — an `if` desugars to a `.()` on a Bool; `is` binds a
+  variant's payload. Still shipped; use them for readability.
+- **No `ret`.** Early-exit-style guards are written as nested `.()` today (a
+  guard is just a two-way branch). Flat early-exit returns as `.arm?`
+  (propagating elimination) once types-as-values lands — until then, branches
+  nest. Do not reintroduce a `ret`-like keyword.
 - **`try expr`** unwraps a sum's head, or early-exits on its *tail* (last-
   declared) variant — the Result/Option propagation form. Composes inline:
   `(try parse(s)) + 1`. Tail is positional, not name-based, so declare variants
-  head-first, failure-last (`ok: T | err: E`) — the names are convention.
+  head-first, failure-last (`ok: T | err: E`) — the names are convention. (`try`
+  becomes `.arm?` in the endpoint.)
 
 ## Closing brackets
 

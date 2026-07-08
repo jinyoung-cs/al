@@ -114,10 +114,6 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
                 let value = stack.pop().expect("try underflow");
                 push_flow!(stack, eval::eval_try(value, env));
             }
-            Op::Ret => {
-                let value = stack.pop().expect("ret underflow");
-                return Ok(Flow::Propagate(value));
-            }
             Op::IsPattern(pattern) => {
                 let scrutinee = stack.pop().expect("is underflow");
                 let matched = eval::match_pattern(pattern, &scrutinee, env);
