@@ -6,7 +6,6 @@ use std::rc::Rc;
 use crate::ast::Arm;
 use crate::ast::BinOp;
 use crate::ast::Expr;
-use crate::ast::Pattern;
 use crate::eval::Value;
 
 /// One bytecode instruction. Operands that need rich data (literals, names,
@@ -55,13 +54,6 @@ pub(super) enum Op {
     PopScope,
     /// `try` the top of stack: unwrap a sum head, or early-exit on its tail.
     Try,
-    /// Match the top of stack against a variant pattern, binding its payload
-    /// in the current scope. Pushes a Bool tag (matched / not).
-    IsPattern(Box<Pattern>),
-    /// Pop a Bool; jump to the target if it is `false`.
-    JumpIfFalse(usize),
-    /// Unconditional jump.
-    Jump(usize),
     /// Discard the top of stack (statement separator).
     Pop,
 }

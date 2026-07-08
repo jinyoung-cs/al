@@ -632,12 +632,6 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             let value = value!(eval(inner, env));
             return eval_try(value, env);
         }
-        Expr::If {
-            cond,
-            pattern,
-            then,
-            els,
-        } => return eval_if(cond, pattern.as_ref(), then, els.as_deref(), env),
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
         Expr::Bind(name, _annotation, value) => {
@@ -849,44 +843,6 @@ pub(crate) fn boolean(cond: bool) -> Value {
         if cond { "true" } else { "false" }.into(),
         Box::new(Value::Unit),
     )
-}
-
-/// `if cond { then } else { els }`. With a `pattern`, `cond` is a scrutinee
-/// matched against the constructor pattern (binding its payload in `then`'s
-/// scope); without one, `cond` must be a Bool. An absent, untaken `else` yields
-/// Unit. Branches evaluate in a child scope so pattern bindings don't leak.
-fn eval_if(
-    cond: &Expr,
-    pattern: Option<&crate::ast::Pattern>,
-    then: &Expr,
-    els: Option<&Expr>,
-    env: &Env,
-) -> anyhow::Result<Flow> {
-    let scrutinee = value!(eval(cond, env));
-    let taken = match pattern {
-        // `if scrut is variant(v) { … }` — match the variant, bind its payload
-        // in a fresh branch scope so the binding doesn't leak.
-        Some(pattern) => {
-            let branch = env.child();
-            if match_pattern(pattern, &scrutinee, &branch) {
-                return eval(then, &branch);
-            }
-            false
-        }
-        // Plain Bool condition.
-        None => match &scrutinee {
-            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "true" => true,
-            Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "false" => false,
-            other => anyhow::bail!("`if` condition must be a Bool, found {other}"),
-        },
-    };
-    if taken {
-        return eval(then, env);
-    }
-    match els {
-        Some(branch) => eval(branch, env),
-        None => Ok(Flow::Value(Value::Unit)),
-    }
 }
 
 /// Project a labeled field `name` from a record; `None` if the receiver is not
@@ -1171,24 +1127,6 @@ pub(crate) fn bind_arm(arm: &Arm, arg: &Value, captured: &Env) -> Option<Env> {
         }
     }
     Some(scope)
-}
-
-/// Match a sum value against an `is`-pattern, binding its payload on success.
-/// Returns whether the value's variant tag equals the pattern's; on a match the
-/// payload (Unit for a nullary variant) is bound to the pattern's binder, if any.
-pub(crate) fn match_pattern(pattern: &crate::ast::Pattern, value: &Value, scope: &Env) -> bool {
-    let (tag, payload) = match value {
-        Value::Tagged(tag, payload) => (tag, (**payload).clone()),
-        Value::Ctor(tag) => (tag, Value::Unit),
-        _ => return false,
-    };
-    if *tag != pattern.tag {
-        return false;
-    }
-    if let Some(bind) = &pattern.bind {
-        scope.set(bind.clone(), payload);
-    }
-    true
 }
 
 impl std::fmt::Display for Value {

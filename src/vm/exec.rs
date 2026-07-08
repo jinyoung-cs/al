@@ -114,22 +114,6 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
                 let value = stack.pop().expect("try underflow");
                 push_flow!(stack, eval::eval_try(value, env));
             }
-            Op::IsPattern(pattern) => {
-                let scrutinee = stack.pop().expect("is underflow");
-                let matched = eval::match_pattern(pattern, &scrutinee, env);
-                stack.push(eval::boolean(matched));
-            }
-            Op::JumpIfFalse(target) => {
-                let cond = stack.pop().expect("jump cond underflow");
-                if !is_true(&cond)? {
-                    ip = *target;
-                    continue;
-                }
-            }
-            Op::Jump(target) => {
-                ip = *target;
-                continue;
-            }
             Op::Pop => {
                 stack.pop();
             }
@@ -260,13 +244,5 @@ fn neg(value: Value) -> anyhow::Result<Value> {
         }
         Value::Float(n) => Ok(Value::Float(-n)),
         other => anyhow::bail!("cannot negate {other} — not a number"),
-    }
-}
-
-fn is_true(value: &Value) -> anyhow::Result<bool> {
-    match value {
-        Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "true" => Ok(true),
-        Value::Tagged(tag, _) | Value::Ctor(tag) if tag == "false" => Ok(false),
-        other => anyhow::bail!("`if` condition must be a Bool, found {other}"),
     }
 }

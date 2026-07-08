@@ -25,7 +25,9 @@ Shape = circle: Int | square: Int
 area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)
 round_area = circle(5) |> area                          // pipe into the handlers
 
-// ── control flow is keywords: if / else if / else, an expression ──────
+// ── control flow: `if` is sugar for total elimination `.()` on a Bool ──
+// `if c { t } else { e }` desugars to `c.(true = _ -> t, false = _ -> e)`; the
+// language has one branching construct (match), `if` is a readable spelling.
 fact = (n: Int) -> if n > 1 { n * fact(n - 1) } else { 1 }: Int
 fact_5 = fact(5)
 
@@ -38,7 +40,8 @@ classify = (n: Int) -> (n == 0).(
 ): Str
 sign = classify(-7)
 
-// `is` matches a sum and binds its payload.
+// `if x is v(p) { … }` matches a sum and binds its payload — sugar for
+// `x.(v = p -> …, _ = _ -> …)`.
 checked = if some(41) is some(v) { v + 1 } else { 0 }
 
 // ── try: unwrap a sum, or propagate its tail variant (Err/None) ───────
@@ -79,7 +82,10 @@ int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)
-min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord
+min = (x: A, y: A) -> (x |> lt(y)).(
+  true = _ -> x,
+  false = _ -> y
+): A & A: Ord
 smaller = min(3, 5)
 
 // ── capture groups: `[...]` lists what a closure closes over ──────────

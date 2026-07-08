@@ -583,19 +583,34 @@ impl Parser {
             self.pos += 1;
             // `else if …` chains; a bare `else { … }` is the final block.
             if matches!(self.peek(), Tok::Ident(name) if name == "if") {
-                Some(Box::new(self.if_expr()?))
+                Some(self.if_expr()?)
             } else {
-                Some(Box::new(self.block()?))
+                Some(self.block()?)
             }
         } else {
             None
         };
-        Ok(Expr::If {
-            cond: Box::new(cond),
-            pattern,
-            then: Box::new(then),
-            els,
-        })
+        // `if` is sugar for total elimination `.()`. Desugar at parse time so the
+        // runtime and checker have one control construct (match), not two:
+        //   if c { t } else { e }        →  c.(true = _ -> t, false = _ -> e)
+        //   if c { t }                   →  c.(true = _ -> t, false = _ -> ())
+        //   if x is v(p) { t } else { e } →  x.(v = p -> t, _ = _ -> e)
+        // A missing else is Unit; an `is`-binder becomes the matched arm's param.
+        let els = els.unwrap_or(Expr::Unit);
+        let handlers = match pattern {
+            Some(pat) => {
+                let binder = pat.bind.unwrap_or_else(|| "_".to_string());
+                vec![
+                    handler_arm(&pat.tag, &binder, then),
+                    handler_arm("_", "_", els),
+                ]
+            }
+            None => vec![
+                handler_arm("true", "_", then),
+                handler_arm("false", "_", els),
+            ],
+        };
+        Ok(Expr::Dot(Box::new(cond), Box::new(Expr::Record(handlers))))
     }
 
     /// An `is`-pattern: a variant tag, bare (`none`) or binding its payload
@@ -731,6 +746,22 @@ fn thunk_blocks(arg: Expr) -> Expr {
                 .collect(),
         ),
         other => into_thunk(other),
+    }
+}
+
+/// One arm of a desugared `if` match: `tag = binder -> body`, i.e. a record
+/// field labeled `tag` whose value is a single-parameter lambda binding `binder`.
+fn handler_arm(tag: &str, binder: &str, body: Expr) -> Field {
+    Field {
+        label: Some(tag.to_string()),
+        value: Expr::Lambda(crate::ast::Arm {
+            captures: None,
+            params: vec![crate::ast::Param {
+                bind: binder.to_string(),
+                ann: None,
+            }],
+            body: Box::new(body),
+        }),
     }
 }
 

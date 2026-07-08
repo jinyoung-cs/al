@@ -448,21 +448,6 @@ impl Checker {
         self.variant_of.get(tag).cloned().unwrap_or(Type::Unknown)
     }
 
-    /// The declared payload type of a variant `tag` — the `T` in its `tag: T`
-    /// within the owning sum. Unknown when the sum or the variant is unknown.
-    fn variant_payload(&self, tag: &str) -> Type {
-        let Some(Type::Sum(variants)) = self.variant_of.get(tag) else {
-            return Type::Unknown;
-        };
-        variants
-            .iter()
-            .find_map(|variant| match variant {
-                Type::Labeled(Some(name), payload) if name == tag => Some((**payload).clone()),
-                _ => None,
-            })
-            .unwrap_or(Type::Unknown)
-    }
-
     /// Register a trait impl from a top-level `name = record: Trait(Type)`. The
     /// trailing ascription names the canonical impl for `(Trait, Type)`. A second
     /// impl for the same pair is an overlap — the coherence error. Impls are
@@ -792,12 +777,6 @@ impl Checker {
                     }
                 }
             }
-            Expr::If {
-                cond,
-                pattern,
-                then,
-                els,
-            } => self.infer_if(cond, pattern.as_ref(), then, els.as_deref()),
             Expr::Sum(_) => Type::Unknown,
             Expr::Bind(..) => {
                 self.check_stmt(expr);
@@ -861,48 +840,6 @@ impl Checker {
             }
         }
         result
-    }
-
-    /// Type an `if`. A plain condition must be Bool; an `is`-pattern condition
-    /// is a sum (gradual) and binds its payload in the `then` branch. Both
-    /// branches must agree on a concrete result type; the `if`'s type is that
-    /// (or Unknown when there's no `else`, since the untaken path yields Unit).
-    fn infer_if(
-        &mut self,
-        cond: &Expr,
-        pattern: Option<&crate::ast::Pattern>,
-        then: &Expr,
-        els: Option<&Expr>,
-    ) -> Type {
-        let cond_ty = self.infer(cond);
-        match pattern {
-            None => self.require(&cond_ty, &bool_type(), "`if` condition"),
-            // `is variant(binder)` binds the matched variant's payload. Sums are
-            // structural now, so look the tag up and bind the declared payload
-            // type (not a blanket Unknown) — a wrong-typed use of the binder is
-            // then caught. Falls back to Unknown when the variant/payload is
-            // unknown (gradual).
-            Some(pattern) => {
-                if let Some(bind) = &pattern.bind {
-                    let payload = self.variant_payload(&pattern.tag);
-                    self.bind(bind, payload);
-                }
-            }
-        }
-        let then_ty = self.infer(then);
-        match els {
-            None => Type::Unknown,
-            Some(branch) => {
-                let els_ty = self.infer(branch);
-                let gradual = |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_));
-                if !gradual(&then_ty) && !gradual(&els_ty) && !compatible(&then_ty, &els_ty) {
-                    self.error(format!(
-                        "`if` branches disagree on result type: {then_ty} vs {els_ty}"
-                    ));
-                }
-                if gradual(&then_ty) { els_ty } else { then_ty }
-            }
-        }
     }
 
     /// Bind a lambda arm's parameters into the current frame and return the
@@ -977,13 +914,6 @@ impl Checker {
                 }
                 bool_type()
             }
-        }
-    }
-
-    /// Record an error if `actual` is not compatible with `expected`.
-    fn require(&mut self, actual: &Type, expected: &Type, context: &str) {
-        if !compatible(actual, expected) {
-            self.error(format!("{context}: expected {expected}, found {actual}"));
         }
     }
 

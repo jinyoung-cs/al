@@ -1,12 +1,11 @@
-//! The compiler — lower an `Expr` to a flat `Op` sequence. Control flow becomes
-//! real jumps; sequencing becomes push/pop; scopes become explicit open/close
-//! ops. Nested lambdas and the `rhs` of a `.` ride inline as AST and compile
-//! lazily when reached at run time.
+//! The compiler — lower an `Expr` to a flat `Op` sequence. Sequencing becomes
+//! push/pop; scopes become explicit open/close ops; control flow is elimination
+//! (`.()` match dispatch), not jumps. Nested lambdas and the `rhs` of a `.` ride
+//! inline as AST and compile lazily when reached at run time.
 
 use std::rc::Rc;
 
 use crate::ast::Expr;
-use crate::ast::Pattern;
 use crate::eval::Value;
 use crate::vm::op::Chunk;
 use crate::vm::op::Op;
@@ -76,12 +75,6 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             compile(inner, chunk);
             chunk.ops.push(Op::Try);
         }
-        Expr::If {
-            cond,
-            pattern,
-            then,
-            els,
-        } => compile_if(cond, pattern.as_ref(), then, els.as_deref(), chunk),
         Expr::Bind(name, _, value) => {
             compile(value, chunk);
             chunk.ops.push(Op::Bind(name.clone()));
@@ -89,46 +82,6 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
         }
         Expr::Block(stmts) => compile_block(stmts, chunk),
     }
-}
-
-/// `if cond [is Pat] { then } else { els }`, compiled to jumps. The `is` form
-/// wraps the branch in a fresh child scope so the pattern's payload binding
-/// can't leak; the bool form needs no scope — `then`/`els` are always blocks,
-/// which open their own. Branch bodies (block or nested `if`) self-scope, so the
-/// else needs no wrapper either.
-fn compile_if(
-    cond: &Expr,
-    pattern: Option<&Pattern>,
-    then: &Expr,
-    els: Option<&Expr>,
-    chunk: &mut Chunk,
-) {
-    compile(cond, chunk);
-    if let Some(pattern) = pattern {
-        chunk.ops.push(Op::PushChild);
-        // Match the scrutinee, binding its payload into the fresh scope, and
-        // replace it on the stack with the Bool test result.
-        chunk.ops.push(Op::IsPattern(Box::new(pattern.clone())));
-    }
-    chunk.ops.push(Op::JumpIfFalse(0));
-    let test = chunk.ops.len() - 1;
-    compile(then, chunk);
-    if pattern.is_some() {
-        chunk.ops.push(Op::PopScope);
-    }
-    chunk.ops.push(Op::Jump(0));
-    let end_jump = chunk.ops.len() - 1;
-    let else_start = chunk.ops.len();
-    if pattern.is_some() {
-        chunk.ops.push(Op::PopScope); // not taken: close the branch scope
-    }
-    match els {
-        Some(branch) => compile(branch, chunk),
-        None => chunk.ops.push(Op::Push(Value::Unit)),
-    }
-    let end = chunk.ops.len();
-    patch(chunk, test, else_start);
-    patch(chunk, end_jump, end);
 }
 
 /// A `{ … }` block: statements separated by `Pop`, last is the value, bindings
@@ -164,12 +117,4 @@ fn compile_block(stmts: &[Expr], chunk: &mut Chunk) {
         }
     }
     chunk.ops.push(Op::PopScope);
-}
-
-/// Back-patch a forward jump's target once its destination is known.
-fn patch(chunk: &mut Chunk, at: usize, target: usize) {
-    match &mut chunk.ops[at] {
-        Op::JumpIfFalse(slot) | Op::Jump(slot) => *slot = target,
-        _ => unreachable!("patch target is not a jump"),
-    }
 }
