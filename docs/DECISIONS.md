@@ -7,6 +7,43 @@ Written so the decisions can be audited by *why*, not just *what*. The method is
 APPROACH.md's: derive from axioms first, cut a hole only when forced, and treat
 my own conclusion as a suspect until independent agents fail to refute it.
 
+## D4 — FULL B: types are first-class structural values (DEFINING COMMITMENT)
+
+**Decided by the author.** al commits to **full B**: a type expression evaluates
+via the *same evaluator* as ordinary values, producing a value that happens to be
+a type. There is no separate type-language — generics, traits, modules,
+parameterized types (`Result(Int)`) all fall out of ordinary functions and values
+operating on type-values. This is what makes the mirror thesis (`| , ->` = `+ * ^`)
+*literally true* rather than an analogy: they are the same operators at two heights
+because there is one height.
+
+**Non-negotiable constraint it must respect:** al compiles to **native machine
+code** (no interpreter in the shipped artifact, no GC-boxed runtime type info).
+Full-B and native compilation are *orthogonal* — the enemy of compilation is not
+"types are values" but *lost phase separation* (not knowing statically when a
+computation runs). Prior art proving coexistence: **Zig** (comptime types → LLVM,
+tightest native code), **1ML** (first-class types → Fω elaboration → erased),
+**Idris** (fully dependent → erasure analysis → native).
+
+**The load-bearing invariant (being adversarially verified before any code):** a
+type used in *type position* must be **compile-time-resolvable** (staged), so all
+type-level computation is evaluated during compilation and then **erased** — the
+runtime carries a type-value only if the program explicitly stores it as data.
+Hold this and al compiles like Rust (evaluate types at compile time, erase);
+break it and you're forced into boxed runtime type info (interpreted-flavored).
+
+**The gift:** the compile-time type evaluator *is* the value evaluator run at
+compile time — one engine, not two. When al self-hosts, the bootstrap reuses a
+single evaluator for both. Full-B *collapses* two engines into one.
+
+**Open (author's later call, not forced now):** decidability containment for
+type-level computation — total (Agda-style, guaranteed-terminating) vs
+fuel-bounded (Zig-style, pragmatic). Affects `alda` checking, not compilation.
+And the F1 representation depth (KEYSTONE.md). This entry commits the *direction*;
+the staged build is in KEYSTONE.md.
+
+---
+
 ## At-a-glance (what this branch did, for the author's return)
 
 **Shipped, both backends green, 79 tests, clippy/fmt clean:**
