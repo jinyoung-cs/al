@@ -152,7 +152,7 @@ The full grammar skeleton:
 | `comment.line.double-slash.al` | `// ...` |
 | `string.quoted.double.al` | `"..."` |
 | `constant.numeric.integer.al` | `0`–`9` runs |
-| `keyword.control.al` | `if else is try pub prv async const` |
+| `keyword.control.al` | `try pub prv async const` |
 | `keyword.operator.arrow.al` | `->` (lambda separator) |
 | `keyword.operator.comparison.al` | `== < >` |
 | `keyword.operator.assignment.al` | `=` (binding + record field) |
@@ -255,8 +255,6 @@ module.exports = grammar({
       $.unary_expr,
       $.application,
       $.dot_expr,
-      $.if_expr,
-      $.ret_expr,
       $.try_expr,
       $.lambda_expr,
       $._atom,
@@ -278,7 +276,7 @@ module.exports = grammar({
 
     unary_expr: $ => prec.right(9, seq('-', field('operand', $._expr))),
 
-    // `f x` — juxtaposition. Block args are excluded to keep `if cond { }` unambiguous.
+    // `f x` — juxtaposition. Block args are excluded so a `{ }` reads as a block.
     application: $ => prec.left(10, seq(
       field('function', $._expr),
       field('argument', $._arg_atom),
@@ -293,24 +291,10 @@ module.exports = grammar({
       field('object', $._expr), '.', field('field', $._expr),
     )),
 
-    // `if cond { … }`, `if scrut is variant(binder) { … }`, with `else if` /
-    // `else { … }`.
-    if_expr: $ => prec.right(2, seq(
-      'if',
-      field('cond', $._expr),
-      optional(seq('is', field('pattern', $.variant_pattern))),
-      field('then', $.block),
-      optional(seq('else', field('else', choice($.if_expr, $.block)))),
-    )),
+    // Branching is not a keyword — it is `.()` total elimination, parsed as a
+    // dot_expr whose field is a handler record. There is no `if`/`else`/`is`.
 
     try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
-
-    // `some(v)` — variant with payload binding; bare `none` binds nothing.
-    // The tag is a lowercase identifier (variant labels are values).
-    variant_pattern: $ => seq(
-      field('tag', $.identifier),
-      optional(seq('(', field('bind', $.identifier), ')')),
-    ),
 
     // A lambda: optional capture group, then a single bound name or a
     // parenthesized param list, then `-> body`.
@@ -462,10 +446,7 @@ function sepBy1(sep, rule) {
 ["{" "}"] @function
 
 ; ── control-flow keywords ────────────────────────────────────────────
-["if" "else" "is" "try"] @keyword.control
-; the variant tag and payload binder in `if x is some(v)`
-(variant_pattern tag: (identifier) @constructor)
-(variant_pattern bind: (identifier) @variable.parameter)
+["try"] @keyword.control
 
 ; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword
@@ -478,9 +459,7 @@ function sepBy1(sep, rule) {
 |---|---|
 | `binding` | `name (: type)? = value` — top-level and block bindings |
 | `lambda_expr` | `[captures] params -> body`; `params` is `identifier` or `param_list` |
-| `variant_pattern` | `tag` (identifier) + optional `(bind)` — used in `if x is tag(v)` |
-| `record_expr` | Comma-separated `field`s; a match is a `record_expr` whose values are `lambda_expr`s |
-| `if_expr` | `if cond [is variant_pattern] { … } [else …]` |
+| `record_expr` | Comma-separated `field`s; a match is a `record_expr` whose values are `lambda_expr`s, applied to a sum via `.()` (branching — there is no `if` node) |
 | `type_identifier` | PascalCase — types and sum-type names only |
 | `identifier` | snake_case — values, binders, and variant constructors |
 
@@ -661,7 +640,7 @@ For Neovim without tree-sitter, add `editors/neovim/syntax/al.vim`:
 " editors/neovim/syntax/al.vim
 if exists("b:current_syntax") | finish | endif
 
-syn keyword alKeyword pub prv async const if else is try
+syn keyword alKeyword pub prv async const try
 syn match alComment "//.*$"
 syn region alString start=+"+ end=+"+
 syn match alNumber "\b[0-9]\+\b"
@@ -728,7 +707,7 @@ pub fn legend() -> SemanticTokensLegend {
             SemanticTokenType::TYPE,       // 3  — PascalCase: types and sum-type names
             SemanticTokenType::VARIABLE,   // 4  — snake_case: values, binders, constructors
             SemanticTokenType::OPERATOR,   // 5
-            SemanticTokenType::KEYWORD,    // 6  — if/else/is/try + reserved words
+            SemanticTokenType::KEYWORD,    // 6  — try + reserved words
             SemanticTokenType::PARAMETER,  // 7  — lambda binders
         ],
         token_modifiers: vec![

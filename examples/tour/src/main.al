@@ -25,10 +25,10 @@ Shape = circle: Int | square: Int
 area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)
 round_area = circle(5) |> area                          // pipe into the handlers
 
-// ── control flow: `if` is sugar for total elimination `.()` on a Bool ──
-// `if c { t } else { e }` desugars to `c.(true = _ -> t, false = _ -> e)`; the
-// language has one branching construct (match), `if` is a readable spelling.
-fact = (n: Int) -> if n > 1 { n * fact(n - 1) } else { 1 }: Int
+// ── control flow: total elimination `.()` is the only branching form ──
+// There is no `if` keyword — a match on Bool IS the conditional. `Bool =
+// true | false`, so `cond.(true = _ -> a, false = _ -> b)` is an if/else.
+fact = (n: Int) -> (n > 1).(true = _ -> n * fact(n - 1), false = _ -> 1): Int
 fact_5 = fact(5)
 
 // multi-way branching is nested total elimination `.()` — a match on Bool.
@@ -40,9 +40,9 @@ classify = (n: Int) -> (n == 0).(
 ): Str
 sign = classify(-7)
 
-// `if x is v(p) { … }` matches a sum and binds its payload — sugar for
-// `x.(v = p -> …, _ = _ -> …)`.
-checked = if some(41) is some(v) { v + 1 } else { 0 }
+// matching a sum and binding a variant's payload is the same `.()` — name the
+// arm, its binder is the payload; a `_` arm covers the rest.
+checked = some(41).(some = v -> v + 1, _ = _ -> 0)
 
 // ── try: unwrap a sum, or propagate its tail variant (Err/None) ───────
 // A typed payload (`ok: Int`) lets the checker know `try`'s result type. `try x`

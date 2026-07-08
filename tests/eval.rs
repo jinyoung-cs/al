@@ -374,13 +374,16 @@ fn checker_structural_soundness_regressions() {
     // projecting a field off a single-field record (normalized to a bare
     // Labeled, not a Product) still resolves the member type.
     assert!(check("p: (x: Int) = (x = 1)\nn = p.x: Int").0);
-    // `if…is variant(v)` binds v to the variant's declared payload type, so a
-    // wrong-typed use is caught (structural sums make the payload knowable).
-    let (ok, _) = check(
-        "Result = ok: Int | err: Str\nf = () -> { if ok(5) is ok(v) { bad = v: Str } }: Unit\nf(())",
+    // a match arm binds v to the variant's declared payload type, so a
+    // wrong-typed use of the payload is caught (ok's payload is Int, not Str).
+    let (ok, err) =
+        check("Result = ok: Int | err: Str\nbad = ok(5).(ok = v -> v: Str, _ = _ -> 0)");
+    assert!(
+        !ok && err.contains("Str"),
+        "match arm binder should carry the payload type: {err}"
     );
-    assert!(!ok, "if-is binder should carry the payload type");
-    assert!(check("Result = ok: Int | err: Str\nf = () -> { if ok(5) is ok(v) { good = v: Int } }: Unit\nf(())").0);
+    // the correct payload type passes (both arms are Int, so the match is Int).
+    assert!(check("Result = ok: Int | err: Str\ngood = ok(5).(ok = v -> v: Int, _ = _ -> 0)").0);
 }
 
 #[test]
@@ -749,27 +752,25 @@ fn try_is_structural_by_tail_variant() {
 }
 
 #[test]
-fn if_else_and_ret() {
-    // if/else as an expression
+fn branching_is_total_elimination() {
+    // a Bool match IS the conditional — no `if` keyword.
     assert_eq!(
-        run("r = if 1 < 2 { \"yes\" } else { \"no\" }\nr"),
+        run("r = (1 < 2).(true = _ -> \"yes\", false = _ -> \"no\")\nr"),
         "\"yes\""
     );
-    // else-if chains
+    // multi-way branching nests `.()`.
     assert_eq!(
         run(
-            "f = (n: Int) -> if n == 0 { \"z\" } else if n < 0 { \"neg\" } else { \"pos\" }: Str\nf(-3)"
+            "f = (n: Int) -> (n == 0).(true = _ -> \"z\", false = _ -> (n < 0).(true = _ -> \"neg\", false = _ -> \"pos\")): Str\nf(-3)"
         ),
         "\"neg\""
     );
-    // a two-way branch is total elimination `.()` on a Bool (replaces the old
-    // `ret`-guard — `ret` is gone; nested `.()` is the branch form).
     let body = "c = (n: Int) -> (n == 4).(true = _ -> \"hit\", false = _ -> \"miss\"): Str\n";
     assert_eq!(run(&format!("{body}c(4)")), "\"hit\"");
     assert_eq!(run(&format!("{body}c(3)")), "\"miss\"");
-    // `is` matches a sum and binds its payload
-    assert_eq!(run("r = if some(7) is some(v) { v } else { 0 }\nr"), "7");
-    assert_eq!(run("r = if none is some(v) { v } else { 0 }\nr"), "0");
+    // matching a sum binds a variant's payload; a `_` arm covers the rest.
+    assert_eq!(run("r = some(7).(some = v -> v, _ = _ -> 0)\nr"), "7");
+    assert_eq!(run("r = none.(some = v -> v, _ = _ -> 0)\nr"), "0");
 }
 
 #[test]
@@ -1190,10 +1191,10 @@ fn vm_matches_tree_walker() {
         // mutual recursion + match-as-conditional
         "is_even = (n) -> (n == 0).(true = _ -> true, false = _ -> is_odd(n - 1))\n\
          is_odd = (n) -> (n == 0).(true = _ -> false, false = _ -> is_even(n - 1))\nis_even(10)",
-        // if / else if / else, is-pattern (and no scope leak)
-        "if 1 < 2 { \"y\" } else { \"n\" }",
-        "f = (n: Int) -> if n == 0 { \"z\" } else if n < 0 { \"neg\" } else { \"pos\" }: Str\nf(-3)",
-        "v = 9\nr = if some(1) is some(v) { v } else { 0 }\n(r, v)",
+        // total-elimination branching, nested; sum match binds a payload
+        "(1 < 2).(true = _ -> \"y\", false = _ -> \"n\")",
+        "f = (n: Int) -> (n == 0).(true = _ -> \"z\", false = _ -> (n < 0).(true = _ -> \"neg\", false = _ -> \"pos\")): Str\nf(-3)",
+        "v = 9\nr = some(1).(some = v -> v, _ = _ -> 0)\n(r, v)",
         // two-way branch via nested total elimination (replaces the old ret-guard)
         "f = (n: Int) -> (n > 5).(true = _ -> \"big\", false = _ -> \"small\"): Str\nf(9)",
         // try unwrap + propagate
@@ -1212,7 +1213,7 @@ fn vm_matches_tree_walker() {
         "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r, square = s -> s)\ncircle(5) |> area",
         "some(some(1))",
         // recursion runs *in* the VM (bodies compile, not delegate)
-        "fib = (n: Int) -> if n < 2 { n } else { fib(n - 1) + fib(n - 2) }: Int\nfib(15)",
+        "fib = (n: Int) -> (n < 2).(true = _ -> n, false = _ -> fib(n - 1) + fib(n - 2)): Int\nfib(15)",
         // a function body that itself pipes through higher-order std
         "sq = (xs: List) -> xs |> map((n) -> n * n): List\nsq([1, 2, 3]) |> sum_list",
         // float arithmetic
@@ -1226,9 +1227,9 @@ fn vm_matches_tree_walker() {
         "ok(5).(err = _ -> 0, _ = v -> v)",
         // `try` on the tail variant propagates it out of the enclosing function
         "f = () -> {\n  x = try none\n  some(x)\n}\nf(())",
-        // a block (with its own bindings) as the then-branch of an is-pattern,
-        // shadowing an outer name — the branch scope must not leak (regression)
-        "f = (n: Int) -> {\n  v = 777\n  if some(99) is some(v) { x = 42\n    x } else { 0 }\n  v\n}: Int\nf(0)",
+        // a match arm binding (its payload binder + block-local bindings)
+        // shadowing an outer name must not leak out of the arm (regression)
+        "f = (n: Int) -> {\n  v = 777\n  some(99).(some = v -> { x = 42\n    x }, _ = _ -> 0)\n  v\n}: Int\nf(0)",
     ];
     for src in snippets {
         assert_eq!(run_vm(src), run(src), "VM/tree-walker mismatch for:\n{src}");
@@ -1246,7 +1247,7 @@ fn vm_error_parity() {
         "loop = (n) -> loop(n + 1)\nloop(0)",
         // deep finite recursion past MAX_DEPTH must hit the guard cleanly on
         // BOTH backends (exit 1), never overflow the native stack (exit 134)
-        "c = (n: Int) -> if n == 0 { 0 } else { c(n - 1) }: Int\nc(100001)",
+        "c = (n: Int) -> (n == 0).(true = _ -> 0, false = _ -> c(n - 1)): Int\nc(100001)",
     ];
     for src in failing {
         let dir = tempfile::tempdir().unwrap();

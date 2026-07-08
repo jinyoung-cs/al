@@ -66,11 +66,12 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
   unary minus, records and `.` projection, lambdas and application, the `|>` pipe
   (reverse application), `.`-elimination (project / match / module), blocks,
   recursion, lists, string/list concatenation.
-- **Control flow:** total elimination `value.(handlers)` (a match — subsumes
-  branching; `cond.(true = _ -> …, false = _ -> …)` is an `if`); `if`/`else if`/
-  `else` and `is` pattern matching as convenience forms; `try` for unwrap-or-
-  propagate over a sum's tail variant. (`ret` was removed — a two-way branch is
-  nested `.()`; flat early-exit returns with `.arm?` once types-as-values lands.)
+- **Control flow — one construct, no keywords:** total elimination
+  `value.(handlers)` (a match) is the *only* branching form. `Bool = true |
+  false`, so `cond.(true = _ -> a, false = _ -> b)` is an if/else; matching a sum
+  binds a variant's payload (`opt.(some = v -> …, _ = _ -> …)`). There is no `if`,
+  `else`, `is`, `match`, or `ret` keyword. `try` (unwrap-or-propagate a sum's
+  tail) remains; it becomes `.arm?` once types-as-values lands.
 - **Sums:** declarations (`Shape = circle: Int | square: Int`), bare variants
   (`Bool = true | false`), construction (`ok(5)`, `circle(3)`, bare `none`),
   dispatch via handler records (`val.(label = binder -> body, …)`), `_` fallback.

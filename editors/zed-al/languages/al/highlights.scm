@@ -44,7 +44,7 @@
 ["{" "}"] @function
 
 ; ── control-flow keywords ────────────────────────────────────────────
-["if" "else" "is" "try"] @keyword.control
+["try"] @keyword.control
 ; the variant tag and payload binder in `if x is some(v)`
 (variant_pattern tag: (identifier) @constructor)
 (variant_pattern bind: (identifier) @variable.parameter)

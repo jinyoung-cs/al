@@ -83,15 +83,6 @@ pub struct Variant {
     pub payload: Option<Box<Expr>>,
 }
 
-/// An `is`-pattern: match a sum value against `tag`, binding its payload to
-/// `bind` (`if opt is some(v)` is `tag = "some"`, `bind = Some("v")`; a nullary
-/// `is none` leaves `bind` None).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Pattern {
-    pub tag: String,
-    pub bind: Option<String>,
-}
-
 /// One lambda parameter: a bound name with an optional type annotation.
 /// - `bind` is the bound name; `_` is the wildcard (still bound, but conventionally
 ///   unused — ignores its argument).

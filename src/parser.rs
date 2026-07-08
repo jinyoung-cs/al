@@ -562,87 +562,6 @@ impl Parser {
         Ok(expr)
     }
 
-    /// `if cond { then }`, `if scrut is Pat { then }`, with optional
-    /// `else { els }` or `else if …`. Branches are blocks; the condition is an
-    /// expression up to `is` or the opening `{`.
-    fn if_expr(&mut self) -> anyhow::Result<Expr> {
-        self.pos += 1; // `if`
-        let saved = self.no_block_arg;
-        self.no_block_arg = true;
-        let cond = self.pipe()?;
-        self.no_block_arg = saved;
-        // `is pattern` — a variant tag with an optional payload binder.
-        let pattern = if matches!(self.peek(), Tok::Ident(name) if name == "is") {
-            self.pos += 1;
-            Some(self.pattern()?)
-        } else {
-            None
-        };
-        let then = self.block()?;
-        let els = if matches!(self.peek(), Tok::Ident(name) if name == "else") {
-            self.pos += 1;
-            // `else if …` chains; a bare `else { … }` is the final block.
-            if matches!(self.peek(), Tok::Ident(name) if name == "if") {
-                Some(self.if_expr()?)
-            } else {
-                Some(self.block()?)
-            }
-        } else {
-            None
-        };
-        // `if` is sugar for total elimination `.()`. Desugar at parse time so the
-        // runtime and checker have one control construct (match), not two:
-        //   if c { t } else { e }        →  c.(true = _ -> t, false = _ -> e)
-        //   if c { t }                   →  c.(true = _ -> t, false = _ -> ())
-        //   if x is v(p) { t } else { e } →  x.(v = p -> t, _ = _ -> e)
-        // A missing else is Unit; an `is`-binder becomes the matched arm's param.
-        let els = els.unwrap_or(Expr::Unit);
-        let handlers = match pattern {
-            Some(pat) => {
-                let binder = pat.bind.unwrap_or_else(|| "_".to_string());
-                vec![
-                    handler_arm(&pat.tag, &binder, then),
-                    handler_arm("_", "_", els),
-                ]
-            }
-            None => vec![
-                handler_arm("true", "_", then),
-                handler_arm("false", "_", els),
-            ],
-        };
-        Ok(Expr::Dot(Box::new(cond), Box::new(Expr::Record(handlers))))
-    }
-
-    /// An `is`-pattern: a variant tag, bare (`none`) or binding its payload
-    /// (`some(v)`). Matches the scrutinee's variant and binds the payload.
-    fn pattern(&mut self) -> anyhow::Result<crate::ast::Pattern> {
-        let Tok::Ident(tag) = self.bump() else {
-            anyhow::bail!("expected a variant pattern after `is`");
-        };
-        // Optional payload binder: `some(v)`.
-        let bind = if self.eat(&Tok::LParen) {
-            let Tok::Ident(name) = self.bump() else {
-                anyhow::bail!("expected a binder name in a variant pattern");
-            };
-            self.expect(&Tok::RParen)?;
-            Some(name)
-        } else {
-            None
-        };
-        Ok(crate::ast::Pattern { tag, bind })
-    }
-
-    /// Parse a `{ … }` block as a `Block` expression. Errors if the next token
-    /// is not `{` — branches of `if` must be braced.
-    fn block(&mut self) -> anyhow::Result<Expr> {
-        anyhow::ensure!(
-            matches!(self.peek(), Tok::LBrace),
-            "expected `{{` to open a block, found {}",
-            self.peek()
-        );
-        self.atom()
-    }
-
     fn starts_atom(&self) -> bool {
         matches!(
             self.peek(),
@@ -661,17 +580,13 @@ impl Parser {
     }
 
     fn atom_inner(&mut self) -> anyhow::Result<Expr> {
-        // Control-flow keywords are prefix expression-starters: `if`, `try`.
-        // They live at atom level so they compose — `(try f(x)) + 5`.
-        if let Tok::Ident(name) = self.peek() {
-            match name.as_str() {
-                "if" => return self.if_expr(),
-                "try" => {
-                    self.pos += 1;
-                    return Ok(Expr::Try(Box::new(self.postfix()?)));
-                }
-                _ => {}
-            }
+        // `try` is the sole prefix expression-starter — it composes at atom level
+        // (`(try f(x)) + 5`). Branching is not a keyword: it is `.()` elimination.
+        if let Tok::Ident(name) = self.peek()
+            && name == "try"
+        {
+            self.pos += 1;
+            return Ok(Expr::Try(Box::new(self.postfix()?)));
         }
         match self.bump() {
             Tok::Int(value) => Ok(Expr::Int(value)),
@@ -746,22 +661,6 @@ fn thunk_blocks(arg: Expr) -> Expr {
                 .collect(),
         ),
         other => into_thunk(other),
-    }
-}
-
-/// One arm of a desugared `if` match: `tag = binder -> body`, i.e. a record
-/// field labeled `tag` whose value is a single-parameter lambda binding `binder`.
-fn handler_arm(tag: &str, binder: &str, body: Expr) -> Field {
-    Field {
-        label: Some(tag.to_string()),
-        value: Expr::Lambda(crate::ast::Arm {
-            captures: None,
-            params: vec![crate::ast::Param {
-                bind: binder.to_string(),
-                ann: None,
-            }],
-            body: Box::new(body),
-        }),
     }
 }
 

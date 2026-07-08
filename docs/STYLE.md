@@ -70,16 +70,20 @@ should flag violations; the parser accepts them regardless.
 
 ## Control flow — elimination, not keywords
 
-The endpoint is two eliminators, zero control keywords. `if`/`is`/`try` are
-convenience forms over the first; `ret` is gone.
+Branching is total elimination `.()` — the *only* branching construct. There is
+no `if`, `else`, `is`, `match`, or `ret` keyword.
 
 - **`value.(handlers)`** — total elimination (a match). Since `Bool = true |
   false`, a two-way branch *is* `cond.(true = _ -> a, false = _ -> b)`, and a
-  multi-way branch nests them. This is the primitive; everything below reduces to
-  it.
-- **`if cond { … } else if … else { … }`** and **`if x is some(v) { … }`** are
-  convenience forms — an `if` desugars to a `.()` on a Bool; `is` binds a
-  variant's payload. Still shipped; use them for readability.
+  multi-way branch nests them:
+  ```
+  classify = (n: Int) -> (n == 0).(
+    true = _ -> "zero",
+    false = _ -> (n < 0).(true = _ -> "negative", false = _ -> "positive")
+  ): Str
+  ```
+- **Matching a sum binds a variant's payload** — name the arm, its parameter is
+  the payload; a `_` arm covers the rest: `opt.(some = v -> v, _ = _ -> 0)`.
 - **No `ret`.** Early-exit-style guards are written as nested `.()` today (a
   guard is just a two-way branch). Flat early-exit returns as `.arm?`
   (propagating elimination) once types-as-values lands — until then, branches
@@ -88,7 +92,7 @@ convenience forms over the first; `ret` is gone.
   declared) variant — the Result/Option propagation form. Composes inline:
   `(try parse(s)) + 1`. Tail is positional, not name-based, so declare variants
   head-first, failure-last (`ok: T | err: E`) — the names are convention. (`try`
-  becomes `.arm?` in the endpoint.)
+  is the last control keyword; it becomes `.arm?` in the endpoint.)
 
 ## Closing brackets
 

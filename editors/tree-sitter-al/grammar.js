@@ -87,7 +87,6 @@ module.exports = grammar({
       $.unary_expr,
       $.application,
       $.dot_expr,
-      $.if_expr,
       $.try_expr,
       $.lambda_expr,
       $._atom,
@@ -135,24 +134,8 @@ module.exports = grammar({
       field('field', $._expr),
     )),
 
-    // `if cond { … }`, `if scrut is variant(binder) { … }`, with `else if` /
-    // `else { … }`. The pattern is a lowercase variant, optionally binding payload.
-    if_expr: $ => prec.right(2, seq(
-      'if',
-      field('cond', $._expr),
-      optional(seq('is', field('pattern', $.variant_pattern))),
-      field('then', $.block),
-      optional(seq('else', field('else', choice($.if_expr, $.block)))),
-    )),
-
     // `try expr` — unwrap / propagate a sum.
     try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
-
-    // `some(v)` — a variant pattern binding its payload; bare `none` binds none.
-    variant_pattern: $ => seq(
-      field('tag', $.identifier),
-      optional(seq('(', field('bind', $.identifier), ')')),
-    ),
 
     // A lambda: optional capture group, then a single bound parameter or a
     // parenthesized param list, then `-> body`.
