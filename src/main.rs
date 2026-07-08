@@ -8,6 +8,7 @@ mod eval;
 mod lexer;
 mod parser;
 mod types;
+mod value;
 mod vm;
 
 use std::io::Write as _;
