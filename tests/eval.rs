@@ -306,14 +306,16 @@ fn checker_structural_sum_identity() {
 
 #[test]
 fn checker_labeled_type_no_collapse() {
-    // D1 — a one-variant sum does NOT collapse to its payload: wrap: Int is a
-    // distinct type from Int, so assigning it to an Int binding is rejected.
-    let (ok, err) = check("Id = wrap: Int\nbad: Int = wrap(5)");
+    // D1 — a variant's payload does NOT collapse to a bare value: a `wrap: Int`
+    // variant of a sum is a distinct type from Int, so assigning the sum value to
+    // an Int binding is rejected. (Two variants: there is no one-variant literal
+    // after the D2 kill, and the property is identical.)
+    let (ok, err) = check("Wrap = wrap: Int | none\nbad: Int = wrap(5)");
     assert!(!ok && err.contains("declared Int"), "got: {err}");
-    // but the wrapped value satisfies its own labeled type.
-    assert!(check("Id = wrap: Int\nx: Id = wrap(5)").0);
-    // and a distinct label with the same payload is a distinct type.
-    let (ok, _) = check("A = foo: Int\nB = bar: Int\na: A = foo(1)\nbad: B = a");
+    // but the wrapped value satisfies its own sum type.
+    assert!(check("Wrap = wrap: Int | none\nx: Wrap = wrap(5)").0);
+    // and a sum with distinct variant structure is a distinct type.
+    let (ok, _) = check("A = foo: Int | none\nB = bar: Int | none\na: A = foo(1)\nbad: B = a");
     assert!(!ok);
 }
 
@@ -816,18 +818,27 @@ fn sum_type_declaration() {
 }
 
 #[test]
-fn single_variant_sum() {
-    // A PascalCase binding is a type decl, so a lone variant with no `|` is a
-    // one-variant sum (the dual of a one-field product) — its constructor binds.
-    assert_eq!(run("Foo = bar: Int\nbar(5)"), "bar 5");
-    assert_eq!(run("Foo = bar\nbar"), "bar");
-    assert_eq!(run("Foo = wrap: Int\nwrap(9).(wrap = v -> v)"), "9");
-    // The case law disambiguates: a lowercase binding of the same RHS shape is a
-    // value ascription, not a sum decl.
+fn binding_is_case_uniform() {
+    // A1 — `=` means "has value" regardless of the binder's case. A PascalCase
+    // LHS no longer reinterprets the RHS as a sum declaration (the killed
+    // `single_variant_decl`). `Bar = n` binds Bar to n's value, it does not drop
+    // it and mint a one-variant sum named `n`.
+    assert_eq!(run("n = 42\nBar = n\nBar"), "42");
+    // A PascalCase LHS no longer mints a constructor from a bare lowercase RHS
+    // name: `bar` is now just an unbound variable (the sum rewrite that used to
+    // conjure it is gone). Uniform: a name resolves as a name, or errors.
+    assert!(run_err("Foo = bar: Int\nFoo").contains("unbound"));
+    // A bound RHS binds uniformly under a PascalCase name.
+    assert_eq!(run("v = 5\nFoo = v: Int\nFoo"), "5");
+    // Lowercase ascription is unchanged (never depended on case-keying).
     assert_eq!(run("thing = 7\ny = thing: Int\ny"), "7");
     assert_eq!(run("x = 5: Int\nx"), "5");
-    // it checks as its declared sum
-    assert!(check("Foo = bar: Int\ns: Foo = bar(5)").0);
+    // Sum-ness lives in the RHS `|`, not the LHS case: a multi-variant sum still
+    // declares and binds its constructors.
+    assert_eq!(
+        run("Wrap = wrap: Int | none\nwrap(9).(wrap = v -> v, none = _ -> 0)"),
+        "9"
+    );
 }
 
 #[test]

@@ -289,23 +289,44 @@ should be decided by "sum-ness lives in the RHS," not smuggled back via case.
 **Ruling (proceeding autonomously; flagged as author's-loop-worthy).**
 - **Kill `single_variant_decl`.** `=` is uniform: a `Name = expr` binding
   evaluates `expr` regardless of `Name`'s case. (A1 dies.)
-- **One-variant sums keep working via an explicit RHS former** — the parser's
-  `sum()` rule already makes `|` the sum marker for multi-variant; extend it so a
-  **leading `|`** marks a one-variant sum: `Foo = | bar: Int`. Sum-ness is now
-  purely a property of the RHS token stream, never the LHS case. This is the
-  minimal, case-independent former, and it reads as "the degenerate case of
-  `a | b`." (Choice of leading-vs-trailing `|` is cosmetic; leading chosen — it
-  can't be confused with a dangling binary operator at end-of-line.)
 - **A bare `Foo = bar: Int` (no `|`) now means what it says:** bind `Foo` to the
   value `bar` ascribed `Int`. Under the casing law a PascalCase binding *should*
   hold a type, so a lint later flags "PascalCase bound to a non-type"; but that is
   a *lint*, not a parse-time meaning change. The runtime is uniform.
 
-**Consequence for the corpus/tests.** The three tests using single-variant sugar
-(`Foo = bar: Int`, `Id = wrap: Int`) must gain the leading `|`. That is a real
-surface change to the language, tracked here and reflected in STYLE/CONCEPTS.
+**Adversarial check — three angles. The kill SURVIVES unanimously; my leading-`|`
+replacement was REFUTED and I changed my mind. Synthesis 82%.**
 
-**Adversarial check.** PENDING.
-**Confidence (pre-check).** 68% — the *kill* is forced (high confidence); the
-*replacement syntax* (`| bar: Int`) is a judgment call I want refuted, especially
-against the author's stated dislike of new sigils and the types-as-values endgame.
+- **The kill is forced and safe.** Verified by tracing every downstream path
+  (eval `Expr::Sum`, vm `make_sum`, checker `register_sum`): all are variant-
+  count-agnostic, so a one-variant `Expr::Sum` is handled identically to multi-
+  variant. Blast radius = tests only (`single_variant_decl` has one call site,
+  zero corpus use). `n = 42; Bar = n` binding `Bar = 42` is the correct uniform
+  result.
+- **Leading-`|` is REJECTED — it is throwaway, the category the author forbids.**
+  The decisive argument (angle 2; even the dissenting angle conceded the
+  mechanism): al's `|` is strictly *infix* (a separator); a *leading* `|` invents
+  a new unary-prefix role that does NOT fall out of the existing `sum()` grammar.
+  It has **no value-level mirror** (the mirror pairs type-`|` with value-`+`;
+  there is no unary-`+`-as-sum-former), so `| x` has no axiomatic home. And under
+  the types-as-values endgame the one-variant sum literal becomes bare
+  `Foo = bar: Int` (RHS structurally evaluated) — so leading-`|` would be ripped
+  out later. A committed throwaway sigil is worse than no feature.
+- **Corrected ruling — no one-variant sum literal, deliberately.** Kill
+  `single_variant_decl`; `=` is uniform. There is **no** one-variant sum literal
+  until the keystone (types-as-evaluated-values) ships — at which point bare
+  `Foo = bar: Int` becomes it, for free, with no sigil. The interim bridge for a
+  one-field nominal wrapper is the **one-field product** `Foo = (bar: Int)`:
+  already parseable, structurally sound (D1: `bar: Int ≠ Int`), forward-
+  compatible. This is a *deliberate gap*, recorded as such — not an oversight.
+- **Precedent confirms:** Haskell `newtype`, OCaml `type` (leading `|` is
+  stylistic-only), Rust `enum` — all put sum-ness in the *RHS former*, none key
+  on the binding-name's case.
+
+**Consequence for tests.** The single-variant-sum tests (`Id = wrap: Int`,
+`Foo = bar: Int`) migrate — the no-collapse property (D1) is demonstrated with a
+*two-variant* sum (unambiguous) instead.
+
+**Confidence (post-check).** 82%. The kill is ~99%; the residual is that "no one-
+variant literal" is a UX gap some may dislike — but it is the only non-throwaway
+option, so it stands until the keystone.

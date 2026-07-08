@@ -109,7 +109,11 @@ impl Parser {
                 None
             };
             self.expect(&Tok::Eq)?;
-            let value = single_variant_decl(&name, self.bounded()?);
+            // `=` is uniform: evaluate the RHS regardless of the binder's case.
+            // Sum-ness lives in the RHS (`a | b`), never in the LHS case — a
+            // one-variant sum has no `|`, so there is no one-variant literal until
+            // types-are-values lands. See DECISIONS.md D2.
+            let value = self.bounded()?;
             return Ok(Expr::Bind(name, annotation, Box::new(value)));
         }
         self.sum()
@@ -731,19 +735,6 @@ fn thunk_blocks(arg: Expr) -> Expr {
                 .collect(),
         ),
         other => into_thunk(other),
-    }
-}
-
-/// A PascalCase binding is a type declaration, so a lone variant-shaped value
-/// (`Foo = bar` or `Foo = bar: Int`, no `|`) is a single-variant sum — the dual
-/// of a one-field product. Any other value passes through unchanged.
-fn single_variant_decl(name: &str, value: Expr) -> Expr {
-    if !name.starts_with(char::is_uppercase) {
-        return value;
-    }
-    match variant_of(value) {
-        Ok(variant) => Expr::Sum(vec![variant]),
-        Err(value) => value,
     }
 }
 
