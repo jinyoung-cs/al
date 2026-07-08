@@ -330,3 +330,47 @@ replacement was REFUTED and I changed my mind. Synthesis 82%.**
 **Confidence (post-check).** 82%. The kill is ~99%; the residual is that "no one-
 variant literal" is a UX gap some may dislike — but it is the only non-throwaway
 option, so it stands until the keystone.
+
+---
+
+## A-cluster status check (after A1, A4, Bool, Named)
+
+Honest audit of what the keystone cluster (A1–A6) looks like now, so the next
+session knows exactly what is done vs diagnosed-but-deferred. No claiming a fix
+that isn't real.
+
+- **A1 — `=` case-keyed. FIXED.** `single_variant_decl` killed; `=` is uniform.
+  Regression guard: `binding_is_case_uniform`.
+- **A4 — nominal `Named`-by-string identity. FIXED for sums.** Structural `Type`;
+  a declared name resolves to structure. Guard: `checker_structural_sum_identity`,
+  `checker_labeled_type_no_collapse`. **NOT yet for product brands** — product
+  type-declarations aren't registered as `declared_types` (only sums are), so a
+  `Point` annotation is still gradual. Gated on A2/A3's root below.
+- **Bonus — Bool dissolved, `Named` deleted, `Type::Record` folded into
+  `Product`.** One identity model for Bool; structural core is `Labeled` +
+  `Product` + `Sum`.
+- **A2 — `:` means variant-introduction vs has-type. DIAGNOSED, NOT FIXED.**
+  Inside an `Expr::Sum` variant list, `ok: Int` parses as `Variant{tag,payload}`,
+  a *different* parse-time meaning of `:` than ascription's `Ascribe`. Under D1
+  they are the *same* construct (`Labeled(ok, Int)`), so `:` should be the one
+  labeled-type former everywhere. Fixing it means the sum *literal* `a | b` must
+  become `|` applied to two labeled-type values built by `:` — i.e. `Expr::Sum`
+  dissolves into ordinary operator application. That is the types-as-values
+  keystone.
+- **A3 — one `=` binds N sibling names. DIAGNOSED, NOT FIXED.** Declaring
+  `Result = ok: Int | err: Str` injects `ok`, `err` AND `Result` into scope from
+  one `=`. Under types-as-values the RHS is a sum *value* and the constructors
+  are injections *out of it* (`Result.ok`), not independent siblings. Same root
+  as A2.
+- **A5/A6 — product set-semantics / duplicate labels. DEFERRED (D-set).** Needs
+  the `.Type` projection design. Enum is forward-compatible.
+
+**The remaining root (A2+A3+product-A4+A5/A6) is ONE change: sum/product literals
+become evaluated structural type-values, so `|`, `,`, `:` are real operators and
+`Expr::Sum`/the parse-time forms dissolve.** This is the large "types are
+evaluated values" keystone the author explicitly wants to be in the loop on
+(value-representation change across parser+eval+vm). The autonomous run has taken
+every forced, safe, high-confidence step *up to* that boundary — A1 and A4(sums)
+are the load-bearing bugfixes, done and guarded — and correctly stops short of
+ramming the representation change through unsupervised. Next session: design that
+change with the author, using D1/D-repr/D2 as the settled foundation.
