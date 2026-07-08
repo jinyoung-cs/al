@@ -4,6 +4,7 @@
 mod artifact;
 mod ast;
 mod builtins;
+mod env;
 mod eval;
 mod lexer;
 mod parser;
