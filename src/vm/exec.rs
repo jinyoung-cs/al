@@ -202,6 +202,11 @@ fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
             .find(|(name, _)| name.as_deref() == Some(label))
             .map(|(_, value)| Flow::Value(value.clone()))
             .ok_or_else(|| anyhow::anyhow!("record has no field {label}")),
+        // `Point.x` — project a member's type out of a type-value (mirror of
+        // record projection one height up); delegates to the shared eval helper.
+        Value::Type(annotation) => eval::project_type_member(annotation, label)
+            .map(|ty| Flow::Value(Value::Type(Box::new(ty))))
+            .ok_or_else(|| anyhow::anyhow!("type {receiver} has no member {label}")),
         Value::Dir(path) => eval::resolve_child(path, label, env, true)?
             .map(Flow::Value)
             .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display())),

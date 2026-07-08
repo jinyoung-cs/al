@@ -344,6 +344,10 @@ fn type_expression_evaluates_to_a_type_value() {
         run("a = (x: Int, y: Int)\nb = (x: Int, y: Int)\n(a == b).(true = _ -> 1, false = _ -> 0)"),
         "1"
     );
+    // projecting a member off a type-value yields that member's *type* — the
+    // mirror of record projection one height up (`point.x` value, `Point.x` type).
+    assert_eq!(run("Point = (x: Int, y: Int)\nPoint.x"), "Int");
+    assert!(run_err("Point = (x: Int, y: Int)\nPoint.z").contains("no member z"));
     // a scalar ascription is NOT a type-value — it evaluates to its value.
     assert_eq!(run("n = 5: Int\nn"), "5");
     // a bare `Foo = bar: Int` (a Bind, not a record) still errors: `bar` is an
@@ -1232,8 +1236,10 @@ fn vm_matches_tree_walker() {
         // sums, construction, display; pipe into a handler record
         "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r, square = s -> s)\ncircle(5) |> area",
         "some(some(1))",
-        // a type-record evaluates to a type-value on both backends (full-B).
+        // a type-record evaluates to a type-value on both backends (full-B);
+        // projecting a member yields the member's type.
         "Point = (x: Int, y: Int)\nPoint",
+        "Point = (x: Int, y: Int)\nPoint.x",
         // recursion runs *in* the VM (bodies compile, not delegate)
         "fib = (n: Int) -> (n < 2).(true = _ -> n, false = _ -> fib(n - 1) + fib(n - 2)): Int\nfib(15)",
         // a function body that itself pipes through higher-order std

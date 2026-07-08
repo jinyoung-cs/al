@@ -325,6 +325,22 @@ pub(crate) fn project_member(receiver: &Value, name: &str) -> Option<Value> {
     }
 }
 
+/// Project a member's payload type out of a type-record annotation: given the
+/// `(x: Int, y: Int)` AST and `"x"`, return the `Int` annotation. A type-record's
+/// members are `Ascribe(Var(label), payload)`; match `label` and yield `payload`.
+/// Shared with the VM's `.`-projection so both backends agree.
+pub(crate) fn project_type_member(annotation: &Expr, name: &str) -> Option<Expr> {
+    let Expr::Record(fields) = annotation else {
+        return None;
+    };
+    fields.iter().find_map(|field| match &field.value {
+        Expr::Ascribe(inner, payload) if matches!(inner.as_ref(), Expr::Var(label) if label == name) => {
+            Some((**payload).clone())
+        }
+        _ => None,
+    })
+}
+
 /// `recv . rhs` — universal elimination, never reverse-application (that is
 /// `|>`). Project a product member by label (`r.x`) or index (`r.0`), resolve a
 /// module child (`dir.child`), or match a sum by applying an inline handler
@@ -355,6 +371,13 @@ fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
             .find(|(name, _)| name.as_deref() == Some(label))
             .map(|(_, value)| Flow::Value(value.clone()))
             .ok_or_else(|| anyhow::anyhow!("record has no field {label}")),
+        // `Point.x` — project a member's *type* out of a type-value: the mirror
+        // of record projection one height up (`point.x` gives the value, `Point.x`
+        // the type). Yields the labeled member's payload annotation as a type-
+        // value. (full-B: projection is one operation across values and types.)
+        Value::Type(annotation) => project_type_member(annotation, label)
+            .map(|ty| Flow::Value(Value::Type(Box::new(ty))))
+            .ok_or_else(|| anyhow::anyhow!("type {receiver} has no member {label}")),
         // `dir.child` resolves a `.al` module or nested subdirectory.
         Value::Dir(path) => resolve_child(path, label, env, true)?
             .map(Flow::Value)
