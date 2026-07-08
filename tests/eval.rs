@@ -278,11 +278,43 @@ fn checker_resolves_sum_constructors() {
     // assigning a different sum's constructor is rejected
     let (ok, err) = check("Shape = circle: Int | square: Int\nColor = red | blue\ns: Shape = red");
     assert!(!ok, "got: {err}");
-    // a constructor declared in two sums is flagged
+    // a constructor declared in two distinct sums is flagged
     let (ok, err) = check("A = foo | bar\nB = foo | baz");
-    assert!(!ok && err.contains("declared in both"), "got: {err}");
+    assert!(!ok && err.contains("two distinct sums"), "got: {err}");
     // an unregistered constructor (cross-module) stays gradual
     assert!(check("xs = [num(1), add, num(2)]").0);
+}
+
+#[test]
+fn checker_structural_sum_identity() {
+    // A4 for SUMS — a declared sum resolves to its structure, so two sums with
+    // the same variant structure are the same type. Nominal-by-name would reject
+    // the cross-assignment; structural identity accepts it.
+    assert!(check("A = ok: Int | err: Str\nB = ok: Int | err: Str\nx: A = ok(1)\ny: B = x").0);
+    // Sum equality is order-independent (a set of variants).
+    assert!(check("A = ok: Int | err: Str\nB = err: Str | ok: Int\nx: A = ok(1)\ny: B = x").0);
+    // Distinct variant structure stays distinct.
+    let (ok, _) = check("A = ok: Int | err: Str\nB = ok: Int | err: Int\nx: A = ok(1)\nbad: B = x");
+    assert!(!ok);
+    // NOTE: A4 for PRODUCT brands (`Point = (x: Int, y: Int)`) is not yet real —
+    // product type-declarations aren't registered as declared types, so a
+    // `Point` annotation is still gradual. Registering them requires deciding
+    // how a PascalCase `Name = <type-expr>` binding evaluates its RHS (the D2 /
+    // types-as-evaluated-values fork), deferred to that design step. Only sum
+    // identity is claimed here.
+}
+
+#[test]
+fn checker_labeled_type_no_collapse() {
+    // D1 — a one-variant sum does NOT collapse to its payload: wrap: Int is a
+    // distinct type from Int, so assigning it to an Int binding is rejected.
+    let (ok, err) = check("Id = wrap: Int\nbad: Int = wrap(5)");
+    assert!(!ok && err.contains("declared Int"), "got: {err}");
+    // but the wrapped value satisfies its own labeled type.
+    assert!(check("Id = wrap: Int\nx: Id = wrap(5)").0);
+    // and a distinct label with the same payload is a distinct type.
+    let (ok, _) = check("A = foo: Int\nB = bar: Int\na: A = foo(1)\nbad: B = a");
+    assert!(!ok);
 }
 
 #[test]

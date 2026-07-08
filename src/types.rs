@@ -12,26 +12,76 @@ use crate::ast::BinOp;
 use crate::ast::Expr;
 
 /// A gradual type. `Unknown` is the dynamic type — compatible with anything.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Types are **structural**: identity is shape, not declaration site. A declared
+/// name resolves to the structure it stands for, so `Point = (Int, Int)` and
+/// `Pair = (Int, Int)` are the same type. There is no nominal `Named` variant —
+/// the labeled-type atom (`Labeled`) plus its two combiners (`Product`, `Sum`)
+/// span every composite.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Unknown,
     Int,
     Float,
     Str,
-    Bool,
     Unit,
     List(Box<Type>),
     /// A function from one (possibly product) argument to a result. Built from a
     /// single-arm lambda and from `(A) -> B` annotations; unified at call sites.
     Fn(Box<Type>, Box<Type>),
-    /// A record: labeled members (order-independent) and positional members.
-    Record(Vec<(Option<String>, Type)>),
-    /// A nominal/declared type referenced by name — sums, brands, user types.
-    Named(String),
+    /// The labeled-type atom `l: T` — a type `T` tagged by an optional label.
+    /// A record field (`x: Int`) and a sum variant (`circle: Int`) are the same
+    /// construct; distinct from bare `T` (the label is part of the structure) and
+    /// isomorphic but not identical to it (D1). No subtyping — the payload comes
+    /// out only by explicit projection.
+    Labeled(Option<String>, Box<Type>),
+    /// `A , B , …` — a product (record). Members are `Labeled` when named, bare
+    /// otherwise. A one-member product normalizes to that member (∏{x} ≅ x).
+    Product(Vec<Type>),
+    /// `A | B | …` — a sum. Members are the labeled variants. A one-variant sum
+    /// does NOT normalize: its eliminator is match, not projection, so it stays
+    /// distinct from the bare atom (unlike a one-field product).
+    Sum(Vec<Type>),
     /// A type variable — a PascalCase name in type position that names no
     /// declared type (`A` in `(x: A)`). A fresh, universally-quantified slot,
     /// resolved per call site by unification.
     Var(String),
+}
+
+/// Build a product from members, applying the normalization ∏{x} ≅ x: a single
+/// member is that member. A sum is built directly (never normalized).
+fn product(mut members: Vec<Type>) -> Type {
+    if members.len() == 1 {
+        members.pop().expect("len checked")
+    } else {
+        Type::Product(members)
+    }
+}
+
+/// A product/record member: `Labeled(label, ty)` when named, bare `ty` otherwise.
+fn member(label: Option<String>, ty: Type) -> Type {
+    match label {
+        Some(label) => Type::Labeled(Some(label), Box::new(ty)),
+        None => ty,
+    }
+}
+
+/// The boolean type, structurally: `true: Unit | false: Unit`. `Bool` is not a
+/// distinct primitive — it *is* this two-variant sum (the algebra: `Bool =
+/// true | false`), so there is one identity model. Comparisons produce it, `if`
+/// expects it, and `named_type("Bool")` resolves to it; the prelude's
+/// `Bool = true | false` declaration coincides with it exactly.
+fn bool_type() -> Type {
+    Type::Sum(vec![
+        Type::Labeled(Some("true".into()), Box::new(Type::Unit)),
+        Type::Labeled(Some("false".into()), Box::new(Type::Unit)),
+    ])
+}
+
+/// True when a sum is exactly the boolean `true | false` — used only to Display
+/// it as `Bool` for readable errors. Presentation, not a second identity model.
+fn is_bool(ty: &Type) -> bool {
+    *ty == bool_type()
 }
 
 impl std::fmt::Display for Type {
@@ -41,23 +91,31 @@ impl std::fmt::Display for Type {
             Type::Int => formatter.write_str("Int"),
             Type::Float => formatter.write_str("Float"),
             Type::Str => formatter.write_str("Str"),
-            Type::Bool => formatter.write_str("Bool"),
             Type::Unit => formatter.write_str("Unit"),
             Type::List(inner) => write!(formatter, "List({inner})"),
             Type::Fn(arg, ret) => write!(formatter, "{arg} -> {ret}"),
-            Type::Named(name) | Type::Var(name) => formatter.write_str(name),
-            Type::Record(members) => {
+            Type::Var(name) => formatter.write_str(name),
+            Type::Labeled(Some(label), ty) => write!(formatter, "{label}: {ty}"),
+            Type::Labeled(None, ty) => write!(formatter, "{ty}"),
+            Type::Product(members) => {
                 formatter.write_str("(")?;
-                for (idx, (label, ty)) in members.iter().enumerate() {
+                for (idx, member) in members.iter().enumerate() {
                     if idx > 0 {
                         formatter.write_str(", ")?;
                     }
-                    match label {
-                        Some(name) => write!(formatter, "{name}: {ty}")?,
-                        None => write!(formatter, "{ty}")?,
-                    }
+                    write!(formatter, "{member}")?;
                 }
                 formatter.write_str(")")
+            }
+            Type::Sum(_) if is_bool(self) => formatter.write_str("Bool"),
+            Type::Sum(variants) => {
+                for (idx, variant) in variants.iter().enumerate() {
+                    if idx > 0 {
+                        formatter.write_str(" | ")?;
+                    }
+                    write!(formatter, "{variant}")?;
+                }
+                Ok(())
             }
         }
     }
@@ -65,32 +123,40 @@ impl std::fmt::Display for Type {
 
 /// Gradual compatibility — the consistency relation. `Unknown` is compatible
 /// with anything (that is what makes the system gradual); otherwise equality is
-/// structural for composites and nominal for `Named`.
+/// structural throughout (identity is shape, D-repr).
 pub fn compatible(left: &Type, right: &Type) -> bool {
     match (left, right) {
         (Type::Unknown, _) | (_, Type::Unknown) => true,
         // A type variable is an unresolved slot — compatible with anything until
         // unification pins it. Two distinct vars are still consistent.
         (Type::Var(_), _) | (_, Type::Var(_)) => true,
-        // A Named type is nominal but, without a declaration table, its
-        // underlying representation is unknown — so it stays gradually
-        // compatible (a brand like `Circle = Int` may be used arithmetically).
-        // Two *different* Named types are still incompatible (handled below).
-        (Type::Named(a), Type::Named(b)) => a == b,
-        (Type::Named(_), _) | (_, Type::Named(_)) => true,
         (Type::Int, Type::Int)
         | (Type::Float, Type::Float)
         | (Type::Str, Type::Str)
-        | (Type::Bool, Type::Bool)
         | (Type::Unit, Type::Unit) => true,
         (Type::List(a), Type::List(b)) => compatible(a, b),
         (Type::Fn(a1, r1), Type::Fn(a2, r2)) => compatible(a1, a2) && compatible(r1, r2),
-        (Type::Record(a), Type::Record(b)) => records_compatible(a, b),
+        // A labeled atom is compatible with another only when labels agree and
+        // payloads are compatible. Against a bare type it is a distinct type (no
+        // subtyping, D1) — but a bare unlabeled atom (`Labeled(None, T)`) is just
+        // `T`, so it unwraps.
+        (Type::Labeled(None, a), other) | (other, Type::Labeled(None, a)) => compatible(a, other),
+        (Type::Labeled(la, a), Type::Labeled(lb, b)) => la == lb && compatible(a, b),
+        (Type::Product(a), Type::Product(b)) => product_compatible(a, b),
+        (Type::Sum(a), Type::Sum(b)) => sum_compatible(a, b),
         _ => false,
     }
 }
 
-type Member = (Option<String>, Type);
+/// Two sums are compatible as **sets** of variants — order-independent, each
+/// variant on one side matching one on the other (mirrors the runtime bijection
+/// in `value_eq`). Gradual: a variant may match via `compatible`, not equality.
+fn sum_compatible(left: &[Type], right: &[Type]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .all(|variant| right.iter().any(|other| compatible(variant, other)))
+}
 
 /// A variable-to-type substitution, accumulated by unification at a call site.
 type Subst = std::collections::HashMap<String, Type>;
@@ -109,8 +175,11 @@ fn unify(param: &Type, arg: &Type, subst: &mut Subst) {
             unify(pa, aa, subst);
             unify(pr, ar, subst);
         }
-        (Type::Record(ps), Type::Record(as_)) if ps.len() == as_.len() => {
-            for ((_, p), (_, a)) in ps.iter().zip(as_) {
+        (Type::Labeled(_, p), Type::Labeled(_, a)) => unify(p, a, subst),
+        (Type::Product(ps), Type::Product(as_)) | (Type::Sum(ps), Type::Sum(as_))
+            if ps.len() == as_.len() =>
+        {
+            for (p, a) in ps.iter().zip(as_) {
                 unify(p, a, subst);
             }
         }
@@ -120,6 +189,7 @@ fn unify(param: &Type, arg: &Type, subst: &mut Subst) {
 
 /// Replace any type variables in `ty` with their bindings from `subst`.
 fn apply_subst(ty: &Type, subst: &Subst) -> Type {
+    let recur = |members: &[Type]| members.iter().map(|ty| apply_subst(ty, subst)).collect();
     match ty {
         Type::Var(name) => subst.get(name).cloned().unwrap_or_else(|| ty.clone()),
         Type::List(inner) => Type::List(Box::new(apply_subst(inner, subst))),
@@ -127,36 +197,45 @@ fn apply_subst(ty: &Type, subst: &Subst) -> Type {
             Box::new(apply_subst(arg, subst)),
             Box::new(apply_subst(ret, subst)),
         ),
-        Type::Record(members) => Type::Record(
-            members
-                .iter()
-                .map(|(label, ty)| (label.clone(), apply_subst(ty, subst)))
-                .collect(),
-        ),
+        Type::Labeled(label, inner) => {
+            Type::Labeled(label.clone(), Box::new(apply_subst(inner, subst)))
+        }
+        Type::Product(members) => Type::Product(recur(members)),
+        Type::Sum(members) => Type::Sum(recur(members)),
         _ => ty.clone(),
     }
 }
 
-/// Records compatible as sets when both sides are fully labeled (match by
+/// The optional label and payload of a product member (a `Labeled` atom, or a
+/// bare unlabeled type).
+fn member_parts(member: &Type) -> (Option<&str>, &Type) {
+    match member {
+        Type::Labeled(label, ty) => (label.as_deref(), ty),
+        other => (None, other),
+    }
+}
+
+/// Products compatible as sets when both sides are fully labeled (match by
 /// label, order-independent); otherwise positionally (same arity, pairwise
 /// compatible). The positional fallback keeps gradual checks lenient when one
 /// side is a positional parameter list and the other carries shorthand labels.
-fn records_compatible(left: &[Member], right: &[Member]) -> bool {
+fn product_compatible(left: &[Type], right: &[Type]) -> bool {
     if left.len() != right.len() {
         return false;
     }
-    let all_labeled = |members: &[Member]| members.iter().all(|(label, _)| label.is_some());
+    let all_labeled = |members: &[Type]| members.iter().all(|m| member_parts(m).0.is_some());
     if all_labeled(left) && all_labeled(right) {
-        return left.iter().all(|(label, ty)| {
+        return left.iter().all(|member| {
+            let (label, ty) = member_parts(member);
             right
                 .iter()
-                .find(|(other, _)| other == label)
-                .is_some_and(|(_, other_ty)| compatible(ty, other_ty))
+                .find(|other| member_parts(other).0 == label)
+                .is_some_and(|other| compatible(ty, member_parts(other).1))
         });
     }
     left.iter()
         .zip(right)
-        .all(|((_, a), (_, b))| compatible(a, b))
+        .all(|(a, b)| compatible(member_parts(a).1, member_parts(b).1))
 }
 
 /// An accumulated type error, with a human-readable message. (No spans yet —
@@ -173,18 +252,20 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
         block_depth: 0,
         scope: Vec::new(),
         variant_of: std::collections::HashMap::new(),
-        head_payload: std::collections::HashMap::new(),
-        declared_types: std::collections::HashSet::new(),
+        declared_types: std::collections::HashMap::new(),
         impls: std::collections::HashMap::new(),
         bounds: std::collections::HashMap::new(),
         errors: Vec::new(),
     };
     checker.push_frame();
-    // Pre-pass: register sum declarations (constructor -> sum) and trait impls
-    // (`value: Ord(Int)` -> the canonical Ord-for-Int), so both forward and
-    // backward references resolve and coherence can be enforced.
+    // Pre-pass, two sweeps: register every sum first (so a name resolves to its
+    // structure), *then* every impl — an impl's type argument (`Ord(Shape)`)
+    // must resolve `Shape` to its structure, which requires all sums already
+    // registered regardless of source order.
     for stmt in stmts {
         checker.register_sum(stmt);
+    }
+    for stmt in stmts {
         checker.register_impl(stmt);
     }
     for stmt in stmts {
@@ -199,20 +280,17 @@ struct Checker {
     block_depth: usize,
     /// A stack of scope frames mapping names to their inferred types.
     scope: Vec<std::collections::HashMap<String, Type>>,
-    /// Variant-tag -> owning sum type name, from `Shape = circle | square`.
-    variant_of: std::collections::HashMap<String, String>,
-    /// Sum type name -> its head variant's payload type, from a typed sum decl
-    /// (`Result = ok: T | err: E` records `Result -> T`). `try` on a value of
-    /// that sum unwraps the head, so this is the type it yields.
-    head_payload: std::collections::HashMap<String, Type>,
-    /// PascalCase names bound to a declared type (sums, and the built-in
-    /// primitives). A PascalCase name in type position that is NOT here is a
-    /// type variable; a declared one is that concrete type.
-    declared_types: std::collections::HashSet<String>,
-    /// Registered trait impls: `(trait, type) -> impl binding name`. Populated
-    /// from `value: Trait(Type)` ascriptions; a second entry for the same key is
-    /// an overlap (coherence) error.
-    impls: std::collections::HashMap<(String, String), String>,
+    /// Variant-tag -> the structural sum it belongs to, from `Shape = circle |
+    /// square`. A constructor `circle` produces this sum; `try` reads its head.
+    variant_of: std::collections::HashMap<String, Type>,
+    /// A declared PascalCase name -> the structure it stands for (`Result` ->
+    /// `Sum[ok: T | err: E]`). Identity is structural, so a name is a transparent
+    /// alias for its structure; a PascalCase name absent here is a type variable.
+    declared_types: std::collections::HashMap<String, Type>,
+    /// Registered trait impls: `(trait, structural type) -> impl binding name`.
+    /// The type key is structural (D-repr), so coherence is by shape, not name; a
+    /// second entry for the same key is an overlap (coherence) error.
+    impls: std::collections::HashMap<(String, Type), String>,
     /// Bounds carried by a bound function name: `fn -> [(var, trait)]`, so a
     /// call site can require a registered impl for the type the var resolves to.
     bounds: std::collections::HashMap<String, Vec<(String, String)>>,
@@ -245,8 +323,9 @@ impl Checker {
         self.errors.push(TypeError(message));
     }
 
-    /// Record a `Name = A | B | ...` sum declaration, mapping each variant tag
-    /// to the declared type name. A variant declared in two sums is flagged.
+    /// Record a `Name = A | B | ...` sum declaration: build its structural type
+    /// `Sum[l: T | …]`, bind the name to that structure, and map each variant tag
+    /// to the sum it belongs to. A variant declared in two sums is flagged.
     fn register_sum(&mut self, stmt: &Expr) {
         let Expr::Bind(name, _, value) = stmt else {
             return;
@@ -254,41 +333,48 @@ impl Checker {
         let Expr::Sum(variants) = value.as_ref() else {
             return;
         };
-        self.declared_types.insert(name.clone());
-        for (index, variant) in variants.iter().enumerate() {
-            // `ok: t` carries a payload type, bare `true` carries none (Unit).
-            let payload = variant
-                .payload
-                .as_ref()
-                .map(|ann| self.type_of_annotation(ann));
-            if let Some(existing) = self.variant_of.get(&variant.tag) {
-                if existing != name {
-                    self.error(format!(
-                        "constructor `{}` declared in both `{existing}` and `{name}`",
-                        variant.tag
-                    ));
+        let sum = self.sum_type(variants);
+        self.declared_types.insert(name.clone(), sum.clone());
+        for variant in variants {
+            match self.variant_of.get(&variant.tag) {
+                // Same structure (a re-declaration, or a structurally-identical
+                // sum) is fine — identity is structure. Only a tag shared by two
+                // *structurally distinct* sums is a genuine collision. Compared
+                // with `compatible` (set-based), not derived `==` (order-
+                // sensitive), so variant order doesn't spuriously clash.
+                Some(existing) if !compatible(existing, &sum) => self.error(format!(
+                    "constructor `{}` declared in two distinct sums",
+                    variant.tag
+                )),
+                Some(_) => {}
+                None => {
+                    self.variant_of.insert(variant.tag.clone(), sum.clone());
                 }
-            } else {
-                self.variant_of.insert(variant.tag.clone(), name.clone());
-            }
-            // The head (first) variant's payload is what `try` unwraps to.
-            if index == 0
-                && let Some(payload) = payload
-            {
-                self.head_payload.insert(name.clone(), payload);
             }
         }
     }
 
-    /// The type a constructor tag produces: its declared sum if known, else
-    /// Unknown — an unregistered constructor (e.g. declared in another module
-    /// the single-file checker can't see) stays gradual rather than minting a
-    /// distinct nominal type that would spuriously clash.
+    /// The structural type of a sum's variant list: each `tag: Payload` becomes a
+    /// `Labeled(tag, payload)`, a bare `tag` a `Labeled(tag, Unit)`.
+    fn sum_type(&mut self, variants: &[crate::ast::Variant]) -> Type {
+        let members = variants
+            .iter()
+            .map(|variant| {
+                let payload = match &variant.payload {
+                    Some(ann) => self.type_of_annotation(ann),
+                    None => Type::Unit,
+                };
+                Type::Labeled(Some(variant.tag.clone()), Box::new(payload))
+            })
+            .collect();
+        Type::Sum(members)
+    }
+
+    /// The type a constructor tag produces: the structural sum it belongs to, or
+    /// Unknown — an unregistered constructor (e.g. declared in another module the
+    /// single-file checker can't see) stays gradual rather than clashing.
     fn tag_type(&self, tag: &str) -> Type {
-        match self.variant_of.get(tag) {
-            Some(sum) => Type::Named(sum.clone()),
-            None => Type::Unknown,
-        }
+        self.variant_of.get(tag).cloned().unwrap_or(Type::Unknown)
     }
 
     /// Register a trait impl from a top-level `name = record: Trait(Type)`. The
@@ -305,7 +391,12 @@ impl Checker {
         let Some((trait_name, type_name)) = impl_shape(value) else {
             return;
         };
-        let key = (trait_name.clone(), type_name.clone());
+        // Resolve the impl's type argument to its structure — the key is
+        // structural (a name is a transparent alias), and both registration and
+        // `require_impls` resolve through the same `named_type`, so the canonical
+        // form matches on both sides (derived Eq/Hash on the declared structure).
+        let ty = self.named_type(&type_name);
+        let key = (trait_name.clone(), ty);
         if let Some(existing) = self.impls.get(&key) {
             self.error(format!(
                 "overlapping impls for `{trait_name}({type_name})`: `{existing}` and `{name}`"
@@ -327,20 +418,15 @@ impl Checker {
             let Some(ty) = subst.get(&var) else {
                 continue;
             };
-            let type_name = match ty {
-                Type::Int => "Int",
-                Type::Str => "Str",
-                Type::Bool => "Bool",
-                Type::Unit => "Unit",
-                Type::Named(name) => name,
-                _ => continue,
-            };
-            if !self
-                .impls
-                .contains_key(&(trait_name.clone(), type_name.to_string()))
-            {
+            // Unresolved shapes stay gradual — only pinned concrete types demand
+            // an impl. The key is the resolved structural type, matching what
+            // `register_impl` stored.
+            if matches!(ty, Type::Unknown | Type::Var(_)) {
+                continue;
+            }
+            if !self.impls.contains_key(&(trait_name.clone(), ty.clone())) {
                 self.error(format!(
-                    "no impl `{trait_name}({type_name})` for the call to `{callee}` (required by `{var}: {trait_name}`)"
+                    "no impl `{trait_name}({ty})` for the call to `{callee}` (required by `{var}: {trait_name}`)"
                 ));
             }
         }
@@ -443,7 +529,7 @@ impl Checker {
                 let ty = self.infer(inner);
                 match ty {
                     Type::Int | Type::Float => ty,
-                    Type::Unknown | Type::Var(_) | Type::Named(_) => Type::Unknown,
+                    Type::Unknown | Type::Var(_) => Type::Unknown,
                     other => {
                         self.error(format!("cannot negate {other} — not a number"));
                         Type::Unknown
@@ -463,10 +549,10 @@ impl Checker {
                 }
                 Type::List(Box::new(element))
             }
-            Expr::Record(fields) => Type::Record(
+            Expr::Record(fields) => product(
                 fields
                     .iter()
-                    .map(|field| (field.label.clone(), self.infer(&field.value)))
+                    .map(|field| member(field.label.clone(), self.infer(&field.value)))
                     .collect(),
             ),
             // Blocks introduce a scope; the value is the last statement. Bindings
@@ -520,18 +606,16 @@ impl Checker {
                         }
                         apply_subst(&ret, &subst)
                     }
-                    // Applying a record to a value is sum elimination (match):
-                    // the record is a set of handlers, dispatched by the value's
-                    // variant. Its result type is gradual (handlers may disagree
-                    // on brand). This is what `x |> handlers` and `x.(handlers)`
-                    // both desugar to.
-                    Type::Record(_) => Type::Unknown,
-                    // Stay callable for the gradual cases: `Unknown`, a bare type
-                    // variable (type not pinned yet), and any `Named` type — a
-                    // nominal brand whose representation is unknown, so it may be
-                    // a function (std annotates function params as `Fn`). Only a
-                    // known non-function (Int, Str, a list) is an error.
-                    Type::Unknown | Type::Var(_) | Type::Named(_) => Type::Unknown,
+                    // Applying a product (handler record) to a value is sum
+                    // elimination (match): the product is a set of handlers,
+                    // dispatched by the value's variant. Gradual result (handlers
+                    // may disagree). This is what `x |> handlers` / `x.(handlers)`
+                    // desugar to.
+                    Type::Product(_) | Type::Labeled(..) => Type::Unknown,
+                    // Stay callable for the gradual cases: `Unknown` and a bare
+                    // type variable (not pinned yet). Only a known non-function
+                    // (Int, Str, a list, a sum) is an error.
+                    Type::Unknown | Type::Var(_) => Type::Unknown,
                     other => {
                         self.error(format!(
                             "cannot call a value of type {other} — not a function"
@@ -542,18 +626,17 @@ impl Checker {
             }
             Expr::Dot(recv, rhs) => {
                 let recv_ty = self.infer(recv);
-                // `recv.label` on a known record projects the field's type; a
-                // missing field is an error. On anything else (UFCS pipe, an
-                // unknown receiver) it stays gradual — `xs.map(f)` is sugar for
-                // `map(xs, f)`, resolved at the call, not here.
-                if let (Type::Record(fields), Expr::Var(label) | Expr::Tag(label)) =
+                // `recv.label` on a known product projects the member's payload; a
+                // missing member is an error. On anything else (a piped receiver,
+                // an unknown one) it stays gradual — resolved at the call, not here.
+                if let (Type::Product(members), Expr::Var(label) | Expr::Tag(label)) =
                     (&recv_ty, rhs.as_ref())
                 {
-                    return match fields
-                        .iter()
-                        .find(|(name, _)| name.as_deref() == Some(label))
-                    {
-                        Some((_, ty)) => ty.clone(),
+                    return match members.iter().find_map(|m| match m {
+                        Type::Labeled(Some(name), ty) if name == label => Some(ty),
+                        _ => None,
+                    }) {
+                        Some(ty) => (**ty).clone(),
                         None => {
                             self.error(format!("no field `{label}` on record {recv_ty}"));
                             Type::Unknown
@@ -565,16 +648,16 @@ impl Checker {
             }
             Expr::Try(inner) => {
                 // `try expr` unwraps a sum's head (or exits on its tail variant),
-                // so the operand must be a sum. A `Named` type is a declared sum
-                // and a constructor types as its sum, so both pass; `Unknown`/`Var`
-                // stay gradual. A plain scalar/record is an error. When the sum
-                // declared a typed head payload (`Result = ok: t | err: e`), the
-                // unwrapped value has that type; otherwise it stays gradual.
+                // so the operand must be a sum. A declared sum types structurally
+                // as `Sum[..]`; a constructor types as its sum. `Unknown`/`Var`
+                // stay gradual. A plain scalar is an error. The unwrapped value is
+                // the head variant's payload — read directly off the structure.
                 let inner_ty = self.infer(inner);
                 match &inner_ty {
-                    Type::Named(sum) => {
-                        self.head_payload.get(sum).cloned().unwrap_or(Type::Unknown)
-                    }
+                    Type::Sum(variants) => match variants.first() {
+                        Some(Type::Labeled(_, payload)) => (**payload).clone(),
+                        _ => Type::Unknown,
+                    },
                     Type::Unknown | Type::Var(_) => Type::Unknown,
                     other => {
                         self.error(format!("`try` expects a sum value, found {other}"));
@@ -629,7 +712,7 @@ impl Checker {
     ) -> Type {
         let cond_ty = self.infer(cond);
         match pattern {
-            None => self.require(&cond_ty, &Type::Bool, "`if` condition"),
+            None => self.require(&cond_ty, &bool_type(), "`if` condition"),
             // `is variant(binder)` binds the payload; without payload-typed sums
             // the binder is gradual, so register it as Unknown in the branch scope.
             Some(pattern) => {
@@ -643,8 +726,7 @@ impl Checker {
             None => Type::Unknown,
             Some(branch) => {
                 let els_ty = self.infer(branch);
-                let gradual =
-                    |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_) | Type::Named(_));
+                let gradual = |ty: &Type| matches!(ty, Type::Unknown | Type::Var(_));
                 if !gradual(&then_ty) && !gradual(&els_ty) && !compatible(&then_ty, &els_ty) {
                     self.error(format!(
                         "`if` branches disagree on result type: {then_ty} vs {els_ty}"
@@ -671,23 +753,18 @@ impl Checker {
         match types.as_slice() {
             [] => Type::Unit,
             [single] => single.clone(),
-            many => Type::Record(many.iter().map(|ty| (None, ty.clone())).collect()),
+            many => Type::Product(many.to_vec()),
         }
     }
 
     fn infer_bin(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Type {
         let left = self.infer(lhs);
         let right = self.infer(rhs);
-        // A numeric operand is Int, Float, or gradual (Unknown, a type variable,
-        // or a `Named` brand whose representation is unknown — e.g. std's `A`).
-        // Arithmetic and `< >` work on either numeric type, preserving the
-        // concrete one.
-        let numeric = |ty: &Type| {
-            matches!(
-                ty,
-                Type::Int | Type::Float | Type::Unknown | Type::Var(_) | Type::Named(_)
-            )
-        };
+        // A numeric operand is Int, Float, or gradual (Unknown, or an unresolved
+        // type variable). Arithmetic and `< >` work on either numeric type,
+        // preserving the concrete one.
+        let numeric =
+            |ty: &Type| matches!(ty, Type::Int | Type::Float | Type::Unknown | Type::Var(_));
         let concrete = |a: &Type, b: &Type| {
             if *a == Type::Unknown {
                 b.clone()
@@ -721,7 +798,7 @@ impl Checker {
                         "comparison of {left} and {right} — both must be Int or Float"
                     ));
                 }
-                Type::Bool
+                bool_type()
             }
             // `==` is structural over any matching kinds.
             BinOp::Eq => {
@@ -730,7 +807,7 @@ impl Checker {
                         "cannot compare {left} and {right} — different types"
                     ));
                 }
-                Type::Bool
+                bool_type()
             }
         }
     }
@@ -756,13 +833,14 @@ impl Checker {
                 Type::Unknown
             }
             // Applied type constructor: `List(A)`, `Map(K, V)`. `List` is the
-            // built-in container with a dedicated `Type::List`; others stay
-            // nominal (the element types still recurse for nested annotations).
+            // built-in container with a dedicated `Type::List`; other applied
+            // heads (parameterized type functions) stay gradual until the type-
+            // function layer exists — the argument still recurses for nesting.
             Expr::Apply(head, arg) => match head.as_ref() {
                 Expr::Tag(name) if name == "List" => {
                     Type::List(Box::new(self.type_of_annotation(arg)))
                 }
-                Expr::Tag(name) => Type::Named(name.clone()),
+                Expr::Tag(_) => Type::Unknown,
                 _ => Type::Unknown,
             },
             // A function-type annotation `(A) -> B`, parsed as a lambda: the
@@ -778,37 +856,45 @@ impl Checker {
                 let ret = self.type_of_annotation(&arm.body);
                 Type::Fn(Box::new(arg), Box::new(ret))
             }
-            // `A | B | ...` — a sum; without a name we treat it as Unknown for
-            // now (nominal sums are named at their binding site).
-            Expr::Sum(_) => Type::Unknown,
-            // `A, B` product annotation.
-            Expr::Record(fields) => Type::Record(
+            // `l: T | ...` — an inline sum annotation, built structurally.
+            Expr::Sum(variants) => self.sum_type(variants),
+            // `A, B` product annotation — members are labeled atoms or bare.
+            Expr::Record(fields) => product(
                 fields
                     .iter()
-                    .map(|field| {
-                        let value = self.type_of_annotation(&field.value);
-                        (field.label.clone(), value)
-                    })
+                    .map(|field| member(field.label.clone(), self.type_of_annotation(&field.value)))
                     .collect(),
             ),
+            // `l: T` ascription in type position — the labeled atom itself.
+            Expr::Ascribe(label, ty) if matches!(label.as_ref(), Expr::Var(_)) => {
+                let Expr::Var(label) = label.as_ref() else {
+                    unreachable!()
+                };
+                Type::Labeled(Some(label.clone()), Box::new(self.type_of_annotation(ty)))
+            }
             _ => Type::Unknown,
         }
     }
 
     /// Resolve a PascalCase name in type position: a known primitive, then a
-    /// declared sum (`Named`), else a fresh type variable. `Fn`/`Type` are known
-    /// opaque types (function values, the kind of types), not variables.
+    /// declared type (resolved to its *structure* — identity is structural, so a
+    /// name is a transparent alias), else a fresh type variable. `Fn`/`Type` are
+    /// gradual opaque markers (function values; the kind of types) until their
+    /// layers exist.
     fn named_type(&self, name: &str) -> Type {
         match name {
             "Int" => Type::Int,
             "Float" => Type::Float,
             "Str" => Type::Str,
-            "Bool" => Type::Bool,
+            "Bool" => bool_type(),
             "Char" => Type::Str,
             "Unit" => Type::Unit,
-            "Fn" | "Type" => Type::Named(name.to_string()),
-            _ if self.declared_types.contains(name) => Type::Named(name.to_string()),
-            _ => Type::Var(name.to_string()),
+            "Fn" | "Type" => Type::Unknown,
+            _ => self
+                .declared_types
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| Type::Var(name.to_string())),
         }
     }
 }
