@@ -1200,6 +1200,9 @@ fn vm_matches_tree_walker() {
         "f = () -> {\n  x = try ok(5)\n  ok(x + 1)\n}\nf(())",
         "f = () -> {\n  x = try err(\"e\")\n  ok(x)\n}\nf(())",
         "(try ok(10)) + 5",
+        // a match arm is propagation-transparent: `try` inside a `.()` handler
+        // unwinds to the enclosing function (like an `if` branch), not absorbed.
+        "f = (n: Int) -> {\n  x = (n > 0).(true = _ -> try err(\"bad\"), false = _ -> ok(0))\n  ok(99)\n}\nf(5)",
         // capture groups + thunks
         "adder = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nadder(10)(5)",
         // lists, higher-order, pipe chains

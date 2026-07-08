@@ -1002,8 +1002,26 @@ pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
 }
 
 /// Run a closure body with `arg` bound to its parameters, optionally threading
-/// trait dictionaries first (for a bounded function).
+/// trait dictionaries first (for a bounded function). This is a *call boundary*:
+/// an early-exit (`Flow::Propagate`) from the body stops here and becomes the
+/// call's value — `ret`/`try` return from *this* function, not its caller.
 fn run_closure(
+    arm: &Arm,
+    arg: Value,
+    captured: Env,
+    bounds: Option<&[(String, String)]>,
+) -> anyhow::Result<Flow> {
+    Ok(Flow::Value(match run_closure_body(arm, arg, captured, bounds)? {
+        Flow::Value(value) | Flow::Propagate(value) => value,
+    }))
+}
+
+/// Bind a closure's params and evaluate its body, returning the raw `Flow` —
+/// a `Propagate` is *not* absorbed. `run_closure` wraps this to absorb (a call);
+/// `dispatch` uses it directly so a match handler is **propagation-transparent**:
+/// a `try`/early-exit inside a match arm unwinds to the enclosing function, just
+/// as it does inside an `if` branch (a match is a branch, not a call).
+fn run_closure_body(
     arm: &Arm,
     arg: Value,
     captured: Env,
@@ -1016,10 +1034,7 @@ fn run_closure(
         thread_dictionaries(arm, bounds, &scope)?;
     }
     let _frame = DepthGuard::enter(&scope.ctx)?;
-    // An early-exit from the body resolves to this call's value.
-    Ok(Flow::Value(match eval(&arm.body, &scope)? {
-        Flow::Value(value) | Flow::Propagate(value) => value,
-    }))
+    eval(&arm.body, &scope)
 }
 
 /// Dispatch a sum value against a record of handlers (a match). The value's tag
@@ -1039,6 +1054,14 @@ fn dispatch(handlers: &[(Option<String>, Value)], scrutinee: Value) -> anyhow::R
             .map(|(_, handler)| handler.clone())
     };
     match field(&tag).or_else(|| field("_")) {
+        // A closure handler runs *transparently* — an early-exit in its body
+        // unwinds to the enclosing function (a match arm is a branch, not a
+        // call), mirroring an `if` branch. Non-closure handlers (a constructor
+        // reused as `_ = err`, a native) apply normally.
+        Some(Value::Closure(arm, captured)) => run_closure_body(&arm, payload, captured, None),
+        Some(Value::Bounded(arm, captured, bounds)) => {
+            run_closure_body(&arm, payload, captured, Some(&bounds))
+        }
         Some(handler) => apply(handler, payload),
         None => anyhow::bail!("no handler for variant `{tag}` in this match"),
     }
