@@ -374,3 +374,63 @@ every forced, safe, high-confidence step *up to* that boundary — A1 and A4(sum
 are the load-bearing bugfixes, done and guarded — and correctly stops short of
 ramming the representation change through unsupervised. Next session: design that
 change with the author, using D1/D-repr/D2 as the settled foundation.
+
+---
+
+## D3 — traits are declared, structurally-checked record types
+
+**The hole (real, confirmed).** `int_ord = (...): Ord(Int)` registers an impl, but
+`Ord` is defined *nowhere*. The ascription conjures a trait from the name. Empiric:
+a typo `Odr(Int)` checks clean; an impl with wrong fields (`wrong = ...`) checks
+clean. Nothing is verified. This is smuggled nominalism that "works" by checking
+nothing — flagged in APPROACH as the trait/Fω-honesty hole.
+
+**Independence check (done, not assumed).** Registering *product-type
+declarations* (`Point = (x: Int, y: Int)`) is entangled with the keystone: such a
+binding's RHS doesn't even evaluate at runtime (`Var("x")` is unbound), so "is the
+RHS a type or a value" is the A2/A3 types-as-values question — deferred. But a
+*trait* declaration does NOT need product-type-values: the checker can read a
+trait's declared shape from the annotation and structurally match impls against
+it, entirely within the checker's pre-pass. So D3 is genuinely keystone-independent.
+
+**Derivation.** A trait is "a record of function signatures" (Wadler-Blott
+dictionary; already how al frames it in FEATURES/CONCEPTS). Under structural types
+that is literally a `Product` of `Labeled` function types. So:
+- `Ord = (lt: (A, A) -> Bool, eq: (A, A) -> Bool)` *declares* the trait shape,
+  parameterized by the free type variable `A`.
+- An impl `int_ord = (lt = …, eq = …): Ord(Int)` must (1) name a *declared* trait
+  (`Ord` known, else "no such trait `Odr`"), and (2) structurally match the trait
+  shape with `A := Int` — same field labels, each field's function type compatible.
+- A bound `& A: Ord` requires `Ord` declared and, at a call, an impl registered for
+  the concrete `A`.
+
+**The fork (D3-a): how is a trait declaration distinguished from any other
+product-type binding?** Same problem as product-A4 — `Ord = (lt: …, eq: …)` is a
+product-type RHS that doesn't evaluate at runtime. BUT: the checker's pre-pass can
+recognize a *product-of-function-types* annotation shape and register it as a trait
+without the runtime needing to evaluate it (traits are checker-only, like the impl
+registry already is). This sidesteps the keystone: the runtime never sees a trait
+declaration as a value (it is checker metadata), exactly as the impl registry is
+already checker-only.
+
+**Ruling (proceeding; flagged author-worthy for the surface).**
+- Add a checker pre-pass that registers a PascalCase binding whose RHS is a
+  product of `Labeled` function-typed members as a **trait**: name → (type params,
+  field signatures). Runtime ignores it (checker-only, like impls).
+- `register_impl`: require the trait name to be a registered trait; structurally
+  check the impl record against the trait shape (unify the trait's type param with
+  the impl's concrete type arg, then field-by-field compatibility). Typo → "no
+  such trait"; wrong/missing fields → structural mismatch.
+- `& A: Trait` bound: require `Trait` registered; unchanged call-site impl demand.
+
+**Scope guard.** This stays *checker-only* — no runtime/vm change, no keystone
+dependency. The trait *declaration syntax* coinciding with a product-type binding
+is noted as a surface question for the keystone (when product-type-values land,
+trait declarations become ordinary type-values); until then the checker recognizes
+the shape.
+
+**Adversarial check.** PENDING.
+**Confidence (pre-check).** 72% — the hole is real and the fix is sound; the risk
+is (a) the shape-recognition heuristic being a smuggled special-case, and (b) the
+type-parameter binding (`Ord`'s `A` vs the impl's `Int`) being subtler than
+"unify once."
