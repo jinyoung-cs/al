@@ -419,17 +419,15 @@ because eager evaluation already orders the effects.
   pipe feeds a value *outward*; elimination reads a value's own structure), so it
   is future-proof against the `.`-purity change below. The one admitted
   non-derived convenience (left-to-right reading).
-- **`.` = universal elimination (DESIGN, not built).** `.` is one op — eliminate
-  the left by the right, per the left's exponent law: project a product member
-  (`r.label` / `r.Type`; a module is a product of children) or match a sum
-  against an *inline* handler record (`s.(a = …, b = …)`). `.` never resolves a
-  name in outer scope, so a missing selector is a hard error — no UFCS
-  fall-through (that role now belongs to `|>`, above). Consequences: drop
-  positional `.0` (position isn't a set property); an unlabeled product may not
-  repeat a type (`(Int, Int)` illegal — no unique `.Type` selector), which also
-  makes products genuine duplicate-free sets. Subsumes the audit's `.`-overload,
-  Record-blocks-UFCS, and ordered-vs-set product findings. Build alongside
-  structural types.
+- **`.` = elimination, not reverse-application (DONE).** `.` eliminates the left
+  by the right: project a product member by label (`r.x`) or index (`r.0`),
+  resolve a module child (`dir.child`), or match a sum against a handler record
+  (`s.(a = …, b = …)`). It never resolves a name in outer scope — a `.`-call on
+  a non-record is a hard error directing you to `|>`. UFCS is fully gone; std,
+  the tour, and tests all pipe. Resolves the audit's `.`-overload and
+  Record-blocks-UFCS findings. STILL DESIGN: replace positional `.0` with
+  by-type `.Type` and forbid duplicate-typed unlabeled products (`(Int, Int)`)
+  — that piece waits on structural types.
 - **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
   `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
   needed — they are plain natives.

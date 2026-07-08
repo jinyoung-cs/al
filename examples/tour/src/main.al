@@ -14,20 +14,16 @@ total = add(6, 4)
 point = (x = 3, y = 4)
 dist_sq = point.x ^ 2 + point.y ^ 2: Int
 
-// ── the method pipe: `x.f(y)` is `f(x, y)`, reading left-to-right ─────
-evens = range(1, 11).filter((n) -> n % 2 == 0).map((n) -> n * n)
-evens_sum = evens.sum_list
-
-// ── `|>`: the pipe — `x |> f(y)` is `f(x, y)`, feeding the left forward.
-// Same left-to-right flow, but explicit application (not projection): the value
-// is fed *outward* into each function, so the chain reads as a pipeline.
-piped = range(1, 11) |> filter((n) -> n % 2 == 0) |> map((n) -> n * n) |> sum_list
+// ── the pipe: `x |> f(y)` is `f(x, y)`, feeding the left value forward. A
+// pipeline reads left-to-right; `.` is reserved for projection/match, so method-
+// style chaining is always the pipe.
+evens_sum = range(1, 11) |> filter((n) -> n % 2 == 0) |> map((n) -> n * n) |> sum_list
 
 // ── sums + match: a sum is labeled variants; a match is a record of handler
-// functions, eliminated by applying it to a sum value (`shape.handlers`).
+// functions, eliminated by applying it to a sum value (`shape |> handlers`).
 Shape = circle: Int | square: Int
 area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)
-round_area = circle(5).area
+round_area = circle(5) |> area                          // pipe into the handlers
 
 // ── control flow is keywords: if / else if / else, an expression ──────
 fact = (n: Int) -> if n > 1 { n * fact(n - 1) } else { 1 }: Int
@@ -63,8 +59,8 @@ circle_area = (r: Float) -> {
   3.0 * r * r
 }: Float
 unit_circle = circle_area(1.0)
-words = "a,b,c".split(",")
-initials = "hello".slice(0, 3)
+words = "a,b,c" |> split(",")
+initials = "hello" |> slice(0, 3)
 
 // ── generics: a PascalCase type variable is a fresh, per-call slot ────
 // `id(5)` checks as Int, `id("hi")` as Str — resolved by local unification.
@@ -74,12 +70,12 @@ echoed = id("al")
 // ── traits = record dictionaries; a bound `& A: Ord` is implicit ──────
 // `Ord` is the dictionary's *type*; `int_ord` is an impl, registered by its
 // trailing ascription. `min(3, 5)` resolves that impl by the argument type and
-// threads it in, so `x.lt(y)` dispatches through the dictionary — it runs.
+// threads it in, so `x |> lt(y)` dispatches through the dictionary — it runs.
 int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)
-min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord
+min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord
 smaller = min(3, 5)
 
 // ── capture groups: `[...]` lists what a closure closes over ──────────
@@ -101,7 +97,6 @@ forced = twice(21)
   total = total,
   dist = dist_sq,
   evens = evens_sum,
-  piped = piped,
   area = round_area,
   fact = fact_5,
   sign = sign,

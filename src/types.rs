@@ -520,11 +520,17 @@ impl Checker {
                         }
                         apply_subst(&ret, &subst)
                     }
+                    // Applying a record to a value is sum elimination (match):
+                    // the record is a set of handlers, dispatched by the value's
+                    // variant. Its result type is gradual (handlers may disagree
+                    // on brand). This is what `x |> handlers` and `x.(handlers)`
+                    // both desugar to.
+                    Type::Record(_) => Type::Unknown,
                     // Stay callable for the gradual cases: `Unknown`, a bare type
                     // variable (type not pinned yet), and any `Named` type — a
                     // nominal brand whose representation is unknown, so it may be
                     // a function (std annotates function params as `Fn`). Only a
-                    // known non-function (Int, Str, a record, a list) is an error.
+                    // known non-function (Int, Str, a list) is an error.
                     Type::Unknown | Type::Var(_) | Type::Named(_) => Type::Unknown,
                     other => {
                         self.error(format!(

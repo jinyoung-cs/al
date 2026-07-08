@@ -89,7 +89,7 @@ fn bound_functions_require_full_annotation() {
     // params + return type passes
     assert!(check("add = (a: Int, b: Int) -> a + b: Int").0);
     // anonymous lambdas are exempt — only *bound* functions are required
-    assert!(check("r = [1, 2, 3].map((x) -> x * 2)").0);
+    assert!(check("r = [1, 2, 3] |> map((x) -> x * 2)").0);
 }
 
 #[test]
@@ -147,18 +147,24 @@ fn maps() {
     // build from pairs, get present/missing, set, has, keys, overwrite
     assert_eq!(run("Map([])"), "Map{}");
     assert_eq!(
-        run("m = Map([(\"a\", 1), (\"b\", 2)])\nm.get(\"a\")"),
+        run("m = Map([(\"a\", 1), (\"b\", 2)])\nm |> get(\"a\")"),
         "some 1"
     );
-    assert_eq!(run("m = Map([(\"a\", 1)])\nm.get(\"z\")"), "none");
-    assert_eq!(run("m = Map([]).set(\"k\", 42)\nm.get(\"k\")"), "some 42");
+    assert_eq!(run("m = Map([(\"a\", 1)])\nm |> get(\"z\")"), "none");
     assert_eq!(
-        run("m = Map([(\"x\", 1)])\nm.has(\"x\").(true = _ -> 1, false = _ -> 0)"),
+        run("m = Map([]) |> set(\"k\", 42)\nm |> get(\"k\")"),
+        "some 42"
+    );
+    assert_eq!(
+        run("m = Map([(\"x\", 1)])\n(m |> has(\"x\")).(true = _ -> 1, false = _ -> 0)"),
         "1"
     );
-    assert_eq!(run("Map([(\"a\", 1), (\"b\", 2)]).keys"), "[\"a\", \"b\"]");
     assert_eq!(
-        run("m = Map([(\"a\", 1)]).set(\"a\", 9)\nm.get(\"a\")"),
+        run("Map([(\"a\", 1), (\"b\", 2)]) |> keys"),
+        "[\"a\", \"b\"]"
+    );
+    assert_eq!(
+        run("m = Map([(\"a\", 1)]) |> set(\"a\", 9)\nm |> get(\"a\")"),
         "some 9"
     );
     assert_eq!(run("kind(Map([]))"), "Map");
@@ -227,9 +233,15 @@ fn floats() {
     assert_eq!(run("(3.14 < 3.2).(true = _ -> 1, false = _ -> 0)"), "1");
     // `kind` reports Float
     assert_eq!(run("kind(3.14)"), "Float");
-    // digit-dot-digit is a float; digit-dot-ident stays the pipe; .0 stays a
-    // positional projection — the lexer disambiguates
-    assert_eq!(run("inc = (n: Int) -> n + 1: Int\n10.inc"), "11");
+    // digit-dot-digit is a float; digit-dot-ident lexes as two tokens (value,
+    // `.`, field) not a float — so `10.inc` is a projection on an Int (an error,
+    // since Int has no fields), never a malformed float. `.0` is positional
+    // projection on a record. The lexer disambiguates on the char after the dot.
+    let err = run_err("inc = (n: Int) -> n + 1: Int\n10.inc");
+    assert!(
+        err.contains("not a call") || err.contains("project"),
+        "got: {err}"
+    );
     assert_eq!(run("p = (10, 20)\np.0"), "10");
     // a function typed over Float checks and runs
     assert_eq!(
@@ -332,7 +344,7 @@ fn checker_trait_bounds() {
     // a `& A: Ord` constraint parses; with an impl in scope the bounded call
     // resolves the dictionary and runs (see traits_run for the full path)
     let prog = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-                min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)";
+                min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)";
     assert_eq!(run(prog), "3");
     // a bound on a variable absent from the signature is flagged
     let (ok, err) = check("min = (x: A, y: A) -> x: A & B: Ord\nmin(3, 5)");
@@ -347,12 +359,12 @@ fn traits_run() {
     // by the argument's runtime type and threaded so `x.lt(y)` dispatches
     let ord = "int_ord = (\n  lt = (x: Int, y: Int) -> x < y: Bool,\n  \
                eq = (x: Int, y: Int) -> x == y: Bool\n): Ord(Int)\n\
-               min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\n";
+               min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\n";
     assert_eq!(run(&format!("{ord}min(3, 5)")), "3");
     assert_eq!(run(&format!("{ord}min(9, 4)")), "4");
     // a bounded call with no matching impl in scope is a clean runtime error
     let err = run_err(
-        "min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)",
+        "min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)",
     );
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
@@ -388,7 +400,7 @@ fn impls_are_top_level_only() {
     // the runtime agrees with the checker: a block-level impl is NOT registered,
     // so a bounded call can't resolve it — both backends error identically (the
     // tree-walker used to register it, diverging from the VM).
-    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nf(())";
+    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nf(())";
     let err = run_err(nested_run);
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
@@ -464,8 +476,17 @@ fn record_projection() {
 }
 
 #[test]
-fn reverse_apply_pipe() {
-    assert_eq!(run("inc = n -> n + 1\n10.inc.inc"), "12");
+fn dot_is_projection_not_application() {
+    // `.` eliminates (project / match / module), never reverse-applies. Piping a
+    // value into a function is `|>`; a `.`-call on a non-record is an error.
+    assert_eq!(run("inc = n -> n + 1\n10 |> inc |> inc"), "12");
+    let err = run_err("inc = n -> n + 1\n10.inc");
+    assert!(
+        err.contains("not a call") || err.contains("use `|>`"),
+        "got: {err}"
+    );
+    // projection still works: a record field by name.
+    assert_eq!(run("(x = 3, y = 4).x"), "3");
 }
 
 #[test]
@@ -485,8 +506,8 @@ fn pipe_operator() {
 #[test]
 fn sum_match() {
     let decl = "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)\n";
-    assert_eq!(run(&format!("{decl}circle(5).area")), "75");
-    assert_eq!(run(&format!("{decl}square(4).area")), "16");
+    assert_eq!(run(&format!("{decl}circle(5) |> area")), "75");
+    assert_eq!(run(&format!("{decl}square(4) |> area")), "16");
 }
 
 #[test]
@@ -562,7 +583,7 @@ fn capture_group_restricts_closure() {
         "got: {err}"
     );
     // a list literal in argument position is still a list, not a capture group
-    assert_eq!(run("[1, 2, 3].map((n) -> n * 2)"), "[2, 4, 6]");
+    assert_eq!(run("[1, 2, 3] |> map((n) -> n * 2)"), "[2, 4, 6]");
 }
 
 #[test]
@@ -822,13 +843,13 @@ fn structural_equality() {
 
 #[test]
 fn prelude_list_functions() {
-    // collection-first / method style
+    // collection-first / pipe style
     assert_eq!(run("range(1, 6)"), "[1, 2, 3, 4, 5]");
-    assert_eq!(run("[1, 2, 3].map((x) -> x * 2)"), "[2, 4, 6]");
-    assert_eq!(run("range(1, 7).filter((x) -> x % 2 == 0)"), "[2, 4, 6]");
-    assert_eq!(run("[1, 2, 3, 4].fold(0, (acc, x) -> acc + x)"), "10");
-    assert_eq!(run("[1, 2, 3].reverse"), "[3, 2, 1]");
-    assert_eq!(run("range(1, 11).sum_list"), "55");
+    assert_eq!(run("[1, 2, 3] |> map((x) -> x * 2)"), "[2, 4, 6]");
+    assert_eq!(run("range(1, 7) |> filter((x) -> x % 2 == 0)"), "[2, 4, 6]");
+    assert_eq!(run("[1, 2, 3, 4] |> fold(0, (acc, x) -> acc + x)"), "10");
+    assert_eq!(run("[1, 2, 3] |> reverse"), "[3, 2, 1]");
+    assert_eq!(run("range(1, 11) |> sum_list"), "55");
 }
 
 #[test]
@@ -989,10 +1010,10 @@ fn tour_example_runs() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        "(total = 10, dist = 25, evens = 220, piped = 220, area = 75, \
-         fact = 120, sign = \"negative\", checked = 42, quartered = ok 5, \
-         smaller = 3, circle = 3.0, words = [\"a\", \"b\", \"c\"], \
-         initials = \"hel\", echoed = \"al\", add10 = 15, forced = 42)"
+        "(total = 10, dist = 25, evens = 220, area = 75, fact = 120, \
+         sign = \"negative\", checked = 42, quartered = ok 5, smaller = 3, \
+         circle = 3.0, words = [\"a\", \"b\", \"c\"], initials = \"hel\", \
+         echoed = \"al\", add10 = 15, forced = 42)"
     );
 }
 
@@ -1072,23 +1093,23 @@ fn vm_matches_tree_walker() {
         "(try ok(10)) + 5",
         // capture groups + thunks
         "adder = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nadder(10)(5)",
-        // lists, higher-order, UFCS chains
-        "[1, 2, 3, 4].filter((n) -> n % 2 == 0).map((n) -> n * n)",
-        "range(1, 11).fold(0, (acc, x) -> acc + x)",
-        // sums, construction, display
-        "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r, square = s -> s)\ncircle(5).area",
+        // lists, higher-order, pipe chains
+        "[1, 2, 3, 4] |> filter((n) -> n % 2 == 0) |> map((n) -> n * n)",
+        "range(1, 11) |> fold(0, (acc, x) -> acc + x)",
+        // sums, construction, display; pipe into a handler record
+        "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r, square = s -> s)\ncircle(5) |> area",
         "some(some(1))",
         // recursion runs *in* the VM (bodies compile, not delegate)
         "fib = (n: Int) -> if n < 2 { n } else { fib(n - 1) + fib(n - 2) }: Int\nfib(15)",
-        // a function body that itself calls higher-order std + UFCS chains
-        "sq = (xs: List) -> xs.map((n) -> n * n): List\nsq([1, 2, 3]).sum_list",
+        // a function body that itself pipes through higher-order std
+        "sq = (xs: List) -> xs |> map((n) -> n * n): List\nsq([1, 2, 3]) |> sum_list",
         // float arithmetic
         "circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.5)",
         // a bounded call resolving + running through a trait dictionary
         "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-         min = (x: A, y: A) -> x.lt(y).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(9, 4)",
+         min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(9, 4)",
         // a map round-trip
-        "m = Map([(\"a\", 1)]).set(\"b\", 2)\nm.get(\"b\")",
+        "m = Map([(\"a\", 1)]) |> set(\"b\", 2)\nm |> get(\"b\")",
         // record-of-handlers dispatch through the `_` fallback field
         "ok(5).(err = _ -> 0, _ = v -> v)",
         // `try` on the tail variant propagates it out of the enclosing function

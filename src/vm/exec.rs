@@ -205,36 +205,38 @@ fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
             .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"))?;
         return Ok(Flow::Value(value));
     }
-    if let Expr::Var(label) | Expr::Tag(label) = rhs {
-        match &receiver {
-            Value::Record(members) => {
-                let value = members
-                    .iter()
-                    .find(|(name, _)| name.as_deref() == Some(label))
-                    .map(|(_, value)| value.clone())
-                    .ok_or_else(|| anyhow::anyhow!("record has no field {label}"))?;
-                return Ok(Flow::Value(value));
-            }
-            Value::Dir(path) => {
-                let value = eval::resolve_child(path, label, env, true)?
-                    .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()))?;
-                return Ok(Flow::Value(value));
-            }
-            Value::Unit => anyhow::bail!(
-                "cannot read field {label} of () — a module with no trailing expression is Unit; add an export line"
-            ),
-            _ => {}
+    // `sum.(handlers)` — match: apply the handler record to the sum value.
+    if matches!(rhs, Expr::Record(_)) {
+        let handlers = match run_expr(rhs, env)? {
+            Flow::Value(value) => value,
+            propagate @ Flow::Propagate(_) => return Ok(propagate),
+        };
+        return vm_apply(handlers, receiver);
+    }
+    let (Expr::Var(label) | Expr::Tag(label)) = rhs else {
+        anyhow::bail!("`.` expects a field, index, or handler record");
+    };
+    match &receiver {
+        Value::Record(members) => members
+            .iter()
+            .find(|(name, _)| name.as_deref() == Some(label))
+            .map(|(_, value)| Flow::Value(value.clone()))
+            .ok_or_else(|| anyhow::anyhow!("record has no field {label}")),
+        Value::Dir(path) => eval::resolve_child(path, label, env, true)?
+            .map(Flow::Value)
+            .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display())),
+        Value::Unit => anyhow::bail!(
+            "cannot read field {label} of () — a module with no trailing expression is Unit; add an export line"
+        ),
+        other => {
+            anyhow::bail!("cannot project `{label}` from {other} — `.` is not a call; use `|>`")
         }
     }
-    let callee = match run_expr(rhs, env)? {
-        Flow::Value(value) => value,
-        propagate @ Flow::Propagate(_) => return Ok(propagate),
-    };
-    vm_apply(callee, receiver)
 }
 
-/// `recv.member(arg)` on the VM: module member / record field / UFCS dispatch,
-/// applying via `vm_apply`.
+/// `recv.member(arg)` on the VM — `.member` projects (a module child or record
+/// field), then the projected function is applied to `arg`. Never UFCS (that is
+/// `|>`); a non-projectable receiver is an error.
 fn vm_dot_call(receiver: Value, member: &str, arg: Value, env: &Env) -> anyhow::Result<Flow> {
     match &receiver {
         Value::Dir(path) => {
@@ -247,9 +249,8 @@ fn vm_dot_call(receiver: Value, member: &str, arg: Value, env: &Env) -> anyhow::
                 .ok_or_else(|| anyhow::anyhow!("record has no field {member}"))?;
             vm_apply(projected, arg)
         }
-        _ => {
-            let callee = eval::resolve_name(member, env)?;
-            vm_apply(callee, eval::prepend_arg(receiver, arg))
+        other => {
+            anyhow::bail!("cannot project `{member}` from {other} — `.` is not a call; use `|>`")
         }
     }
 }

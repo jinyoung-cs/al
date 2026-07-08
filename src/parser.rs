@@ -565,7 +565,7 @@ impl Parser {
         self.pos += 1; // `if`
         let saved = self.no_block_arg;
         self.no_block_arg = true;
-        let cond = self.compare()?;
+        let cond = self.pipe()?;
         self.no_block_arg = saved;
         // `is pattern` — a variant tag with an optional payload binder.
         let pattern = if matches!(self.peek(), Tok::Ident(name) if name == "is") {

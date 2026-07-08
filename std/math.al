@@ -18,7 +18,7 @@ pow = (base: Int, exp: Int) -> (exp == 0).(
 ): Int
 
 even = (n: Int) -> n % 2 == 0: Bool
-odd  = (n: Int) -> not(n.even): Bool
+odd  = (n: Int) -> not(n |> even): Bool
 
 // public surface (field shorthand)
 abs, max, min, gcd, pow, even, odd

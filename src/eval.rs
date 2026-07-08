@@ -620,37 +620,6 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             Value::Closure(Rc::new(arm.clone()), closure_env)
         }
         Expr::Apply(head, arg) => {
-            // UFCS: `recv.f(args)` calls `f(recv, args)` when `recv` is an
-            // ordinary value being piped. When `recv` is a module/record (a
-            // `Dir` or `Record`), `recv.f` is a normal projection and `(args)`
-            // applies to the projected function — module calls keep working.
-            if let Expr::Dot(recv, func) = head.as_ref()
-                && let Expr::Var(name) | Expr::Tag(name) = func.as_ref()
-            {
-                let receiver = value!(eval(recv, env));
-                match &receiver {
-                    // Module member: `std.list.take(xs, 3)` — resolve `take`
-                    // inside the module, then apply the original args normally.
-                    Value::Dir(path) => {
-                        let member = resolve_child(path, name, env, true)?.ok_or_else(|| {
-                            anyhow::anyhow!("no module {name} in {}", path.display())
-                        })?;
-                        return apply(member, value!(eval(arg, env)));
-                    }
-                    // Record field that is a function: project then apply.
-                    Value::Record(_) => {
-                        if let Some(projected) = project_member(&receiver, name) {
-                            return apply(projected, value!(eval(arg, env)));
-                        }
-                        anyhow::bail!("record has no field {name}");
-                    }
-                    // Ordinary value: UFCS — `f(recv, arg)`.
-                    _ => {
-                        let callee = value!(eval(func, env));
-                        return apply(callee, prepend_arg(receiver, value!(eval(arg, env))));
-                    }
-                }
-            }
             let head = value!(eval(head, env));
             let arg = value!(eval(arg, env));
             return apply(head, arg);
@@ -935,20 +904,11 @@ pub(crate) fn project_member(receiver: &Value, name: &str) -> Option<Value> {
     }
 }
 
-/// Build a UFCS argument: `recv` followed by the original argument(s). A
-/// product argument is extended; anything else becomes a two-member product.
-pub(crate) fn prepend_arg(receiver: Value, arg: Value) -> Value {
-    match arg {
-        Value::Record(mut members) => {
-            members.insert(0, (None, receiver));
-            Value::Record(members)
-        }
-        other => Value::Record(vec![(None, receiver), (None, other)]),
-    }
-}
-
-/// `recv . rhs`: positional/labeled projection, module-child resolution, else
-/// reverse-apply (`rhs(recv)`).
+/// `recv . rhs` — universal elimination, never reverse-application (that is
+/// `|>`). Project a product member by label (`r.x`) or index (`r.0`), resolve a
+/// module child (`dir.child`), or match a sum by applying an inline handler
+/// record (`s.(a = …, b = …)`). A `.` that fits none of these is an error — it
+/// no longer silently pipes.
 fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     // `record.0` / `record.1` — positional projection by index.
     if let Expr::Int(index) = rhs
@@ -961,37 +921,31 @@ fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
             .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"))?;
         return Ok(Flow::Value(value));
     }
-    if let Expr::Var(label) | Expr::Tag(label) = rhs {
-        match &receiver {
-            // On a record, `.label` is projection. A missing field errors
-            // rather than silently falling through to reverse-apply — that
-            // fallthrough turned typos into stray function calls. Pipe a record
-            // into a function with explicit application, `f(record)`.
-            Value::Record(members) => {
-                let value = members
-                    .iter()
-                    .find(|(name, _)| name.as_deref() == Some(label))
-                    .map(|(_, value)| value.clone())
-                    .ok_or_else(|| anyhow::anyhow!("record has no field {label}"))?;
-                return Ok(Flow::Value(value));
-            }
-            // `dir.child` resolves a `.al` module or nested subdirectory.
-            Value::Dir(path) => {
-                let value = resolve_child(path, label, env, true)?
-                    .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display()))?;
-                return Ok(Flow::Value(value));
-            }
-            // Projecting a field off Unit is the common "bind-only module"
-            // mistake — give a clear message instead of trying to pipe.
-            Value::Unit => {
-                anyhow::bail!(
-                    "cannot read field {label} of () — a module with no trailing expression is Unit; add an export line"
-                );
-            }
-            _ => {}
+    // `sum.(handlers)` — match: apply the handler record to the sum value.
+    if matches!(rhs, Expr::Record(_)) {
+        return apply(value!(eval(rhs, env)), receiver);
+    }
+    let (Expr::Var(label) | Expr::Tag(label)) = rhs else {
+        anyhow::bail!("`.` expects a field, index, or handler record");
+    };
+    match &receiver {
+        Value::Record(members) => members
+            .iter()
+            .find(|(name, _)| name.as_deref() == Some(label))
+            .map(|(_, value)| Flow::Value(value.clone()))
+            .ok_or_else(|| anyhow::anyhow!("record has no field {label}")),
+        // `dir.child` resolves a `.al` module or nested subdirectory.
+        Value::Dir(path) => resolve_child(path, label, env, true)?
+            .map(Flow::Value)
+            .ok_or_else(|| anyhow::anyhow!("no module {label} in {}", path.display())),
+        // Projecting off Unit is the common "bind-only module" mistake.
+        Value::Unit => anyhow::bail!(
+            "cannot read field {label} of () — a module with no trailing expression is Unit; add an export line"
+        ),
+        other => {
+            anyhow::bail!("cannot project `{label}` from {other} — `.` is not a call; use `|>`")
         }
     }
-    apply(value!(eval(rhs, env)), receiver)
 }
 
 /// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; a

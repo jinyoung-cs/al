@@ -2,8 +2,8 @@
 // Bound into the root scope before any program runs (no prelude declaration
 // needed); std/math, std/list, std/str are opt-in via a project's prelude.
 //
-// Style: list functions take the collection first, so they read as methods via
-// the `.` pipe — `xs.map(f)`, `xs.fold(0, add)`, `xs.empty`, `xs.first`.
+// Style: list functions take the collection first, so they read left-to-right
+// through the pipe — `xs |> map(f)`, `xs |> fold(0, add)`, `xs |> empty`.
 
 // ── Bool ────────────────────────────────────────────────────────────
 // `true` / `false` are nullary sum variants produced by `== < >`.
@@ -43,31 +43,31 @@ map_ok = (res: Result, f: Fn) -> res.(
 ): Result
 
 // ── List ────────────────────────────────────────────────────────────
-map = (xs: List, f: Fn) -> if xs.empty {
+map = (xs: List, f: Fn) -> if xs |> empty {
   []
 } else {
-  prepend(f(xs.first), xs.rest.map(f))
+  prepend(f(xs |> first), xs |> rest |> map(f))
 }: List
 
-filter = (xs: List, pred: Fn) -> if xs.empty {
+filter = (xs: List, pred: Fn) -> if xs |> empty {
   []
 } else {
-  kept = xs.rest.filter(pred)
-  head = xs.first
+  kept = xs |> rest |> filter(pred)
+  head = xs |> first
   if pred(head) { prepend(head, kept) } else { kept }
 }: List
 
-fold = (xs: List, acc: A, f: Fn) -> if xs.empty {
+fold = (xs: List, acc: A, f: Fn) -> if xs |> empty {
   acc
 } else {
-  xs.rest.fold(f(acc, xs.first), f)
+  xs |> rest |> fold(f(acc, xs |> first), f)
 }: A
 
-reverse = (xs: List) -> xs.fold([], (acc, x) -> prepend(x, acc)): List
+reverse = (xs: List) -> xs |> fold([], (acc, x) -> prepend(x, acc)): List
 
-sum_list = (xs: List) -> xs.fold(0, (acc, x) -> acc + x): Int
+sum_list = (xs: List) -> xs |> fold(0, (acc, x) -> acc + x): Int
 
-length = (xs: List) -> xs.fold(0, (acc, x) -> acc + 1): Int
+length = (xs: List) -> xs |> fold(0, (acc, x) -> acc + 1): Int
 
 // range(a, b) -> [a, a+1, ..., b-1]
 range = (a: Int, b: Int) -> if a < b {
