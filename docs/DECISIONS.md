@@ -25,22 +25,56 @@ computation runs). Prior art proving coexistence: **Zig** (comptime types → LL
 tightest native code), **1ML** (first-class types → Fω elaboration → erased),
 **Idris** (fully dependent → erasure analysis → native).
 
-**The load-bearing invariant (being adversarially verified before any code):** a
-type used in *type position* must be **compile-time-resolvable** (staged), so all
-type-level computation is evaluated during compilation and then **erased** — the
-runtime carries a type-value only if the program explicitly stores it as data.
-Hold this and al compiles like Rust (evaluate types at compile time, erase);
-break it and you're forced into boxed runtime type info (interpreted-flavored).
+**The load-bearing invariant — ADVERSARIALLY VERIFIED (panel, 82%, "yes-with-
+invariant").** Phase separation: a type-value may occupy only *compile-time
+positions* — a type annotation, a PascalCase module-scope binding, or a comptime-
+parameterized function argument. It must NEVER appear as a runtime list element,
+map value, sum-constructor payload, or any position reachable via a runtime-varying
+index. The casing law (PascalCase = type) is the syntactic anchor; the checker
+enforces the boundary by rejecting a type-value that flows into a runtime slot.
+The backend then unconditionally **erases** every type-value before codegen — no
+type descriptor survives. This is structurally identical to Zig's `comptime`
+invariant. Break it and full-B degrades to Idris (types are live runtime heap
+values → needs RTTI → contradicts the no-boxed-runtime-type-info constraint). The
+panel could not break full-B under this invariant; the breaking programs it found
+(`kinds = [Int, Str]` stored + runtime-dispatched) are *exactly* the ones the
+invariant forbids.
 
-**The gift:** the compile-time type evaluator *is* the value evaluator run at
-compile time — one engine, not two. When al self-hosts, the bootstrap reuses a
-single evaluator for both. Full-B *collapses* two engines into one.
+**The gift (confirmed):** the compile-time type evaluator *is* the value evaluator
+run at compile time — one engine. Self-hosting reuses a single evaluator. Full-B
+*collapses* two engines into one.
 
-**Open (author's later call, not forced now):** decidability containment for
-type-level computation — total (Agda-style, guaranteed-terminating) vs
-fuel-bounded (Zig-style, pragmatic). Affects `alda` checking, not compilation.
-And the F1 representation depth (KEYSTONE.md). This entry commits the *direction*;
-the staged build is in KEYSTONE.md.
+**Two decisions it FORCES (from the verification):**
+1. **Decidability = fuel-bounded, forced NOW (not later).** Full-B makes
+   `type_of_annotation` *call the evaluator*, so a looping type expression
+   (`omega = (T) -> T(T)`) could hang the checker. The existing `MAX_DEPTH`
+   guard `bail!`s (unrecoverable); before full-B lands, wire the depth-exceeded
+   path to emit `TypeError("type expression exceeded evaluation depth")` +
+   degrade to `Unknown`. Totality checking is the nicer long-term target; fuel is
+   the sufficient safety net to ship. Cost: checker is sound-ish, not complete
+   (deeply-recursive-but-valid type exprs get rejected) — acceptable pre-lockdown.
+2. **Representation = a dedicated `Value::Type(types::Type)` variant.** NOT plain
+   `Record`/`Ctor`: `Type::Var("A")` (a generic) and `Ctor("A")` would both be
+   `Ctor("A")` at the plain-value level — generics couldn't round-trip. Dedicated
+   variant is lossless; eval and the checker already share `types::Type` (it is
+   `pub`), so zero new coupling. Keep the existing `Value::Sum(Vec<String>)` for
+   now (it is a partial tag-name-only type-value); add `Value::Type` alongside to
+   not disturb the 79 tests.
+
+**Honest cost (accepted):** generic containers are monomorphized, not runtime-
+parameterized (`kinds = [Int, Str]` illegal — use a user-defined sum, as every
+systems language forces); type functions are compile-time only; the phase boundary
+needs a real kind distinction (`Type::Kind` replacing the `"Fn"|"Type" => Unknown`
+gap at types.rs) and confusing errors if the boundary is fuzzy. The mirror thesis
+survives *syntactically*; semantically, type-level functions carry a phase +
+termination constraint value-level ones don't. Full-B is sound given the
+invariant — not free.
+
+**Smallest first step (when building resumes):** add `Value::Type(types::Type)`;
+change the `Expr::Ascribe` eval arm so a bare type expression (`Point = (x: Int,
+y: Int)`) *evaluates* to `Value::Type(...)` instead of crashing on "unbound
+variable x". One variant, one arm, one test, zero changes to the 79. Immediately
+unblocks declaring `Ord`/`Point` in the tour. Full staged plan: KEYSTONE.md.
 
 ---
 
