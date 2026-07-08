@@ -71,6 +71,9 @@ echoed = id("al")
 // `Ord` is the dictionary's *type*; `int_ord` is an impl, registered by its
 // trailing ascription. `min(3, 5)` resolves that impl by the argument type and
 // threads it in, so `x |> lt(y)` dispatches through the dictionary — it runs.
+// (When `Ord` is a *declared* type the checker structurally verifies the impl
+// against it; undeclared, it stays gradual. A declaration can't be a runtime
+// statement until type expressions evaluate — the types-as-values keystone.)
 int_ord = (
   lt = (x: Int, y: Int) -> x < y: Bool,
   eq = (x: Int, y: Int) -> x == y: Bool

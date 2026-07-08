@@ -320,6 +320,37 @@ fn checker_labeled_type_no_collapse() {
 }
 
 #[test]
+fn checker_product_structural_identity() {
+    // Product-A4 — a declared product type resolves to its structure, so a
+    // Point value satisfies a Pair annotation with identical fields (nominal-by-
+    // name would reject). Registering product-type declarations, not just sums.
+    assert!(
+        check("Point = (x: Int, y: Int)\nPair = (x: Int, y: Int)\np: Point = (x = 1, y = 2)\nq: Pair = p").0
+    );
+    // distinct structure (extra field) is rejected against a declared product.
+    let (ok, _) = check("Point = (x: Int, y: Int)\nbad: Point = (x = 1, y = 2, z = 3)");
+    assert!(!ok);
+}
+
+#[test]
+fn checker_trait_is_declared_record_type() {
+    let ord = "Ord = (lt: (A, A) -> Bool, eq: (A, A) -> Bool)\n";
+    // a declared trait: an impl whose shape does not match is rejected (the
+    // dictionary must structurally satisfy the declared trait, with A := Int).
+    let wrong = format!("{ord}bad = (wrong = (x: Int) -> x: Int): Ord(Int)");
+    let (ok, err) = check(&wrong);
+    assert!(!ok && err.contains("does not satisfy trait"), "got: {err}");
+    // a correct impl passes.
+    let good = format!(
+        "{ord}int_ord = (lt = (x: Int, y: Int) -> x < y: Bool, eq = (x: Int, y: Int) -> x == y: Bool): Ord(Int)"
+    );
+    assert!(check(&good).0, "correct impl should check");
+    // an UNDECLARED trait stays gradual (cross-module / not-yet-declared) — no
+    // error, consistent with an unregistered constructor.
+    assert!(check("x = (lt = (a: Int, b: Int) -> a < b: Bool): Undeclared(Int)").0);
+}
+
+#[test]
 fn checker_function_types() {
     // a single-param lambda has a known function type; arg is checked
     let (ok, err) = check("inc = (n: Int) -> n + 1: Int\ninc(\"hi\")");

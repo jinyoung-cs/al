@@ -258,12 +258,12 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
         errors: Vec::new(),
     };
     checker.push_frame();
-    // Pre-pass, two sweeps: register every sum first (so a name resolves to its
-    // structure), *then* every impl — an impl's type argument (`Ord(Shape)`)
-    // must resolve `Shape` to its structure, which requires all sums already
-    // registered regardless of source order.
+    // Pre-pass, two sweeps: register every declared type first (so a name
+    // resolves to its structure), *then* every impl — an impl's type argument
+    // (`Ord(Shape)`) must resolve `Shape` to its structure, which requires all
+    // type declarations already registered regardless of source order.
     for stmt in stmts {
-        checker.register_sum(stmt);
+        checker.register_type_binding(stmt);
     }
     for stmt in stmts {
         checker.register_impl(stmt);
@@ -326,31 +326,53 @@ impl Checker {
     /// Record a `Name = A | B | ...` sum declaration: build its structural type
     /// `Sum[l: T | …]`, bind the name to that structure, and map each variant tag
     /// to the sum it belongs to. A variant declared in two sums is flagged.
-    fn register_sum(&mut self, stmt: &Expr) {
+    /// Register a PascalCase `Name = <type-expr>` binding into `declared_types`,
+    /// mapping the name to the *structure* it stands for. This covers both sum
+    /// declarations (`Result = ok: T | err: E`) and product/record type
+    /// declarations (`Ord = (lt: (A,A) -> Bool)`, `Point = (x: Int, y: Int)`) —
+    /// a name is a "trait" only by *use* (an impl ascription or bound), never by
+    /// its declaration shape, so there is no shape heuristic. Checker-only: the
+    /// runtime never sees this. A sum additionally maps each variant tag to its
+    /// sum, for constructor typing and the duplicate-constructor check.
+    fn register_type_binding(&mut self, stmt: &Expr) {
         let Expr::Bind(name, _, value) = stmt else {
             return;
         };
-        let Expr::Sum(variants) = value.as_ref() else {
+        if !name.starts_with(char::is_uppercase) {
             return;
-        };
-        let sum = self.sum_type(variants);
-        self.declared_types.insert(name.clone(), sum.clone());
-        for variant in variants {
-            match self.variant_of.get(&variant.tag) {
-                // Same structure (a re-declaration, or a structurally-identical
-                // sum) is fine — identity is structure. Only a tag shared by two
-                // *structurally distinct* sums is a genuine collision. Compared
-                // with `compatible` (set-based), not derived `==` (order-
-                // sensitive), so variant order doesn't spuriously clash.
-                Some(existing) if !compatible(existing, &sum) => self.error(format!(
-                    "constructor `{}` declared in two distinct sums",
-                    variant.tag
-                )),
-                Some(_) => {}
-                None => {
-                    self.variant_of.insert(variant.tag.clone(), sum.clone());
+        }
+        match value.as_ref() {
+            Expr::Sum(variants) => {
+                let sum = self.sum_type(variants);
+                self.declared_types.insert(name.clone(), sum.clone());
+                for variant in variants {
+                    match self.variant_of.get(&variant.tag) {
+                        // Same structure (re-declaration or a structurally-
+                        // identical sum) is fine — identity is structure. Only a
+                        // tag in two *distinct* sums is a genuine collision.
+                        // Compared with `compatible` (set-based), so variant order
+                        // never spuriously clashes.
+                        Some(existing) if !compatible(existing, &sum) => self.error(format!(
+                            "constructor `{}` declared in two distinct sums",
+                            variant.tag
+                        )),
+                        Some(_) => {}
+                        None => {
+                            self.variant_of.insert(variant.tag.clone(), sum.clone());
+                        }
+                    }
                 }
             }
+            // A product/record *type* expression (`(x: Int, y: Int)`) — register
+            // its structure so the name resolves structurally (fixes product-A4 on
+            // the checker side and lets impl ascriptions find a declared trait
+            // type). A *value* record (`(x = 1)`, fields carry `=`-labels) is a
+            // value binding, not a type declaration — skip it.
+            Expr::Record(fields) if fields.iter().all(|field| field.label.is_none()) => {
+                let ty = self.type_of_annotation(value);
+                self.declared_types.insert(name.clone(), ty);
+            }
+            _ => {}
         }
     }
 
@@ -388,14 +410,34 @@ impl Checker {
         let Expr::Bind(name, _, value) = stmt else {
             return;
         };
-        let Some((trait_name, type_name)) = impl_shape(value) else {
+        let Some((record, trait_name, type_name)) = impl_shape(value) else {
             return;
         };
-        // Resolve the impl's type argument to its structure — the key is
-        // structural (a name is a transparent alias), and both registration and
-        // `require_impls` resolve through the same `named_type`, so the canonical
-        // form matches on both sides (derived Eq/Hash on the declared structure).
         let ty = self.named_type(&type_name);
+        // Gradual: if the trait is a *declared* type, structurally check the impl
+        // against it (this closes the wrong-fields hole — an impl whose shape does
+        // not match the declared dictionary is rejected). If the trait is NOT
+        // declared here, stay gradual — consistent with an unregistered
+        // constructor, it may be a trait from another module the single-file
+        // checker can't see. (A typo'd undeclared name is therefore not caught —
+        // the same known gradual limitation as an undeclared constructor.)
+        if let Some(trait_ty) = self.declared_types.get(&trait_name).cloned() {
+            let impl_ty = self.infer(record);
+            let mut subst = Subst::new();
+            // Single-param trait: bind its (first) free variable to the impl
+            // target, then substitute before comparing. Annotation-based only —
+            // the value scope isn't populated in this pre-pass, so `infer` reads
+            // the impl record's own field ascriptions.
+            if let Some(param) = free_var(&trait_ty) {
+                subst.insert(param, ty.clone());
+            }
+            let expected = apply_subst(&trait_ty, &subst);
+            if !compatible(&expected, &impl_ty) {
+                self.error(format!(
+                    "impl `{name}` does not satisfy trait `{trait_name}({type_name})`: expected {expected}, found {impl_ty}"
+                ));
+            }
+        }
         let key = (trait_name.clone(), ty);
         if let Some(existing) = self.impls.get(&key) {
             self.error(format!(
@@ -439,7 +481,7 @@ impl Checker {
                 // block can't be registered (the impl set must be statically
                 // knowable), so reject it rather than silently ignore it.
                 if self.block_depth > 0
-                    && let Some((trait_name, type_name)) = impl_shape(value)
+                    && let Some((_, trait_name, type_name)) = impl_shape(value)
                 {
                     self.error(format!(
                         "impl `{trait_name}({type_name})` (binding `{name}`) must be a top-level item, not nested in a block"
@@ -910,11 +952,12 @@ fn type_arg_name(arg: &Expr) -> Option<String> {
 }
 
 /// If `value` is an impl — a *record* ascribed to a trait type `Trait(Type)`
-/// with a concrete type argument — return `(trait, type)`. Only a record value
-/// is an impl: `xs = [..]: List(Int)` ascribes a list, not a dictionary, so it
-/// is not registered. The trait/type are both PascalCase (an applied head with
-/// one concrete argument).
-fn impl_shape(value: &Expr) -> Option<(String, String)> {
+/// with a concrete type argument — return `(record, trait, type)`. Only a record
+/// value is an impl: `xs = [..]: List(Int)` ascribes a list, not a dictionary, so
+/// it is not registered. The trait/type are both PascalCase (an applied head with
+/// one concrete argument). The record is returned so the caller can structurally
+/// check it against the trait shape.
+fn impl_shape(value: &Expr) -> Option<(&Expr, String, String)> {
     let Expr::Ascribe(record, ty) = value else {
         return None;
     };
@@ -925,7 +968,22 @@ fn impl_shape(value: &Expr) -> Option<(String, String)> {
         return None;
     };
     match (head.as_ref(), type_arg_name(arg)) {
-        (Expr::Tag(trait_name), Some(type_name)) => Some((trait_name.clone(), type_name)),
+        (Expr::Tag(trait_name), Some(type_name)) => Some((record, trait_name.clone(), type_name)),
+        _ => None,
+    }
+}
+
+/// The first free type variable in a type, in a left-to-right walk — a trait's
+/// declared type parameter (`A` in `Ord = (lt: (A, A) -> Bool, …)`). Returns the
+/// name to bind to the impl's concrete target. (Single-parameter traits; a
+/// multi-parameter trait would need positional collection — deferred with the
+/// multi-arg impl-key work, see DECISIONS.md D3.)
+fn free_var(ty: &Type) -> Option<String> {
+    match ty {
+        Type::Var(name) => Some(name.clone()),
+        Type::List(inner) | Type::Labeled(_, inner) => free_var(inner),
+        Type::Fn(arg, ret) => free_var(arg).or_else(|| free_var(ret)),
+        Type::Product(members) | Type::Sum(members) => members.iter().find_map(free_var),
         _ => None,
     }
 }
