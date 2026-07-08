@@ -127,6 +127,22 @@ single-variant-sum commit failed this check and shipped A1–A3. Do not repeat i
 Grouped by the root they share. `[keystone]` items collapse into structural
 types and should be designed together, not patched piecemeal.
 
+**Shipped so far (all committed, both backends green):** Map; structural sums
+(lowercase labeled variants, match = handler record); single-variant sums;
+PascalCase generics with casing as an enforced tier law; `==`-on-functions is an
+explicit error; block-level impls agree across backends; float negation;
+`|>` pipe; `.` = elimination-only (UFCS removed); v0.4.0. Test suite ~74, both
+tree-walker and VM.
+
+**Decided-but-unbuilt (in docs, awaiting the keystone or a build turn):** the
+`@`/`&` generics+HKT model (above); `.()`/`.arm?` control flow, no `ret`/`try`
+keywords (Control flow section); labels-carry-meaning / structural identity /
+no-collapse (Keystone below).
+
+**Next real step:** the keystone. It unblocks `.Type`, `.arm?` raw-value exit,
+tail_tags, traits-as-record-types, and the al-in-al frontend. Design-before-code,
+with the author in the loop on the `Type`-representation change.
+
 ## Keystone: types are evaluated structural values
 
 The root of A1–A6. A type is not syntax the parser rewrites by LHS case; it is a
@@ -157,29 +173,59 @@ must be structurally checked against it. Today it is smuggled nominalism that
 value parameters are `(...)`; its implicit *type* parameters are the `&` clause.
 A type variable is a variable iff it is named in `&`; a bound is just a
 constrained declaration there. This makes genericity locally transparent and
-strict — a PascalCase name in type position that is neither a known type nor
-declared in `&` is an error, so a typo can never silently become a variable.
+strict — a PascalCase name in type position that is neither a known type nor a
+declared parameter is an error, so a typo can never silently become a variable.
 
+**The finalized model (design — the checker's current impl is the earlier
+free-PascalCase rule; this supersedes it):**
+
+Two orthogonal machineries, never overlapping (see docs/LADDER.md §6.5):
+- **combiners** build — `+ * ^` (values), `| , ->` (types);
+- **abstractors** parameterize — `@` introduces a parameter (a blank), `&`
+  constrains it.
+
+`@` is the ONE universal binder (a Π-type). It makes a blank; what fills the
+blank decides the power, by the blank's *kind*:
+- fills with a **type** → a generic (`@ A`)
+- fills with a **type function** → HKT (`@ F: (Type -> Type)`)
+- fills with a **value** → a dependent type (`@ n: Int`)
+
+So there is no fourth abstractor to need. al's *limit* is a checker DIAL — which
+kinds it accepts on an `@` param: accept `Type` → generics; also `Type -> Type`
+→ HKT; also values → dependent types. Move the dial without changing syntax.
+Current target: generics now, HKT soon, dependent later (maybe).
+
+**Surface (all three formers, one rule):**
 ```
-id  = (x: A) -> x: A & A                 // generic over A, unconstrained
-min = (x: A, y: A) -> ... : A & A: Ord   // generic over A, bounded
-map = (xs: List(A), f: (A) -> B) -> ... & A, B
+id     = (x: A) -> x: A @ A                  // generic value: @ params INFERRED
+min    = (x: A, y: A) -> ... : A @ A & A: Ord  // @ declares A; & constrains it
+Result = ok: T | err: E @ T @ E              // type function: @ params APPLIED
+Option = some: T | none @ T
 ```
+- `@` per param, trailing (one per line in real code; folds in an editor).
+- `&` = constraints, comma-separated (`,` = product of dictionaries — Curry-
+  Howard: conjunction IS product, so cardinality-honest). Multi-bound never
+  redeclares: `@ T & T: Foo, T: Bar` (declare once, constrain repeatedly).
+- **infer vs apply is decided by LHS casing** (the ∀-vs-constructor split):
+  lowercase LHS (value) → `@` params inferred (`id(5)`); PascalCase LHS (type)
+  → applied (`Result(Int, Str)`). One `@` mechanism, tier picks behavior.
+- application is uniform `f(x)`: `Result(Int, Str)`, `id(5)`, specialize
+  `id(5) @Int`. Type functions use NO `->` — body is a pure type expression;
+  `->` stays "function type" only.
 
-This SUPERSEDES the earlier "free PascalCase = variable" rule (which needed
-non-local knowledge). `<A>` / `Ord<Int>` were considered and are DEAD: under
-types-are-values `Foo < Int` is already a comparison, so `<>` is genuinely
-ambiguous and only works in languages that wall types off — the wall al rejects.
-Type *application* stays `Ord(Int)` (it is ordinary application).
+DEAD alternatives, for the record: `<A>`/`Ord<Int>` (under types-are-values
+`Foo < Int` is already a comparison, so `<>` is ambiguous — only works behind a
+type/value wall al rejects); lowercase generics (a type var is a type → must be
+PascalCase; lowercase-in-type-position is now a strict error); the `'A` sigil
+(ML-borrowed, rejected); a type-lambda `Result = (T,E) -> body` (`->` double-duty
+with function-type). A `@`-declared var SHADOWS an outer concrete type of the
+same name — allowed (local binding shadows, no special case), lint-discouraged.
 
-A `&`-declared variable **shadows** an outer concrete type of the same name —
-allowed by the language (a local type-param binding shadows like any local
-binding, no special case), discouraged by the linter (don't shadow a real type).
-
-`Result = ok: T | err: E` (a sum *declaration*) needs no `&` — its variables are
-introduced by the declaration itself, the LHS being the binding site. `&` is for
-*function* type-parameters. (Confirm: is that asymmetry right, or should sum
-decls also list their vars? — the one open sub-question.)
+**Section separator for `@`…&…`:** trailing per-line prefixes (`@ A`, `& A:
+Ord`) — each line self-labels, so no divider glyph (`;`/`~`/`|-`) is needed.
+`;` was floated and rejected (it is the statement separator). NOTE: the shipped
+checker does NOT yet implement `@`; it uses the free-PascalCase rule from the
+committed generics work. Building `@`/`&` is future, tied to the keystone.
 
 - [ ] **[keystone] `=` is uniform.** `Name = expr` evaluates `expr` and binds
   `Name`, regardless of `Name`'s case. Kill the parse-time `single_variant_decl`
@@ -205,15 +251,19 @@ decls also list their vars? — the one open sub-question.)
 Recorded in CONCEPTS/FEATURES. Build alongside the keystone — the `.Type` and
 set-semantics pieces *are* the structural model.
 
-- [ ] **`.` = universal elimination only.** Project product member or match sum
-  via inline handler record; never resolve a name in outer scope; missing
-  selector is a hard error. Removes the Record-blocks-UFCS asymmetry (B1).
-- [ ] **Drop positional `.0`.** Position is not a set property.
-- [ ] **`.Type` projection** for unlabeled members; an unlabeled product may not
-  repeat a type (`(Int, Int)` illegal — no unique selector).
-- [x] **`|>` pipe** for UFCS. `x |> f ≡ f(x)`; `x |> f(args) ≡ f(x, args)`. DONE
-  — lexed as one token, desugars to a plain forward `Apply` (no `.` coupling),
-  both backends, tree-sitter + ligature. The one admitted non-derived convenience.
+- [x] **`|>` pipe** for reverse-application. `x |> f ≡ f(x)`; `x |> f(args) ≡
+  f(x, args)`. DONE — one token, desugars to a plain forward `Apply` (no `.`
+  coupling), both backends, tree-sitter + ligature. The one admitted non-derived
+  convenience.
+- [x] **`.` = elimination only, UFCS removed.** DONE — `.` projects a record
+  member/index, resolves a module child, or matches a sum via `.(handlers)`; a
+  `.`-call on a non-record is a hard error → use `|>`. std/tour/tests all pipe;
+  checker treats applying-a-record as gradual match. Resolves the `.`-overload
+  and Record-blocks-UFCS findings.
+- [ ] **Drop positional `.0` → `.Type`.** STILL DESIGN (waits on structural
+  types). `.0` currently works for records; replace with by-type `.Type` and
+  forbid duplicate-typed unlabeled products (`(Int, Int)` illegal — no unique
+  selector), which also makes products genuine duplicate-free sets.
 
 ## Side-effect scoping (Class D — global `Ctx` state leaks past scope)
 
@@ -252,12 +302,41 @@ Some of these tangle with sum identity (keystone); note which.
 - [ ] **`Char` = `Str`** — `kind("x")` says `Char` but the checker folds Char
   into Str. Align (cheap) or make Char real.
 
-## Keyword aversion (author flagged, deferred)
+## Control flow — largely DESIGNED this session (not built), no keywords
 
-- [ ] **Reconsider `if / else / is / ret / try` as keywords.** Author dislikes
-  keywords in general; whether control flow can be glyphs or ordinary functions
-  is an open thread. `unless` already shows control flow needs no keyword. Not
-  yet decided — do not act without the author.
+The endpoint: **two eliminators, zero control keywords.** Adversarially
+stress-tested (a bera panel refuted the naive version; this is what survived).
+
+- **`.()` = total elimination.** Apply a handler record to a sum — subsumes
+  `if`/`is`/`match`. Bool is just `true | false`, so `cond.(true = _ -> a, false
+  = _ -> b)` is an ordinary conditional. (Nullary handlers still write `= _ ->`;
+  dropping that to bare `true -> a` is an open ergonomic — the surveyed tradition
+  (Haskell/Roc/Koka) makes arm syntax `pattern -> body` to avoid the wart.)
+- **`.arm?` = propagating elimination.** `x.ok?` keeps the `ok` arm and
+  **early-returns every other variant** to the enclosing function. Subsumes
+  `try` + error/option propagation + guard-style early-exit, in ONE rule. Name
+  the SUCCESS arm; failure = "not that arm" exits. Reads: `("5" |> parse).ok? +
+  5`. General early-return is `when(cond, val).miss?` where `when` is a plain
+  function returning a `hit | miss` sum — so raw-value early-exit needs no
+  keyword either. **No `ret` keyword** (author decided). `?` is NOT `.()` — it is
+  a distinct eliminator (different exit target); the two never merge (that would
+  be a homonym).
+- **`if` — deferred, not killed.** Author said "can't right this minute." The
+  survey verdict: `if` as *sugar that desugars to `.()`* is the clean move
+  (Haskell §3.6 literally specifies it so; Roc/Koka/PureScript too). Not a
+  keyword-primitive (OCaml/Elm's mistake = two eliminators). When revisited: `if`
+  is a parse-time rewrite to `.()`, or dropped for nested `.()`.
+- **No `ret`/`try`/`match` keywords** in the endpoint — all subsumed by `.()` /
+  `.arm?`. `is` folds into `.()` too.
+- Full survey + reasoning: the `pure-lang-conditional-survey` and
+  `al-control-flow-derivation-stress` workflow outputs (this session).
+
+The load-bearing OPEN dependency: `.arm?` returning a raw value (e.g. `max`
+early-exiting with an `Int`) needs a **one-variant sum to collapse to its
+payload** — which CONTRADICTS the decided "labels carry meaning, no collapse."
+So raw-value `?`-exit only works if the value is wrapped in a real sum. This is
+settled by the labels-carry-meaning decision: `?` composes cleanly for genuine
+sums (Result/Option), and raw early-exit uses the `when(...).miss?` wrap.
 
 ## Practical gaps & features
 
