@@ -7,11 +7,14 @@ should flag violations; the parser accepts them regardless.
 
 - Values and constructors: `snake_case`. Types: `PascalCase`.
 - A variant label is a constructor — it is a value, so it is lowercase:
-  `Result = ok: t | err: e`, `Bool = true | false`. PascalCase names (`Int`,
-  `Shape`) are types (and sum-type names).
-- A single variant needs no `|`, dual to a one-field product: `Id = wrap: Int`.
-  The PascalCase LHS marks a type declaration, so the case law decides — a
-  lowercase `y = wrap: Int` of the same shape is a value ascription.
+  `Result = ok: T | err: E`, `Bool = true | false`. PascalCase names (`Int`,
+  `Shape`, the payload variables `T`/`E`) are types (and sum-type names).
+- **Sum-ness lives in the RHS `|`, never in the binder's case.** `=` means "has
+  value" uniformly — a PascalCase LHS does not reinterpret its RHS. A one-variant
+  sum therefore has no literal (nothing for `|` to separate); use a two-plus-
+  variant sum, or a one-field product brand `Id = (wrap: Int)` for a nominal
+  wrapper. (The one-variant sum literal returns for free once types are evaluated
+  values. See DECISIONS.md D2.)
 
 ## Type annotations on bound functions
 
@@ -24,7 +27,7 @@ should flag violations; the parser accepts them regardless.
   The return type ascribes the body (trailing `: Type`). For a block body it
   trails the closing brace: `(n: Int) -> { ... }: Ret` — fold the body and it
   reads like a prototype.
-- **Anonymous lambdas annotate nothing** — `xs.map((x) -> x * 2)`. Their types
+- **Anonymous lambdas annotate nothing** — `xs |> map((x) -> x * 2)`. Their types
   are obvious from context (Rust closures vs `fn` items).
 - **A handler record is not a function** — `area = (circle = r -> …, square = s -> …)`
   has no param list, takes no annotation.
@@ -51,16 +54,19 @@ should flag violations; the parser accepts them regardless.
   trap — it parses as `f(g)(x)` (two applications), *not* `f(g(x))`. Write
   `f(g(x))` for the inner application.
 
-## Method style (the `.` pipe)
+## Method style (the `|>` pipe)
 
-- **Prefer `recv.fn(args)` over `fn(recv, args)`** for functions whose first
-  argument is the "subject". `xs.map(f)`, `xs.fold(0, add)`, `s.size`,
-  `xs.first`. `recv.fn(args)` desugars to `fn(recv, args)` (UFCS); chains read
-  left-to-right: `nums.filter(even).map(double).sum_list`.
+- **Prefer `recv |> fn(args)` over `fn(recv, args)`** for functions whose first
+  argument is the "subject". `xs |> map(f)`, `xs |> fold(0, add)`, `xs |> size`,
+  `xs |> first`. `x |> f` is `f(x)`; `x |> f(args)` prepends: `f(x, args)`. Chains
+  read left-to-right: `nums |> filter(even) |> map(double) |> sum_list`.
 - **Library functions take their subject first** so they pipe: `map = (xs, f)`,
   `take = (xs, n)`, not the other way round.
-- `recv.fn` with no args is reverse-apply `fn(recv)` (e.g. `xs.reverse`). On a
-  record it is field projection; on a module it is member access.
+- **`.` is elimination only, never reverse-apply.** `recv.field` projects a
+  product member, `recv.child` resolves a module member, `recv.(handlers)` matches
+  a sum. A `.`-call on a non-projectable value is an error directing you to `|>`.
+  (UFCS was removed — `.` and `|>` share no machinery: `.` reads *into* a value's
+  structure, `|>` feeds it *outward* as an argument.)
 
 ## Control flow — keywords, not glyphs
 
@@ -80,7 +86,7 @@ should flag violations; the parser accepts them regardless.
 - **`try expr`** unwraps a sum's head, or early-exits on its *tail* (last-
   declared) variant — the Result/Option propagation form. Composes inline:
   `(try parse(s)) + 1`. Tail is positional, not name-based, so declare variants
-  head-first, failure-last (`ok: t | err: e`) — the names are convention.
+  head-first, failure-last (`ok: T | err: E`) — the names are convention.
 
 ## Closing brackets
 

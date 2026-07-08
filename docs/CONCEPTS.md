@@ -25,8 +25,11 @@ type (`x: A`) mints a *fresh* type, so `x: Int` and `y: Int` are distinct
 members and the set stays legal. Set uniqueness gives two rules free: `Int, Int`
 is illegal (duplicate) and `x: Int` can't repeat.
 
-A brand is a **one-way subtype**: `x: Int` is-a `Int` (read its value), but an
-`Int` is not an `x: Int` (you must apply the label to brand it).
+A labeled type `x: Int` is a **distinct type, isomorphic to `Int`, with NO
+subtyping** — the label is part of the structure, so `x: Int ≠ Int`, and the `Int`
+comes out only by *explicit projection* (`.x`), never by implicit coercion.
+(al's backbone is Fω, which has no subtyping; a coercion would be an undeclared
+departure from it. See DECISIONS.md D1.)
 
 (In a record *value* the fields use `=` — `(x = 1, y = 2)`; the type of that
 record is `(x: Int, y: Int)`. `:` ascribes a type, `=` fills a value.)

@@ -49,10 +49,10 @@ Built, the binary is `alda`: `alda run`, `alda check`, `alda repl`.
 add = (a: Int, b: Int) -> a + b: Int   // params annotated, body ascribed
 point = (x = 3, y = 4)                  // a record: fields use =
 inc = (n: Int) -> n + 1: Int
-twelve = 10.inc.inc                     // the `.` pipe: recv.fn is fn(recv)
+twelve = 10 |> inc |> inc               // the `|>` pipe: x |> f is f(x)
 Shape = circle: Int | square: Int       // sum: lowercase variant labels
 area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // handler record
-round_area = circle(5).area             // construct then dispatch
+round_area = circle(5) |> area          // construct then dispatch (pipe)
 id = (x: A) -> x: A                     // a generic: free PascalCase `A` is a type variable
 ```
 
@@ -63,8 +63,9 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
 ## What works
 
 - **Values:** integer + float arithmetic (`+ - * / % ^`), comparison (`== < >`),
-  unary minus, records and projection, lambdas and application, the `.` pipe
-  (UFCS), blocks, recursion, lists, string/list concatenation.
+  unary minus, records and `.` projection, lambdas and application, the `|>` pipe
+  (reverse application), `.`-elimination (project / match / module), blocks,
+  recursion, lists, string/list concatenation.
 - **Control flow (keywords):** `if`/`else if`/`else` (an expression), `is`
   pattern matching (`if x is some(v) { … }`), `ret` for flat early-exit, `try`
   for unwrap-or-propagate over a sum's tail variant.
@@ -74,11 +75,12 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
 - **Traits:** a trait is a record-of-functions; an impl is registered by a
   trailing ascription (`int_ord = (…): Ord(Int)`); a bound (`& a: Ord`) resolves
   the dictionary by the argument's type at the call and **runs** — `min(3, 5)`.
-- **Types (ALDA, `alda check`):** a gradual checker. Type variables with
-  per-call-site unification, generic containers (`List(a)`), function-type
-  parameter annotations (`(a) -> b`), trait bounds with impl coherence, `try`
-  payload inference. Every bound function must annotate its parameters and
-  return type — al is a dictator on style (the whole shipped corpus passes).
+- **Types (ALDA, `alda check`):** a gradual, *structural* checker. Type variables
+  with per-call-site unification, generic containers (`List(A)`), function-type
+  parameter annotations (`(A) -> B`), trait bounds with impl coherence, `try`
+  payload inference. Type identity is structural — `Point = (x: Int, y: Int)` and
+  `Pair = (x: Int, y: Int)` are the same type. Every bound function must annotate
+  its parameters and return type — al is a dictator on style (the corpus passes).
 - **Capture groups:** `[a, b](…) -> …` lists what a closure closes over —
   unifying explicit capture, effects-as-captured-capabilities, and lazy thunks.
 - **Two backends:** a tree-walker (default) and a bytecode VM (`ALDA_VM=1`) at

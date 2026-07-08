@@ -239,7 +239,7 @@ int_ord = (                              // an impl: a value of type Ord(Int)
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)                              // trailing ascription REGISTERS it
 
-min = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord
+min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord
 min(3, 5)   // never `min(int_ord, 3, 5)` — the impl is found and threaded
 ```
 
@@ -431,8 +431,8 @@ because eager evaluation already orders the effects.
 - **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
   `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
   needed — they are plain natives.
-- **Typed sum payloads (DONE).** `Result = ok: t | err: e`; `try` infers the
-  unwrapped head-payload type. The *parameterized* form `Result(t, e) = …` (an
+- **Typed sum payloads (DONE).** `Result = ok: T | err: E`; `try` infers the
+  unwrapped head-payload type. The *parameterized* form `Result(T, E) = …` (an
   LHS type-function) is still future.
 - Still wanted: stdin/`write_file`, string interpolation, int↔float conversion.
 - `.=` mutation (`x .= increment`) — the `op=` rule applied to `.`.
