@@ -34,8 +34,8 @@
 ; distinctly from value math, reinforcing the symbol layer
 ["->" "|" ":" "&"] @keyword
 [","] @punctuation.delimiter
-; binding + projection
-["=" "."] @operator
+; binding, projection, pipe
+["=" "." "|>"] @operator
 
 ; ── three bracket families, visibly distinct ─────────────────────────
 ; `()` grouping/products, `[]` lists + capture groups, `{}` blocks

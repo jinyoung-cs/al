@@ -153,11 +153,33 @@ binding (`Ord = (lt: (A,A) -> Bool, eq: (A,A) -> Bool)`) and the impl ascription
 must be structurally checked against it. Today it is smuggled nominalism that
 "works" by checking nothing. Tied to the Fω-honesty item.
 
-**OPEN — generic readability.** `id = (x: A) -> x: A`: is `A` a fresh variable or
-a type declared elsewhere? Not decidable locally (free = variable, bound =
-concrete needs non-local knowledge). Inherent to sharing the type tier. Two
-non-reversing fixes: (a) single-use lint (a real variable recurs; a one-off is a
-typo), or (b) adopt a sigil (`'A`) for lexical transparency. Values fork, unsettled.
+**DECIDED — the `&` clause declares every type variable.** A function's explicit
+value parameters are `(...)`; its implicit *type* parameters are the `&` clause.
+A type variable is a variable iff it is named in `&`; a bound is just a
+constrained declaration there. This makes genericity locally transparent and
+strict — a PascalCase name in type position that is neither a known type nor
+declared in `&` is an error, so a typo can never silently become a variable.
+
+```
+id  = (x: A) -> x: A & A                 // generic over A, unconstrained
+min = (x: A, y: A) -> ... : A & A: Ord   // generic over A, bounded
+map = (xs: List(A), f: (A) -> B) -> ... & A, B
+```
+
+This SUPERSEDES the earlier "free PascalCase = variable" rule (which needed
+non-local knowledge). `<A>` / `Ord<Int>` were considered and are DEAD: under
+types-are-values `Foo < Int` is already a comparison, so `<>` is genuinely
+ambiguous and only works in languages that wall types off — the wall al rejects.
+Type *application* stays `Ord(Int)` (it is ordinary application).
+
+A `&`-declared variable **shadows** an outer concrete type of the same name —
+allowed by the language (a local type-param binding shadows like any local
+binding, no special case), discouraged by the linter (don't shadow a real type).
+
+`Result = ok: T | err: E` (a sum *declaration*) needs no `&` — its variables are
+introduced by the declaration itself, the LHS being the binding site. `&` is for
+*function* type-parameters. (Confirm: is that asymmetry right, or should sum
+decls also list their vars? — the one open sub-question.)
 
 - [ ] **[keystone] `=` is uniform.** `Name = expr` evaluates `expr` and binds
   `Name`, regardless of `Name`'s case. Kill the parse-time `single_variant_decl`
@@ -189,9 +211,9 @@ set-semantics pieces *are* the structural model.
 - [ ] **Drop positional `.0`.** Position is not a set property.
 - [ ] **`.Type` projection** for unlabeled members; an unlabeled product may not
   repeat a type (`(Int, Int)` illegal — no unique selector).
-- [ ] **`|>` pipe** for UFCS. `x |> f ≡ f(x)`. The one admitted non-derived
-  convenience. Glyph chosen: `|>` (recognition + unambiguous lex). Discriminator:
-  inline handler record after `.` = elimination; a named function = `|>`.
+- [x] **`|>` pipe** for UFCS. `x |> f ≡ f(x)`; `x |> f(args) ≡ f(x, args)`. DONE
+  — lexed as one token, desugars to a plain forward `Apply` (no `.` coupling),
+  both backends, tree-sitter + ligature. The one admitted non-derived convenience.
 
 ## Side-effect scoping (Class D — global `Ctx` state leaks past scope)
 

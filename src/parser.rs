@@ -1,6 +1,7 @@
 //! Recursive-descent parser. Precedence, loosest → tightest:
-//! binding `=`  <  trait bound `&`  <  `,` (record / fields)  <  `== < >`
-//! <  `+ -`  <  `* /`  <  `^`  <  application & `.`  <  atom.
+//! binding `=`  <  trait bound `&`  <  `:` (ascription)  <  `|>` (pipe)
+//! <  `,` (record / fields)  <  `== < >`  <  `+ -`  <  `* /`  <  `^`
+//! <  application & `.`  <  atom.
 //!
 //! Type annotations after `:` are kept (the checker reads them); a parameter
 //! may be `ident: Type`, a destructured product `(a, b: T) -> …`, or carry an
@@ -414,7 +415,7 @@ impl Parser {
     /// `:` means "has type" uniformly. A lone `x : Int` (no value side, e.g. a
     /// record-type field) parses as ascribing the var to its type.
     fn ascribe(&mut self) -> anyhow::Result<Expr> {
-        let value = self.compare()?;
+        let value = self.pipe()?;
         if self.eat(&Tok::Colon) {
             // The type may be a function type (`(Int) -> Int`) — a function that
             // returns a function needs this. `type_ann` parses the arrow; a
@@ -424,6 +425,49 @@ impl Parser {
             return Ok(Expr::Ascribe(Box::new(value), Box::new(ty)));
         }
         Ok(value)
+    }
+
+    /// `recv |> f(args)` — the pipe: reverse application, `f(recv, args)` (recv
+    /// prepended as the first argument). Left-associative and looser than every
+    /// value operator, so a whole expression pipes as one argument (`a + b |> f`
+    /// is `f(a + b)`); a bare `recv |> f` is `f(recv)`. Desugars to a plain
+    /// forward `Apply` — it is *not* `.` (elimination reads a value's own
+    /// structure; the pipe feeds it outward), so it shares no machinery with it.
+    fn pipe(&mut self) -> anyhow::Result<Expr> {
+        let mut lhs = self.compare()?;
+        while self.eat(&Tok::PipeGt) {
+            lhs = match self.compare()? {
+                // `recv |> f(args)` → `f(recv, args)`: prepend recv into the call.
+                Expr::Apply(callee, arg) => {
+                    let args = match *arg {
+                        Expr::Record(mut fields) => {
+                            fields.insert(
+                                0,
+                                Field {
+                                    label: None,
+                                    value: lhs,
+                                },
+                            );
+                            Expr::Record(fields)
+                        }
+                        other => Expr::Record(vec![
+                            Field {
+                                label: None,
+                                value: lhs,
+                            },
+                            Field {
+                                label: None,
+                                value: other,
+                            },
+                        ]),
+                    };
+                    Expr::Apply(callee, Box::new(args))
+                }
+                // `recv |> f` → `f(recv)`.
+                bare => Expr::Apply(Box::new(bare), Box::new(lhs)),
+            };
+        }
+        Ok(lhs)
     }
 
     fn compare(&mut self) -> anyhow::Result<Expr> {

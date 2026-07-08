@@ -469,6 +469,20 @@ fn reverse_apply_pipe() {
 }
 
 #[test]
+fn pipe_operator() {
+    // `x |> f` is `f(x)`; `x |> f(args)` prepends x as the first argument.
+    assert_eq!(run("inc = n -> n + 1\n5 |> inc"), "6");
+    assert_eq!(run("inc = n -> n + 1\n(5 |> inc) == inc(5)"), "true");
+    assert_eq!(run("[1, 2, 3] |> map((n) -> n * n)"), "[1, 4, 9]");
+    // chains read left-to-right; the pipe is looser than arithmetic
+    assert_eq!(
+        run("[1, 2, 3, 4] |> filter((n) -> n % 2 == 0) |> map((n) -> n * 10)"),
+        "[20, 40]"
+    );
+    assert_eq!(run("inc = n -> n + 1\n2 + 3 |> inc"), "6");
+}
+
+#[test]
 fn sum_match() {
     let decl = "Shape = circle: Int | square: Int\narea = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)\n";
     assert_eq!(run(&format!("{decl}circle(5).area")), "75");

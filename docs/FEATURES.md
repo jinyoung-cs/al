@@ -412,18 +412,24 @@ because eager evaluation already orders the effects.
 
 - **Floats (DONE).** `3.14` literals — the lexer resolves the `.` overload at
   lex time (digit-dot-digit is a decimal; otherwise `.` is elimination).
-- **`.` = universal elimination; pipe splits off to `|>` (DESIGN, not built).**
-  `.` is one op — eliminate the left by the right, per the left's exponent law:
-  project a product member (`r.label` / `r.Type`; a module is a product of
-  children) or match a sum against an *inline* handler record (`s.(a = …, b =
-  …)`). `.` never resolves a name in outer scope, so a missing selector is a
-  hard error — no UFCS fall-through. UFCS/piping moves to `|>` (`x |> f` ≡
-  `f(x)`), the one admitted non-derived convenience (left-to-right reading).
-  Consequences: drop positional `.0` (position isn't a set property); an
-  unlabeled product may not repeat a type (`(Int, Int)` illegal — no unique
-  `.Type` selector), which also makes products genuine duplicate-free sets.
-  Subsumes the audit's `.`-overload, Record-blocks-UFCS, and ordered-vs-set
-  product findings. Build alongside structural types.
+- **Pipe `|>` (DONE).** `x |> f` ≡ `f(x)`; `x |> f(args)` ≡ `f(x, args)` (the
+  piped value is prepended as the first argument). Left-associative, looser than
+  every value operator, so a whole expression pipes as one argument. Desugars at
+  parse time to a plain forward `Apply` — it shares no machinery with `.` (the
+  pipe feeds a value *outward*; elimination reads a value's own structure), so it
+  is future-proof against the `.`-purity change below. The one admitted
+  non-derived convenience (left-to-right reading).
+- **`.` = universal elimination (DESIGN, not built).** `.` is one op — eliminate
+  the left by the right, per the left's exponent law: project a product member
+  (`r.label` / `r.Type`; a module is a product of children) or match a sum
+  against an *inline* handler record (`s.(a = …, b = …)`). `.` never resolves a
+  name in outer scope, so a missing selector is a hard error — no UFCS
+  fall-through (that role now belongs to `|>`, above). Consequences: drop
+  positional `.0` (position isn't a set property); an unlabeled product may not
+  repeat a type (`(Int, Int)` illegal — no unique `.Type` selector), which also
+  makes products genuine duplicate-free sets. Subsumes the audit's `.`-overload,
+  Record-blocks-UFCS, and ordered-vs-set product findings. Build alongside
+  structural types.
 - **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
   `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
   needed — they are plain natives.

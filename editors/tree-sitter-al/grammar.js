@@ -12,8 +12,8 @@
 // them between elements inside brackets.
 //
 // Precedence (loosest → tightest), matching parser.rs:
-//   binding `=`  <  `&` (bounds)  <  `:` (ascription)  <  `|` (sum)
-//   <  `,` (record)  <  `== < >`  <  `+ -`  <  `* / %`
+//   binding `=`  <  `&` (bounds)  <  `:` (ascription)  <  `|>` (pipe)
+//   <  `|` (sum)  <  `,` (record)  <  `== < >`  <  `+ -`  <  `* / %`
 //   <  `^`  <  unary `-`  <  application & `.`  <  atom
 
 module.exports = grammar({
@@ -81,6 +81,7 @@ module.exports = grammar({
 
     _expr: $ => choice(
       $.ascribe_expr,
+      $.pipe_expr,
       $.sum_type_expr,
       $.binary_expr,
       $.unary_expr,
@@ -95,6 +96,9 @@ module.exports = grammar({
 
     // `value : Type` — trailing ascription. Loosest expression form.
     ascribe_expr: $ => prec.left(1, seq(field('value', $._expr), ':', field('type', $._type))),
+
+    // `recv |> f` — reverse application, looser than every value operator.
+    pipe_expr: $ => prec.left(2, seq(field('left', $._expr), '|>', field('right', $._expr))),
 
     sum_type_expr: $ => prec.left(4, seq($._expr, '|', $._expr)),
 
