@@ -133,6 +133,32 @@ The root of A1–A6. A type is not syntax the parser rewrites by LHS case; it is
 value you evaluate, whose identity is its structure. Designing this dissolves the
 whole A-cluster at once. **Design before code.**
 
+**DECIDED — labels carry meaning, structurally.** `celsius: Int`, `fahrenheit:
+Int`, and `Int` are three *distinct* types (the label is part of the structure).
+But identity is the structure, not the declaration site: `celsius: Int` written
+in any project is the *same type* as `celsius: Int` in any other — no nominal,
+no generativity. Consequences, all accepted: (1) a one-variant sum does NOT
+collapse to its payload (`hit: Int ≠ Int`); (2) `?`-early-exit works for genuine
+sums (Result/Option) but a raw value must be wrapped in a sum to early-exit —
+there is no bare `"zero"?`; (3) getting the payload out is explicit projection
+(`x.celsius`), not coercion. This is fully structural — the same rule record
+fields already obey — and it is NOT subtyping (no auto-coercion `celsius <: Int`)
+and NOT nominal (no per-site identity).
+
+**OPEN — traits are unchecked string labels (real coherence hole).** `Ord` in
+`(...): Ord(Int)` is defined *nowhere*; the ascription conjures a trait from the
+name. A typo (`Odr(Int)`) checks clean; an impl with wrong fields checks clean —
+nothing is verified. A trait is a record *type*, so `Ord` must be a declared
+binding (`Ord = (lt: (A,A) -> Bool, eq: (A,A) -> Bool)`) and the impl ascription
+must be structurally checked against it. Today it is smuggled nominalism that
+"works" by checking nothing. Tied to the Fω-honesty item.
+
+**OPEN — generic readability.** `id = (x: A) -> x: A`: is `A` a fresh variable or
+a type declared elsewhere? Not decidable locally (free = variable, bound =
+concrete needs non-local knowledge). Inherent to sharing the type tier. Two
+non-reversing fixes: (a) single-use lint (a real variable recurs; a one-off is a
+typo), or (b) adopt a sigil (`'A`) for lexical transparency. Values fork, unsettled.
+
 - [ ] **[keystone] `=` is uniform.** `Name = expr` evaluates `expr` and binds
   `Name`, regardless of `Name`'s case. Kill the parse-time `single_variant_decl`
   reinterpretation. A sum declaration must be *an evaluated value*, not a
