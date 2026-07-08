@@ -451,3 +451,47 @@ Keep the impl check annotation-based. Runtime untouched, keystone-free.
 single-unification-overwrite latent deficiency (a var appearing in multiple fields
 with conflicting concrete types — the later `unify` write silently wins; fine for
 `Ord`, noted for the future).
+
+---
+
+## R1 — adversarial correctness review of the structural rewrite
+
+After the structural `Type` rewrite passed 79 self-written tests, an adversarial
+review (3 hunting lenses over compatibility / registration / annotation, each
+finding independently verified by reading the code + running it) found **8 real
+defects the happy-path tests missed**. Recorded for audit; all dispositioned.
+
+Fixed (regressions the rewrite introduced):
+1. **`sum_compatible` accepted distinct multisets** (`a|a|b ≡ a|b|b`) — a one-
+   directional existential, not a bijection. Now consumes each match once.
+   *Soundness.*
+2. **`product_compatible` stripped labels on mixed pairing** — a labeled
+   `(x:Int,y:Str)` matched positional `(Int,Str)`, violating D1. Mixed
+   labeled/positional now incompatible. *Soundness.*
+3. **impl key order-sensitive** — derived `Hash`/`Eq` on `Product` is positional
+   but `compatible` is set-based, so a reordered labeled product missed its impl.
+   `canonicalize` (sort labeled members) at both key sites. *Correctness.*
+4. **`free_var` bound only the first trait variable** — others stayed gradual,
+   silently accepting a mismatched later field. `free_vars` binds all.
+   *Correctness.*
+5. **`Dot` on a single-field record failed** — `product()` normalizes to a bare
+   `Labeled`, which the `Dot` arm didn't accept. Now treats it as a one-member
+   product. *Correctness.*
+6. **`if…is` bound the payload as `Unknown`** (pre-existing, not a regression) —
+   now binds the variant's declared payload type via `variant_payload`. A bonus
+   the structural rewrite unlocked. *Correctness.*
+
+Dispositioned as keystone-gated (not fixed — would require the value-repr change):
+7. **Forward-ref to a bare type ALIAS** (`A = foo: B`, `B = Int`) leaves `B` a
+   gradual `Var`. A bare-name-RHS binding isn't registered as a type alias —
+   whether `B = Int` is an alias or a value binding is the types-as-values
+   question. Gradual, not wrong. See KEYSTONE.md.
+
+Refuted (1): a suspected `try`-uses-`first()` checker/runtime disagreement — the
+checker's `first()` (head = first-declared) actually *matches* the runtime, which
+also keys on declaration order. It is the known tail-by-position footgun, not a
+checker bug.
+
+**Lesson (durable):** green self-written tests are not correctness. An adversarial
+read found soundness holes (#1, #2) in a change that looked clean. The review is
+not optional polish — it is where the real bugs surfaced.
