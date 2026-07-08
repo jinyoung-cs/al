@@ -7,6 +7,38 @@ Written so the decisions can be audited by *why*, not just *what*. The method is
 APPROACH.md's: derive from axioms first, cut a hole only when forced, and treat
 my own conclusion as a suspect until independent agents fail to refute it.
 
+## At-a-glance (what this branch did, for the author's return)
+
+**Shipped, both backends green, 79 tests, clippy/fmt clean:**
+- **A1 fixed** — killed `single_variant_decl`; `=` is case-uniform (`n=42; Bar=n`
+  binds 42, no longer drops it). [D2]
+- **A4 fixed** — nominal `Type::Named`-by-string replaced with a structural core
+  (`Labeled`/`Product`/`Sum`); `Point ≡ Pair` by structure, for *both* sums and
+  product brands. [D-repr, D3]
+- **Bool dissolved** into `true|false` — one identity model (forced: the prelude
+  declares it, so name-vs-primitive were two models of one type).
+- **Traits are declared, structurally-checked record types** — the wrong-fields
+  hole closed (an impl must match its declared trait); undeclared stays gradual.
+  [D3]
+- **6 soundness/correctness bugs** an adversarial review found (multiset sum,
+  mixed-label product, impl-key order, multi-var traits, single-field projection,
+  `if…is` payload typing) — fixed with regression tests. [R1]
+- **`kind()` no longer invents a `Char` type.**
+
+**Design settled + adversarially refuted (in this log):** D1 (labeled types:
+distinct, iso, no subtyping), D-repr (the structural enum), D2 (no one-variant
+literal), D3 (usage-driven traits). Each survived a refutation panel; where my
+*reasoning* was unsound (D1's cardinality step) or my *proposal* was throwaway
+(D2 leading-`|`, D3 shape-recognition), it is recorded as corrected.
+
+**Deliberately NOT done — the author's call (see KEYSTONE.md):** the types-as-
+evaluated-values change (a type expression evaluates to a type-value; runtime
+sums gain structural identity). It is the one remaining root that A2, A3,
+`tail_tags` pollution, the forward-ref alias gap, `.Type`, and the one-variant
+literal all collapse into — a value-representation change across parser+eval+vm.
+Every keystone-*independent* step up to that boundary is done; the keystone
+itself waits for you. KEYSTONE.md is the staged design brief.
+
 ---
 
 ## D1 — What is a labeled type `l: T`? (the keystone-under-the-keystone)
