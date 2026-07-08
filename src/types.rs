@@ -448,6 +448,21 @@ impl Checker {
         self.variant_of.get(tag).cloned().unwrap_or(Type::Unknown)
     }
 
+    /// The declared payload type of a variant `tag` — the `T` in its `tag: T`
+    /// within the owning sum. Unknown when the sum or the variant is unknown.
+    fn variant_payload(&self, tag: &str) -> Type {
+        let Some(Type::Sum(variants)) = self.variant_of.get(tag) else {
+            return Type::Unknown;
+        };
+        variants
+            .iter()
+            .find_map(|variant| match variant {
+                Type::Labeled(Some(name), payload) if name == tag => Some((**payload).clone()),
+                _ => None,
+            })
+            .unwrap_or(Type::Unknown)
+    }
+
     /// Register a trait impl from a top-level `name = record: Trait(Type)`. The
     /// trailing ascription names the canonical impl for `(Trait, Type)`. A second
     /// impl for the same pair is an overlap — the coherence error. Impls are
@@ -818,11 +833,15 @@ impl Checker {
         let cond_ty = self.infer(cond);
         match pattern {
             None => self.require(&cond_ty, &bool_type(), "`if` condition"),
-            // `is variant(binder)` binds the payload; without payload-typed sums
-            // the binder is gradual, so register it as Unknown in the branch scope.
+            // `is variant(binder)` binds the matched variant's payload. Sums are
+            // structural now, so look the tag up and bind the declared payload
+            // type (not a blanket Unknown) — a wrong-typed use of the binder is
+            // then caught. Falls back to Unknown when the variant/payload is
+            // unknown (gradual).
             Some(pattern) => {
                 if let Some(bind) = &pattern.bind {
-                    self.bind(bind, Type::Unknown);
+                    let payload = self.variant_payload(&pattern.tag);
+                    self.bind(bind, payload);
                 }
             }
         }

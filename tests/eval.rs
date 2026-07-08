@@ -374,6 +374,13 @@ fn checker_structural_soundness_regressions() {
     // projecting a field off a single-field record (normalized to a bare
     // Labeled, not a Product) still resolves the member type.
     assert!(check("p: (x: Int) = (x = 1)\nn = p.x: Int").0);
+    // `if…is variant(v)` binds v to the variant's declared payload type, so a
+    // wrong-typed use is caught (structural sums make the payload knowable).
+    let (ok, _) = check(
+        "Result = ok: Int | err: Str\nf = () -> { if ok(5) is ok(v) { bad = v: Str } }: Unit\nf(())",
+    );
+    assert!(!ok, "if-is binder should carry the payload type");
+    assert!(check("Result = ok: Int | err: Str\nf = () -> { if ok(5) is ok(v) { good = v: Int } }: Unit\nf(())").0);
 }
 
 #[test]
