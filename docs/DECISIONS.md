@@ -100,3 +100,152 @@ adversary included:**
    enforcement is future.
 
 **Confidence (post-check).** 87%.
+
+---
+
+## D-repr — the structural `Type` representation
+
+**Given.** D1: atom = `(Option<label>, payload)`; product/sum are collections of
+atoms under distinct combiners; the atom carries no combiner; a 1-element
+collection normalizes to the bare atom; identity is structural (no `Named`-by-
+string). `Type` is fully encapsulated in `types.rs` — only `check_program`
+crosses the module boundary, so this is an internal rewrite with a clean radius.
+
+**What `Type::Named(String)` did (traced), and its structural replacement:**
+- *declared sum* (`Result`, `Shape`) → its structure `Sum[..]`. A name resolving
+  to a sum is looked up in an env and replaced by structure. Identity = structure.
+- *brand* (`Circle = Int`) → under D1 this is `Sum[circle: Int]` (a 1-variant sum
+  = the labeled atom), NOT `Int`. No longer `Named`.
+- *opaque markers* `Fn` / `Type` → these are genuinely different: `Fn` is "some
+  function, shape unknown" (a gradual function type) and `Type` is the *kind* of
+  types (one level up). Neither is a labeled-type atom. They do NOT fold into the
+  structural core; they stay as their own `Type` variants (`Fn` unified with the
+  arrow type; `Type` is a kind, parked until the kind layer).
+
+**The representation (derived):**
+```rust
+enum Type {
+    Unknown,                       // gradual dynamic — compatible with anything
+    Int, Float, Str, Bool, Unit,   // primitive atoms (see sub-fork below)
+    List(Box<Type>),               // the one built-in container (see sub-fork)
+    Fn(Box<Type>, Box<Type>),      // arrow; |B|^|A|
+    Var(String),                   // ∀ type variable, PascalCase, unification slot
+    Labeled(Option<String>, Box<Type>),  // THE atom: l: T (label may be absent)
+    Product(Vec<Type>),            // A , B , …  — members are Labeled or bare
+    Sum(Vec<Type>),                // A | B | …  — members are Labeled (variants)
+}
+```
+- **Product/Sum hold `Vec<Type>` whose members are normally `Labeled`.** An
+  unlabeled product member is a bare `Type` (or `Labeled(None, T)` — normalized to
+  bare). Structural identity = derive `PartialEq`/a structural `equal`, recursing.
+  `Named`-by-string is gone; two structurally-equal types are equal, period —
+  this is A4's fix, falling out of the representation for free.
+- **Normalization invariant (the ∏{x}=∐{x} theorem, enforced at construction):**
+  `Product(vec![t])` and `Sum(vec![t])` both reduce to `t`. A constructor
+  `labeled_collection` enforces it so no comparator special-case is needed. This
+  is why `Id = wrap: Int` is *both* the one-field product and the one-variant sum
+  and they coincide — exactly D1's cascade.
+- **Order/duplicates (products are sets — CONCEPTS "Products are sets of types"):**
+  structural equality on `Product` must be **order-independent and duplicate-
+  rejecting** for the *labeled* case; an all-unlabeled product compares
+  positionally (a tuple). Duplicate labels illegal; duplicate unlabeled types
+  illegal (`(Int, Int)` — no unique `.Type` selector). This is A5/A6. **DEFERRED
+  within this task to a follow-up (D-set)** — it needs the projection/`.Type`
+  design, and the enum above is forward-compatible with it. Flagged, not smuggled.
+
+**Sub-fork (D-repr-a): how far do the primitives dissolve?**
+- *Position A — keep `Int/Float/Str/Bool/Unit/List` as dedicated variants.*
+  Bool is *morally* `true | false` and List *morally* `nil | cons: (A, List(A))`,
+  but the algebra treating them as sums buys nothing the checker uses today, and
+  costs real machinery (recursive-type equality for List, literal-pattern handling
+  for Bool). Pragmatic, matches the current runtime.
+- *Position B — dissolve Bool → `Sum[true, false]`, keep Int/Float/Str/List
+  primitive.* More algebraically honest (Bool stops being special), and it makes
+  `cond.(true = …, false = …)` type-check against the actual sum. List/Int stay
+  primitive (dissolving List needs recursive types = a separate large task).
+- **Ruling: Position B, but STAGED — land the enum with primitives intact first
+  (A1/A4 fix, zero behaviour change), then dissolve Bool as a separate derived
+  step.** Reason: A1/A4 are the keystone's load-bearing fixes and must land on a
+  green tree with minimal blast radius; folding Bool in the same change couples an
+  algebra-purity improvement to a structural-identity bugfix, violating "split
+  unrelated changes." Bool-dissolution gets its own derivation + check.
+
+**Adversarial check — three targeted attacks. Result: survives-with-amendment
+(synthesis 91%), after TWO fatals were fixed and one of my own errors was caught.**
+
+**⚠ Self-error caught by the panel (recorded deliberately).** In D1 I rejected
+the coherence lens's "combiner-in-atom" fix by asserting `∏{x} ≅ ∐{x} ≅ x`, then
+using that isomorphism as *identity* to claim a 1-element product and a 1-element
+sum *coincide as the same type*. The `≅` is true; the `=` is false. **This is the
+exact ≅-vs-identity conflation the type-theory lens corrected me on in D1's
+subtyping argument — re-committed one decision later.** The panel's refutation:
+a 1-variant sum value is `wrap(5)` (a `Tagged`, eliminated by *match*); a 1-field
+product value is `(wrap = 5)` (a `Record`, eliminated by *projection*). Different
+representation + different eliminator ⟹ distinct types, isomorphic but not equal.
+Correction below. The combiner-in-atom *triple* is still correctly rejected — the
+combiner lives in the `Sum`-vs-`Labeled` enum variant, not a field on the atom.
+
+**FATAL 1 (fixed) — the checker's registration maps keyed on the sum's name
+string.** `impls: (Trait,TypeName)→impl`, `head_payload: SumName→payload`,
+`tag_type → Named(name)`, `require_impls` extracting a string key. Deleting
+`Named` orphans all four: a structural `Sum[..]` hits the `_ => continue` arm, so
+coherence checks silently pass, `try` always yields `Unknown`, etc. **Clean
+structural fix (no hybrid name-carrier — my pre-derived Option B, panel-
+confirmed):**
+- `declared_types: HashSet<String>` → `HashMap<String, Type>` (store the built
+  `Sum[..]`/product structure at `register_sum`).
+- `impls: HashMap<(String,String),String>` → `HashMap<(String, Type), String>`
+  (resolve the AST tag-arg through `declared_types` at registration; fall back to
+  `Unknown` = gradual if undeclared).
+- `head_payload: HashMap<String,Type>` → `HashMap<Type, Type>` keyed on the full
+  structural sum. `register_sum` runs before `register_impl` already, so ordering
+  holds.
+
+**FATAL 2 (fixed) — Sum normalization.** See the self-error above. Ruling:
+`Product(vec![t]) → t` (a 1-tuple *is* its element; projection-eliminated, matches
+the bare atom). `Sum(vec![t])` **never** normalizes (match-eliminated, distinct
+representation). Asymmetric, enforced in the construction `normalize` fn.
+
+**Gradual-fallthrough sites (accepted, must be explicit not silent):** every arm
+matching `Named(_)` as gradual (`Neg`, `Apply`-callable, `infer_if` branch-guard,
+`infer_bin` numeric) → replace with `Sum(_) | Product(_)`. One behaviour change is
+*more correct, not a regression*: a branch returning a sum vs a branch returning
+`Int` now errors where `Named` used to suppress it — structural types *should*
+catch that. Noted, kept.
+
+**Bool staging — confirmed HONEST / zero-behaviour-change.** The `Dot` arm gates
+on `recv == Record(_)`; a Bool receiver fails that regardless of whether Bool is a
+primitive or a sum, falling to `Unknown`. The `Apply(Record)` arm returns
+`Unknown` unconditionally. So `cond.(true=…,false=…)` is untyped-dispatch *today*
+and stays exactly that under staging — the gap pre-exists, is not widened. Bool
+dissolution is a clean separate later step.
+
+**Fn / Type opaque markers:** with `Named` gone, bare `Fn` and `Type` annotations
+→ `Unknown` (gradual). The `Fn`-nominal-hole is already a flagged TODO; parking
+`Type` until the kind layer. Not smuggled — logged.
+
+**Also removed: `Type::Record`.** It folds into `Product(Vec<Type>)` with
+`Labeled` members — a record field and a product member are the *same construct*
+(D1's cascade). `records_compatible`/`unify`/`apply_subst` port to `Product`.
+
+**Deferred, flagged (D-set):** product set-semantics — order-independent labeled
+equality, duplicate-label rejection, `(Int,Int)` illegal (no unique `.Type`
+selector). Needs the projection/`.Type` design; the enum is forward-compatible.
+
+**Final representation (for the log):**
+```rust
+enum Type {
+    Unknown,                              // gradual
+    Int, Float, Str, Bool, Unit,          // primitive atoms (Bool dissolves later)
+    List(Box<Type>),                      // one built-in container
+    Fn(Box<Type>, Box<Type>),             // arrow
+    Var(String),                          // ∀ variable (PascalCase unification slot)
+    Labeled(Option<String>, Box<Type>),   // THE atom: l: T
+    Product(Vec<Type>),                   // A , B , …   (normalize [t] → t)
+    Sum(Vec<Type>),                       // A | B | …   (NEVER normalize)
+}
+```
+
+**Confidence (post-check).** 88%. Raised from 70 — the two fatals are fixed and
+mechanism-verified; the residual gap is D-set (deferred, forward-compatible) and
+the scope of the maps refactor being larger than "delete Named."
