@@ -86,21 +86,44 @@ of exponents say how `->` meets `|` and `,`. The verbs:
 | type | verb | how | law |
 |---|---|---|---|
 | `A -> B` | **call** | give an `A`, get a `B` | — |
-| `A , B`  | **project** | `v.key` (label, or type if bare) | `C^(A·B) = (C^B)^A` |
-| `A \| B` | **match** | a *product of handlers* | `C^(A+B) = C^A · C^B` |
+| `A , B`  | **project** | `v.label` or `v.Type` | `C^(A·B) = (C^B)^A` |
+| `A \| B` | **match** | apply a *product of handlers* | `C^(A+B) = C^A · C^B` |
+
+**`.` is one operation: universal elimination — eliminate the left value by the
+right selector, per the left's exponent law.** Project a product member
+(`record.x`, `module.member` — a module is a product of its children), or match
+a sum against an *inline* handler record (`shape.(circle = r -> …, square = s ->
+…)`). The right is drawn from, or applied at, the left; `.` never looks a name
+up in outer scope, so a missing selector is always an error, never a
+fall-through. A handler record bound to a name and reused is fed with `|>`
+(below) — that is piping, not elimination.
+
+A product member is selected by **label** (`.x`) or, when unlabeled, by its
+**type** (`.Int`). Type-selection needs a unique target, so an unlabeled product
+may not repeat a type: `(Int, Int)` is illegal (a set has no duplicates and no
+unique selector) — label them, `(x: Int, y: Int)`. There is no positional `.0`:
+position is not a property of a set.
 
 The sum law is the payoff: `(A | B) -> C ≡ (A -> C) , (B -> C)`. A function from
 a sum **is** a product of one handler per case — so `match` is not a keyword,
-it's a product literal of functions, eliminated by calling it:
+it's a product literal of functions, eliminated by applying it:
 
 ```
 Shape = circle: Int | square: Int
-area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // : Shape -> Int
-my_shape.area
+my_shape.(circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // inline match
+area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)     // : Shape -> Int
+my_shape |> area                                          // reuse: pipe it in
 ```
 
 `,` builds a product when you make data and splits a sum when you handle it —
 sum and product are duals, and `,` sits on both sides of the mirror.
+
+**Pipe `|>` is not `.`** — `x |> f` is `f(x)`, feeding the left *outward* as an
+argument to an external function. Elimination reads *into* a value by its own
+structure; piping feeds it *out*. Opposite directions, so opposite glyphs. `|>`
+carries no new semantics — it is reverse-application sugar for left-to-right
+reading (`xs |> map(f) |> filter(g)` over `filter(map(xs, f), g)`), the one
+admitted convenience that the algebra does not derive.
 
 **Caveat — the mirror is one-directional pedagogy, not a free algebra.** Only
 `C^(A+B) = C^A · C^B` (function *from* a sum = product of handlers) holds.

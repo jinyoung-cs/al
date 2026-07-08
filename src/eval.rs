@@ -483,7 +483,7 @@ impl Drop for LoadGuard<'_> {
 /// capture by value. Returns the final value and the resulting scope (the REPL
 /// and prelude thread this across calls so their bindings persist).
 pub(crate) fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
-    let (flow, scope) = eval_program_flow(stmts, env)?;
+    let (flow, scope) = eval_program_flow(stmts, env, true)?;
     let value = match flow {
         Flow::Value(value) | Flow::Propagate(value) => value,
     };
@@ -493,7 +493,9 @@ pub(crate) fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, 
 /// As `eval_program`, but surfaces an in-flight early-exit (`ret` / a tail-
 /// variant `try`) as `Flow::Propagate` so it can keep unwinding to the enclosing
 /// function. A statement-level early-exit stops evaluating the rest of the block.
-fn eval_program_flow(stmts: &[Expr], env: &Env) -> anyhow::Result<(Flow, Env)> {
+/// Trait impls register only at `top_level` — the checker rejects nested ones,
+/// so the runtime must not honor them either (both backends agree).
+fn eval_program_flow(stmts: &[Expr], env: &Env, top_level: bool) -> anyhow::Result<(Flow, Env)> {
     let mut current = env.clone();
     let mut last = Value::Unit;
     for stmt in stmts {
@@ -506,9 +508,9 @@ fn eval_program_flow(stmts: &[Expr], env: &Env) -> anyhow::Result<(Flow, Env)> {
                 }
                 match eval(value_expr, &current)? {
                     Flow::Value(value) => {
-                        // A top-level impl (`int_ord = (…): Ord(Int)`) registers
-                        // its dictionary so bounded calls can resolve it.
-                        register_impl(value_expr, &value, &current);
+                        if top_level {
+                            register_impl(value_expr, &value, &current);
+                        }
                         current.set(name.clone(), value);
                     }
                     propagate @ Flow::Propagate(_) => return Ok((propagate, current)),
@@ -679,14 +681,22 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
         }
         // A block is its own scope; its bindings don't escape, so discard the
         // returned env and keep only the value (or propagate an early-exit).
-        Expr::Block(stmts) => return eval_program_flow(stmts, &env.child()).map(|(flow, _)| flow),
+        Expr::Block(stmts) => {
+            return eval_program_flow(stmts, &env.child(), false).map(|(flow, _)| flow);
+        }
     };
     Ok(Flow::Value(value))
 }
 
 pub(crate) fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Value> {
-    // `==` is structural over every value kind.
+    // `==` is structural over every value kind — but a function has no
+    // observable structure, so equality is undefined on it rather than silently
+    // false (which would break reflexivity, `f == f`).
     if matches!(op, BinOp::Eq) {
+        anyhow::ensure!(
+            !is_opaque(&lhs) && !is_opaque(&rhs),
+            "cannot compare functions — equality is undefined on {lhs} and {rhs}"
+        );
         return Ok(boolean(value_eq(&lhs, &rhs)));
     }
     // `+` concatenates strings and lists.
@@ -760,6 +770,15 @@ pub(crate) fn eval_bin(op: BinOp, lhs: Value, rhs: Value) -> anyhow::Result<Valu
 }
 
 /// Structural equality across value kinds; differing kinds compare unequal.
+/// A value with no observable structure — a function or a directory handle.
+/// Equality is undefined on it, so `==` rejects it rather than lying.
+fn is_opaque(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Closure(..) | Value::Bounded(..) | Value::Native(..) | Value::Dir(_)
+    )
+}
+
 pub(crate) fn value_eq(lhs: &Value, rhs: &Value) -> bool {
     match (lhs, rhs) {
         (Value::Int(left), Value::Int(right)) => left == right,

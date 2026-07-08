@@ -381,6 +381,12 @@ fn impls_are_top_level_only() {
     );
     // a *list* ascribed to List(Int) is not an impl — no spurious registration
     assert!(check("xs = [1, 2, 3]: List(Int)\nxs").0);
+    // the runtime agrees with the checker: a block-level impl is NOT registered,
+    // so a bounded call can't resolve it — both backends error identically (the
+    // tree-walker used to register it, diverging from the VM).
+    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: a, y: a) -> x.lt(y).(true = _ -> x, false = _ -> y): a & a: Ord\nf(())";
+    let err = run_err(nested_run);
+    assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
 
 #[test]
@@ -790,6 +796,10 @@ fn structural_equality() {
     assert_eq!(run("[1, 2, 3] == [1, 2, 3]"), "true");
     assert_eq!(run("[1, 2] == [1, 2, 3]"), "false");
     assert_eq!(run(r#""x" == "x""#), "true");
+    // a function has no observable structure — `==` on it is an explicit error,
+    // not a reflexivity-breaking silent `false`.
+    let err = run_err("f = (x) -> x\nf == f");
+    assert!(err.contains("cannot compare functions"), "got: {err}");
 }
 
 #[test]
