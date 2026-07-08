@@ -989,10 +989,10 @@ fn tour_example_runs() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        "(total = 10, dist = 25, evens = 220, area = 75, fact = 120, \
-         sign = \"negative\", checked = 42, quartered = ok 5, smaller = 3, \
-         circle = 3.0, words = [\"a\", \"b\", \"c\"], initials = \"hel\", \
-         echoed = \"al\", add10 = 15, forced = 42)"
+        "(total = 10, dist = 25, evens = 220, piped = 220, area = 75, \
+         fact = 120, sign = \"negative\", checked = 42, quartered = ok 5, \
+         smaller = 3, circle = 3.0, words = [\"a\", \"b\", \"c\"], \
+         initials = \"hel\", echoed = \"al\", add10 = 15, forced = 42)"
     );
 }
 

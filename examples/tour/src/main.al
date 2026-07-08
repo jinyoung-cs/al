@@ -18,6 +18,11 @@ dist_sq = point.x ^ 2 + point.y ^ 2: Int
 evens = range(1, 11).filter((n) -> n % 2 == 0).map((n) -> n * n)
 evens_sum = evens.sum_list
 
+// ── `|>`: the pipe — `x |> f(y)` is `f(x, y)`, feeding the left forward.
+// Same left-to-right flow, but explicit application (not projection): the value
+// is fed *outward* into each function, so the chain reads as a pipeline.
+piped = range(1, 11) |> filter((n) -> n % 2 == 0) |> map((n) -> n * n) |> sum_list
+
 // ── sums + match: a sum is labeled variants; a match is a record of handler
 // functions, eliminated by applying it to a sum value (`shape.handlers`).
 Shape = circle: Int | square: Int
@@ -96,6 +101,7 @@ forced = twice(21)
   total = total,
   dist = dist_sq,
   evens = evens_sum,
+  piped = piped,
   area = round_area,
   fact = fact_5,
   sign = sign,
