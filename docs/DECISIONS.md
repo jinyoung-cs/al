@@ -249,3 +249,63 @@ enum Type {
 **Confidence (post-check).** 88%. Raised from 70 — the two fatals are fixed and
 mechanism-verified; the residual gap is D-set (deferred, forward-compatible) and
 the scope of the maps refactor being larger than "delete Named."
+
+---
+
+## D2 — what does `Foo = <expr>` mean when `Foo` is PascalCase? (root of A1)
+
+**Fork.** The parser's `single_variant_decl` fires on a PascalCase LHS: if the
+RHS is variant-shaped (`bar` or `bar: Int`, no `|`), it rewrites the binding into
+a one-variant `Sum`. This is a **parse-time reinterpretation keyed on LHS case** —
+the A1 incoherence. Concretely `n = 42; Bar = n` prints `n`: the value 42 is
+dropped and `Bar` becomes `Sum[n]`. `=` means two different things by LHS height.
+
+**Empirics first (theory-free):** `single_variant_decl` is used **nowhere** in
+`std` or the tour — grep finds zero single-variant PascalCase decls in real code.
+It is exercised only by tests. So the blast radius of changing it is tests only.
+
+**Options.**
+- **A — status quo.** Keep the case-keyed rewrite. Rejected: it *is* A1.
+- **B — `=` is uniform; drop the rewrite entirely.** `Foo = bar: Int` evaluates
+  its RHS like any binding. But then what is `bar: Int` as a *value* expression?
+  Today `bar` is an unbound `Var` → `Ctor("bar")`, and `: Int` ascribes it. So
+  `Foo = bar: Int` would bind `Foo` to the constructor value `bar` — NOT a type.
+  You could no longer declare a one-variant sum without a `|`.
+- **C — `=` is uniform; a sum needs an explicit sum former.** Multi-variant
+  already requires `|`. Make one-variant explicit too — a *trailing* `|`
+  (`Foo = bar: Int |`) or a leading one (`Foo = | bar: Int`), or simply "there are
+  no one-variant sum literals; write the product brand `Foo = (bar: Int)` and, if
+  you truly need a distinct one-variant sum, it falls out of the types-as-values
+  work later." The point: the sum-ness comes from the *syntax of the RHS*, never
+  from the *case of the LHS*.
+
+**Derivation.** Axiom 2: `=` means "has value," one meaning. Axiom 5: no special-
+casing in principle. The case-keyed rewrite violates both — the LHS case is
+metadata the RHS's *meaning* must not depend on. So the rewrite must die (kills
+A1, A2-in-part, A3). That is forced. What is NOT forced is *how a one-variant sum
+is spelled* once the crutch is gone — that is a surface-syntax choice, and it
+should be decided by "sum-ness lives in the RHS," not smuggled back via case.
+
+**Ruling (proceeding autonomously; flagged as author's-loop-worthy).**
+- **Kill `single_variant_decl`.** `=` is uniform: a `Name = expr` binding
+  evaluates `expr` regardless of `Name`'s case. (A1 dies.)
+- **One-variant sums keep working via an explicit RHS former** — the parser's
+  `sum()` rule already makes `|` the sum marker for multi-variant; extend it so a
+  **leading `|`** marks a one-variant sum: `Foo = | bar: Int`. Sum-ness is now
+  purely a property of the RHS token stream, never the LHS case. This is the
+  minimal, case-independent former, and it reads as "the degenerate case of
+  `a | b`." (Choice of leading-vs-trailing `|` is cosmetic; leading chosen — it
+  can't be confused with a dangling binary operator at end-of-line.)
+- **A bare `Foo = bar: Int` (no `|`) now means what it says:** bind `Foo` to the
+  value `bar` ascribed `Int`. Under the casing law a PascalCase binding *should*
+  hold a type, so a lint later flags "PascalCase bound to a non-type"; but that is
+  a *lint*, not a parse-time meaning change. The runtime is uniform.
+
+**Consequence for the corpus/tests.** The three tests using single-variant sugar
+(`Foo = bar: Int`, `Id = wrap: Int`) must gain the leading `|`. That is a real
+surface change to the language, tracked here and reflected in STYLE/CONCEPTS.
+
+**Adversarial check.** PENDING.
+**Confidence (pre-check).** 68% — the *kill* is forced (high confidence); the
+*replacement syntax* (`| bar: Int`) is a judgment call I want refuted, especially
+against the author's stated dislike of new sigils and the types-as-values endgame.
