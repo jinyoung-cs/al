@@ -305,13 +305,13 @@ fn two_args<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Va
 }
 
 /// The PascalCase type name of a value, as a constructor — uniform with user
-/// types: `Int`, `Float`, `Str`, `Char`, `Unit`, `List`, `Map`, `Record`, `Fn`,
-/// `Module`, `Type`, or a sum value's own tag.
+/// types: `Int`, `Float`, `Str`, `Unit`, `List`, `Map`, `Record`, `Fn`,
+/// `Module`, `Type`, or a sum value's own tag. There is no `Char` type (no char
+/// literals, and the checker has none) — a single-character string is a `Str`.
 fn kind(arg: Value) -> anyhow::Result<Value> {
     let name = match &arg {
         Value::Int(_) => "Int",
         Value::Float(_) => "Float",
-        Value::Str(text) if text.chars().count() == 1 => "Char",
         Value::Str(_) => "Str",
         Value::Unit => "Unit",
         Value::List(_) => "List",

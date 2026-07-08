@@ -950,7 +950,8 @@ fn native_string_builtins() {
     assert_eq!(run("read(\"42\") + 8"), "50");
     assert_eq!(run("kind(42)"), "Int");
     assert_eq!(run("kind(\"hi\")"), "Str");
-    assert_eq!(run("kind(\"x\")"), "Char");
+    // a single-char string is a Str — there is no distinct Char type.
+    assert_eq!(run("kind(\"x\")"), "Str");
 }
 
 #[test]
