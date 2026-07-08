@@ -7,12 +7,12 @@
 //! may be `ident: Type`, a destructured product `(a, b: T) -> …`, or carry an
 //! explicit capture group `[a, b](…) -> …`.
 
-use crate::ast::Arm;
-use crate::ast::BinOp;
-use crate::ast::Expr;
-use crate::ast::Field;
-use crate::ast::Param;
-use crate::lexer::Tok;
+use crate::front::ast::Arm;
+use crate::front::ast::BinOp;
+use crate::front::ast::Expr;
+use crate::front::ast::Field;
+use crate::front::ast::Param;
+use crate::front::lexer::Tok;
 
 /// Bound on parser recursion depth, to reject pathologically nested input with
 /// an error instead of overflowing the native stack.
@@ -667,14 +667,14 @@ fn thunk_blocks(arg: Expr) -> Expr {
 /// Interpret a parsed term as a sum variant: a bare tag `true` (payload `None`),
 /// or an ascription `ok: t` (tag `ok`, payload `t`). Returns the term back as
 /// `Err` when it is neither shape, so a caller can fall through.
-fn variant_of(term: Expr) -> Result<crate::ast::Variant, Expr> {
+fn variant_of(term: Expr) -> Result<crate::front::ast::Variant, Expr> {
     match term {
-        Expr::Var(tag) => Ok(crate::ast::Variant { tag, payload: None }),
+        Expr::Var(tag) => Ok(crate::front::ast::Variant { tag, payload: None }),
         Expr::Ascribe(label, payload) if matches!(label.as_ref(), Expr::Var(_)) => {
             let Expr::Var(tag) = *label else {
                 unreachable!()
             };
-            Ok(crate::ast::Variant {
+            Ok(crate::front::ast::Variant {
                 tag,
                 payload: Some(payload),
             })
@@ -684,7 +684,7 @@ fn variant_of(term: Expr) -> Result<crate::ast::Variant, Expr> {
 }
 
 /// A variant in a `|`-sum position, where a non-variant term is an error.
-fn require_variant(term: Expr) -> anyhow::Result<crate::ast::Variant> {
+fn require_variant(term: Expr) -> anyhow::Result<crate::front::ast::Variant> {
     variant_of(term).map_err(|term| {
         anyhow::anyhow!("sum variant must be `tag` or `tag: payloadType`, found {term:?}")
     })

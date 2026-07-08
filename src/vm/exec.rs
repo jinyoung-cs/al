@@ -6,12 +6,12 @@
 
 use std::rc::Rc;
 
-use crate::ast::Arm;
-use crate::ast::Expr;
-use crate::eval;
-use crate::eval::Env;
-use crate::eval::Flow;
-use crate::eval::Value;
+use crate::front::ast::Arm;
+use crate::front::ast::Expr;
+use crate::runtime::eval;
+use crate::runtime::eval::Env;
+use crate::runtime::eval::Flow;
+use crate::runtime::eval::Value;
 use crate::vm::op::Op;
 use crate::vm::run_expr;
 

@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
-use crate::eval::Env;
-use crate::eval::NativeFn;
-use crate::eval::Value;
+use crate::runtime::eval::Env;
+use crate::runtime::eval::NativeFn;
+use crate::runtime::eval::Value;
 
 /// Install every builtin into `env`.
 pub fn install(env: &Env) {
@@ -49,7 +49,7 @@ fn len(arg: Value) -> anyhow::Result<Value> {
 }
 
 fn empty(arg: Value) -> anyhow::Result<Value> {
-    Ok(crate::eval::boolean(as_list(&arg)?.is_empty()))
+    Ok(crate::runtime::eval::boolean(as_list(&arg)?.is_empty()))
 }
 
 fn first(arg: Value) -> anyhow::Result<Value> {
@@ -250,7 +250,7 @@ fn map_get(arg: Value) -> anyhow::Result<Value> {
     let (map, key) = two_args(&arg, "get")?;
     let found = as_map(map)?
         .iter()
-        .find(|(k, _)| crate::eval::value_eq(k, key))
+        .find(|(k, _)| crate::runtime::eval::value_eq(k, key))
         .map(|(_, v)| v.clone());
     Ok(match found {
         Some(value) => Value::Tagged("some".into(), Box::new(value)),
@@ -261,10 +261,10 @@ fn map_get(arg: Value) -> anyhow::Result<Value> {
 /// `has(m, k)` — whether key `k` is present.
 fn map_has(arg: Value) -> anyhow::Result<Value> {
     let (map, key) = two_args(&arg, "has")?;
-    Ok(crate::eval::boolean(
+    Ok(crate::runtime::eval::boolean(
         as_map(map)?
             .iter()
-            .any(|(k, _)| crate::eval::value_eq(k, key)),
+            .any(|(k, _)| crate::runtime::eval::value_eq(k, key)),
     ))
 }
 
@@ -285,7 +285,7 @@ fn as_map(value: &Value) -> anyhow::Result<&Rc<Vec<(Value, Value)>>> {
 fn insert(entries: &mut Vec<(Value, Value)>, key: Value, value: Value) {
     if let Some(slot) = entries
         .iter_mut()
-        .find(|(k, _)| crate::eval::value_eq(k, &key))
+        .find(|(k, _)| crate::runtime::eval::value_eq(k, &key))
     {
         slot.1 = value;
     } else {

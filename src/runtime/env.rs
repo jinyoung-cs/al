@@ -1,16 +1,16 @@
 //! The runtime environment: the lexical scope chain (`Env`/`Scope`), the
 //! run-shared context (`Ctx` — root scope, module cache, trait-impl and
 //! tail-tag registries, recursion depth), and filesystem module resolution
-//! (`resolve_child`/`load_module`/pod lookup). The evaluator (`crate::eval`)
-//! drives these; the data it produces lives in `crate::value`.
+//! (`resolve_child`/`load_module`/pod lookup). The evaluator (`crate::runtime::eval`)
+//! drives these; the data it produces lives in `crate::runtime::value`.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use anyhow::Context as _;
 
-use crate::eval::eval_source;
-use crate::value::Value;
+use crate::runtime::eval::eval_source;
+use crate::runtime::value::Value;
 
 #[derive(Clone, Debug)]
 pub struct Env {

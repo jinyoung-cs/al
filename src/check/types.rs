@@ -8,8 +8,8 @@
 //! type variables unify per call site, and everything else flows from literals
 //! and operators.
 
-use crate::ast::BinOp;
-use crate::ast::Expr;
+use crate::front::ast::BinOp;
+use crate::front::ast::Expr;
 
 /// A gradual type. `Unknown` is the dynamic type — compatible with anything.
 ///
@@ -427,7 +427,7 @@ impl Checker {
 
     /// The structural type of a sum's variant list: each `tag: Payload` becomes a
     /// `Labeled(tag, payload)`, a bare `tag` a `Labeled(tag, Unit)`.
-    fn sum_type(&mut self, variants: &[crate::ast::Variant]) -> Type {
+    fn sum_type(&mut self, variants: &[crate::front::ast::Variant]) -> Type {
         let members = variants
             .iter()
             .map(|variant| {
@@ -805,7 +805,7 @@ impl Checker {
     /// `if…is`). The result is the common body type across arms, or gradual when
     /// they disagree or a handler shape is unexpected. A `_` handler matches any
     /// remaining variant (payload gradual, since it spans several).
-    fn check_match(&mut self, variants: &[Type], handlers: &[crate::ast::Field]) -> Type {
+    fn check_match(&mut self, variants: &[Type], handlers: &[crate::front::ast::Field]) -> Type {
         let payload_of = |name: &str| {
             variants.iter().find_map(|variant| match variant {
                 Type::Labeled(Some(tag), payload) if tag == name => Some((**payload).clone()),
@@ -844,7 +844,7 @@ impl Checker {
 
     /// Bind a lambda arm's parameters into the current frame and return the
     /// parameter type: a lone param's type, or a positional product for several.
-    fn bind_params(&mut self, params: &[crate::ast::Param]) -> Type {
+    fn bind_params(&mut self, params: &[crate::front::ast::Param]) -> Type {
         let types: Vec<Type> = params
             .iter()
             .map(|param| match &param.ann {

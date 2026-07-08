@@ -19,9 +19,9 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::ast::Expr;
-use crate::eval::Env;
-use crate::eval::Value;
+use crate::front::ast::Expr;
+use crate::runtime::eval::Env;
+use crate::runtime::eval::Value;
 
 /// Artifact format version. Bumped whenever the AST or this encoding changes, so
 /// a stale artifact from an older `alda` is rejected and rebuilt rather than
@@ -66,7 +66,7 @@ pub fn run_cached(path: &str, root: &Path, env: &Env) -> anyhow::Result<(Value, 
     let program = match load(path, root, &src)? {
         Some(program) => program,
         None => {
-            let program = crate::parser::parse(crate::lexer::lex(&src)?)?;
+            let program = crate::front::parser::parse(crate::front::lexer::lex(&src)?)?;
             store(path, root, &src, &program);
             program
         }

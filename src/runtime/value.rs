@@ -4,8 +4,8 @@
 
 use std::rc::Rc;
 
-use crate::ast::Arm;
-use crate::eval::Env;
+use crate::front::ast::Arm;
+use crate::runtime::eval::Env;
 
 #[derive(Clone, Debug)]
 pub enum Value {

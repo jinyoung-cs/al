@@ -16,19 +16,20 @@
 //! Layout: `op` is the instruction set (shared vocabulary), `compile` lowers an
 //! `Expr` to ops, `exec` runs them. This module is the public entry.
 
+pub mod artifact;
 mod compile;
 mod exec;
 mod op;
 
-use crate::ast::Expr;
-use crate::eval::Env;
-use crate::eval::Flow;
-use crate::eval::Value;
+use crate::front::ast::Expr;
+use crate::runtime::eval::Env;
+use crate::runtime::eval::Flow;
+use crate::runtime::eval::Value;
 
 /// Lex, parse, and run source on the VM, returning the value and resulting scope
 /// (so the REPL can thread bindings) — the VM analogue of `eval::eval_source`.
 pub fn run_source(src: &str, env: &Env) -> anyhow::Result<(Value, Env)> {
-    let stmts = crate::parser::parse(crate::lexer::lex(src)?)?;
+    let stmts = crate::front::parser::parse(crate::front::lexer::lex(src)?)?;
     run_program(&stmts, env)
 }
 
@@ -47,7 +48,7 @@ pub fn run_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, Env)> {
                     Flow::Value(value) => {
                         // A top-level impl registers its dictionary, as in the
                         // tree-walker, so bounded calls resolve it.
-                        crate::eval::register_impl(value_expr, &value, &current);
+                        crate::runtime::eval::register_impl(value_expr, &value, &current);
                         current.set(name.clone(), value);
                     }
                     Flow::Propagate(value) => return Ok((value, current)),

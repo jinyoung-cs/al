@@ -107,19 +107,27 @@ self-hosting — the lexer/parser rewritten in al. See `docs/FEATURES.md`.
 
 ## Layout
 
+Source is grouped by compiler phase:
+
 ```
-.seed.al          project marker + config (an al record); defines the root
-src/lexer.rs      tokenizer (bracket-aware newline handling)
-src/ast.rs        expression tree (types are expressions too)
-src/parser.rs     recursive descent; precedence in the module header
-src/eval.rs       tree-walking evaluator; ambient filesystem namespace
-src/vm/           bytecode VM — op (ISA), compile (AST→ops), exec (stack machine)
-src/artifact.rs   the tgt/ compiled-artifact cache (compile → artifact → run)
-src/types.rs      ALDA — the gradual type checker
-src/builtins.rs   native functions
-src/main.rs       the `alda` CLI
-std/              standard library in al — core.al (always loaded), math/list/str (opt-in)
-docs/             CONCEPTS, FEATURES, STYLE, HIGHLIGHTING, ALDA
-editors/          tree-sitter grammar + Zed extension
-examples/tour/    a tested walk through every feature — .seed.al + src/main.al
+.seed.al             project marker + config (an al record); defines the root
+src/main.rs          the `alda` CLI
+src/front/           source → AST — the self-hosting target
+  ast.rs               expression tree (types are expressions too)
+  lexer.rs             tokenizer (bracket-aware newline handling)
+  parser.rs            recursive descent; precedence in the module header
+src/runtime/         AST → values — the reference semantics
+  value.rs             runtime values + structural equality + display
+  env.rs               scope chain, ambient filesystem namespace, module loading
+  eval.rs              tree-walking evaluator
+  builtins.rs          native functions
+src/check/           AST → diagnostics
+  types.rs             ALDA — the gradual, structural type checker
+src/vm/              AST → bytecode → values (second backend, `ALDA_VM=1`)
+  op.rs                the instruction set; compile.rs (AST→ops); exec.rs (stack machine)
+  artifact.rs          the tgt/ compiled-artifact cache (compile → artifact → run)
+std/                 standard library in al — core.al (always loaded), math/list/str (opt-in)
+docs/                CONCEPTS, FEATURES, STYLE, HIGHLIGHTING, ALDA, DECISIONS, KEYSTONE
+editors/             tree-sitter grammar + Zed extension
+examples/tour/       a tested walk through every feature — .seed.al + src/main.al
 ```

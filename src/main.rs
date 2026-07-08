@@ -1,15 +1,9 @@
 //! `alda` — the al command line. A tree-walking interpreter plus ALDA, the
 //! static analyzer (`alda check`). Subcommands: `run`, `check`, `repl`.
 
-mod artifact;
-mod ast;
-mod builtins;
-mod env;
-mod eval;
-mod lexer;
-mod parser;
-mod types;
-mod value;
+mod check;
+mod front;
+mod runtime;
 mod vm;
 
 use std::io::Write as _;
@@ -93,12 +87,12 @@ fn run_file(path: &str) -> anyhow::Result<()> {
     // through the artifact cache (`tgt/`): compile once to an artifact, then
     // reload and run it without re-parsing until the source changes.
     let (value, _) = if use_vm() {
-        artifact::run_cached(path, &root, &env)?
+        vm::artifact::run_cached(path, &root, &env)?
     } else {
         let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
-        eval::eval_source(&src, &env)?
+        runtime::eval::eval_source(&src, &env)?
     };
-    if !matches!(value, eval::Value::Unit) {
+    if !matches!(value, runtime::eval::Value::Unit) {
         println!("{value}");
     }
     Ok(())
@@ -114,13 +108,13 @@ fn use_vm() -> bool {
 /// reported the same way; the dynamic runtime is never invoked.
 fn check_file(path: &str) -> anyhow::Result<()> {
     let src = std::fs::read_to_string(path).with_context(|| path.to_string())?;
-    let stmts = parser::parse(lexer::lex(&src)?)?;
-    let errors = types::check_program(&stmts);
+    let stmts = front::parser::parse(front::lexer::lex(&src)?)?;
+    let errors = check::types::check_program(&stmts);
     if errors.is_empty() {
         println!("{path}: no type errors");
         return Ok(());
     }
-    for types::TypeError(message) in &errors {
+    for check::types::TypeError(message) in &errors {
         eprintln!("type error: {message}");
     }
     anyhow::bail!("{} type error(s)", errors.len());
@@ -178,14 +172,14 @@ fn repl() -> anyhow::Result<()> {
         let outcome = if use_vm() {
             vm::run_source(&buffer, &env)
         } else {
-            eval::eval_source(&buffer, &env)
+            runtime::eval::eval_source(&buffer, &env)
         };
         match outcome {
             // Thread the resulting scope forward so bindings persist across
             // lines (each entry's frames become the next entry's base).
             Ok((value, next)) => {
                 env = next;
-                if !matches!(value, eval::Value::Unit) {
+                if !matches!(value, runtime::eval::Value::Unit) {
                     println!("{value}");
                 }
             }
@@ -235,10 +229,10 @@ fn balanced(src: &str) -> bool {
 /// Build the base environment: builtins installed, std core evaluated. Returns
 /// the env threaded through core so its bindings are visible to callers
 /// (bindings accumulate in threaded frames, not the root scope).
-fn root_env() -> anyhow::Result<eval::Env> {
-    let env = eval::Env::default();
-    builtins::install(&env);
-    let (_, after_core) = eval::eval_source(STD_CORE, &env).context("loading std core")?;
+fn root_env() -> anyhow::Result<runtime::eval::Env> {
+    let env = runtime::eval::Env::default();
+    runtime::builtins::install(&env);
+    let (_, after_core) = runtime::eval::eval_source(STD_CORE, &env).context("loading std core")?;
     // Lift core bindings into the shared root scope so imported modules
     // (which parent off root, not the threaded chain) can see them.
     after_core.promote_to_root();

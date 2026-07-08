@@ -3,10 +3,10 @@
 
 use std::rc::Rc;
 
-use crate::ast::Arm;
-use crate::ast::BinOp;
-use crate::ast::Expr;
-use crate::eval::Value;
+use crate::front::ast::Arm;
+use crate::front::ast::BinOp;
+use crate::front::ast::Expr;
+use crate::runtime::eval::Value;
 
 /// One bytecode instruction. Operands that need rich data (literals, names,
 /// nested lambdas, sub-expressions) carry it inline rather than via a constant

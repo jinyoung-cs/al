@@ -5,8 +5,8 @@
 
 use std::rc::Rc;
 
-use crate::ast::Expr;
-use crate::eval::Value;
+use crate::front::ast::Expr;
+use crate::runtime::eval::Value;
 use crate::vm::op::Chunk;
 use crate::vm::op::Op;
 

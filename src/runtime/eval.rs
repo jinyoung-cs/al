@@ -1,24 +1,24 @@
 //! Tree-walking evaluator: the `eval` recursion, application/dispatch, binary
 //! ops, `.`-elimination, `try`, and trait-dictionary threading. The environment
-//! it runs against lives in `crate::env`; the values it produces in
-//! `crate::value`.
+//! it runs against lives in `crate::runtime::env`; the values it produces in
+//! `crate::runtime::value`.
 
 use std::rc::Rc;
 
 use anyhow::Context as _;
 
-use crate::ast::Arm;
-use crate::ast::BinOp;
-use crate::ast::Expr;
+use crate::front::ast::Arm;
+use crate::front::ast::BinOp;
+use crate::front::ast::Expr;
 // The env and value layers live in sibling modules; re-export the surface so
 // existing `eval::Env` / `eval::Value` / … paths keep resolving unchanged.
-pub use crate::env::Env;
-pub(crate) use crate::env::resolve_child;
-pub use crate::value::NativeFn;
-pub use crate::value::Value;
-pub(crate) use crate::value::boolean;
-use crate::value::is_opaque;
-pub(crate) use crate::value::value_eq;
+pub use crate::runtime::env::Env;
+pub(crate) use crate::runtime::env::resolve_child;
+pub use crate::runtime::value::NativeFn;
+pub use crate::runtime::value::Value;
+pub(crate) use crate::runtime::value::boolean;
+use crate::runtime::value::is_opaque;
+pub(crate) use crate::runtime::value::value_eq;
 
 /// The result of evaluating an expression: an ordinary value, or an in-flight
 /// early-exit (`ret` / a `try` on a sum's tail variant) carrying the value to
@@ -96,8 +96,8 @@ fn eval_program_flow(stmts: &[Expr], env: &Env, top_level: bool) -> anyhow::Resu
 /// Lex, parse, and evaluate source in `env`, returning the value and the
 /// resulting scope (so callers that persist bindings can keep threading it).
 pub fn eval_source(src: &str, env: &Env) -> anyhow::Result<(Value, Env)> {
-    let toks = crate::lexer::lex(src)?;
-    let stmts = crate::parser::parse(toks)?;
+    let toks = crate::front::lexer::lex(src)?;
+    let stmts = crate::front::parser::parse(toks)?;
     eval_program(&stmts, env)
 }
 
