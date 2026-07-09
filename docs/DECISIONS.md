@@ -679,3 +679,53 @@ unbound `:` field, which is acceptable).
 **Confidence (post-check).** 88% — the parse-time-shape rule is the same guard the
 checker's `register_type_binding` already uses, so runtime and checker agree by
 construction; scoped to the Record arm, the 79 tests are traced safe.
+
+---
+
+## D6 — sum construction is the labeled-value literal `(label = value)`
+
+**Author-driven.** `ok(5)` is retired. It *looks* like a function call but is
+incoherent: for `ok` to be a callable injection it must be **bound somewhere** as
+a function — the only source is the sum declaration injecting `ok`/`err` into
+scope (A3, the sibling-injection we are killing) or a name-resolution special-case
+("unbound lowercase name applied ⟹ injection"). Either way `ok(5)` only works by
+*adding back* a special case. Haskell survives `Ok 5` via a separate capitalized
+constructor namespace; al deliberately has none (the thesis). So the defense that
+works there does not transfer. `ok(5)` is disqualified — incoherent without
+special-casing.
+
+**Ruling — one former, derived from D1.** A value of the labeled type `l: T` is
+`(l = v)` (D1). So construction is the **labeled-value literal `(label = value)`**,
+the exact mirror of the labeled-*type* former `(label: Type)`. `=` means "has
+value" uniformly; `(ok = 5)` reads "the `ok` label has value 5" — identical to a
+record field, because sum construction and record construction are *one former*
+(∏{x}≅∐{x}: a one-member record and a one-variant sum coincide). Stored
+structurally as `Labeled("ok", 5)` — anonymous, **no link to any sum** unless
+ascribed `(ok = 5): Result`. (Exactly "store structurally, no link if
+unspecified.")
+- `:` for construction (`ok: 5`) is REJECTED — `:` means has-type, and `5` is a
+  value; it also collides with the variant declaration `ok: Int`.
+- Statement-level `ok = 5` is a *binding*; a labeled value in expression position
+  takes parens `(ok = 5)`, same as a record literal. Consistent.
+
+**Point-free injection is recovered without magic (author's insight).** If you
+want a callable injection, you *write one* — an ordinary function:
+```
+ok = (value: T) -> (ok = value): (ok: T) @ T     // ok : (T) -> (ok: T)
+xs |> map(ok)                                     // point-free, no built-in
+```
+The injection `T → (ok: T)` is written in plain al; nothing is conjured. The label
+`ok` and the function name are **independent** (the label is not a bound name —
+this is why A3 dies for real). The mirror is exact: `(ok: T)` the labeled type,
+`(ok = v)` the labeled value, the function maps between them. Verified this works
+today (as records): `xs |> map((v) -> (ok = v))` → `[(ok = 1), …]`.
+
+**What this reshapes for the sum-dissolve.** Not "make `ok(5)` and `(ok = 5)`
+coincide" — rather: `(label = value)` IS the value, `ok(5)` goes away. Sum
+construction stops binding constructor names (A3 dies); a constructed value is a
+structural `Labeled`, matched by `.()` on its label as today. The eliminator side
+(`.()`) is unchanged; only the construction side changes.
+
+**Adversarial check.** Deferred (cleanly derived, author-steered, context-limited).
+Flag for a panel before implementing the runtime change.
+**Confidence.** 85%.
