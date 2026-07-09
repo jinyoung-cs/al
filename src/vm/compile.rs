@@ -68,7 +68,7 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
         }
         Expr::Lambda(arm) => chunk.ops.push(Op::Closure(Rc::new(arm.clone()))),
         Expr::Apply(head, arg) => {
-            // `recv.member(arg)` — UFCS / module / record dispatch as one op.
+            // `recv.member(arg)` — module / record-projection-then-apply as one op.
             if let Expr::Dot(recv, func) = head.as_ref()
                 && let Expr::Var(name) | Expr::Tag(name) = func.as_ref()
             {

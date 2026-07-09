@@ -34,11 +34,11 @@ pub(super) enum Op {
     List(usize),
     /// Pop callee then argument (argument on top) and apply.
     Call,
-    /// `recv.rhs` — projection or reverse-apply for the receiver on top of stack.
-    /// The rhs AST rides inline (it may be a projection or a pipe target).
+    /// `recv.rhs` — elimination for the receiver on top of stack (project a
+    /// member, resolve a module child, or match a sum). The rhs AST rides inline.
     Dot(Box<Expr>),
-    /// UFCS / module / record dispatch for `recv.member(arg)`. `recv` then `arg`
-    /// are on the stack (arg on top); `member` is the name.
+    /// Module / record-projection-then-apply for `recv.member(arg)`. `recv` then
+    /// `arg` are on the stack (arg on top); `member` is the name.
     DotCall(String),
     /// Bind the top of stack to `name` in the current scope.
     Bind(String),

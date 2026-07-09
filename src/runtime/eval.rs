@@ -21,7 +21,7 @@ use crate::runtime::value::is_opaque;
 pub(crate) use crate::runtime::value::value_eq;
 
 /// The result of evaluating an expression: an ordinary value, or an in-flight
-/// early-exit (`ret` / a `try` on a sum's tail variant) carrying the value to
+/// early-exit (a `try` on a sum's tail variant) carrying the value to
 /// return from the enclosing function. Control flow rides this channel — never
 /// the error channel — so a real `Err` stays a real error and propagation can't
 /// be confused with (or corrupted by) failure handling.
@@ -57,7 +57,7 @@ pub(crate) fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, 
     Ok((value, scope))
 }
 
-/// As `eval_program`, but surfaces an in-flight early-exit (`ret` / a tail-
+/// As `eval_program`, but surfaces an in-flight early-exit (a tail-
 /// variant `try`) as `Flow::Propagate` so it can keep unwinding to the enclosing
 /// function. A statement-level early-exit stops evaluating the rest of the block.
 /// Trait impls register only at `top_level` — the checker rejects nested ones,
@@ -392,8 +392,8 @@ fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
 }
 
 /// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; a
-/// PascalCase name with no binding falls back to a bare constructor. Used by
-/// UFCS dispatch and the VM's `Op::Load`.
+/// PascalCase name with no binding falls back to a bare constructor. Used by the
+/// VM's `Op::Load`.
 pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
     if let Some(value) = env.get(name) {
         return Ok(value);
@@ -433,7 +433,7 @@ pub(crate) fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
 
 /// Apply `head` to `arg`. This is the function-call boundary, so an early-exit
 /// unwinding from the body (`Flow::Propagate`) stops here and becomes the
-/// call's value — `ret` returns from *this* function, not its caller.
+/// call's value — a `try` propagation returns from *this* function, not its caller.
 pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
@@ -442,9 +442,9 @@ pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
         Value::Bounded(arm, captured, bounds) => run_closure(&arm, arg, captured, Some(&bounds)),
         // Applying a *record of handlers* to a sum value is a match: project the
         // field named by the value's variant tag and call it with the payload.
-        // `(ok = v -> …, err = e -> …)` applied to `ok(5)` runs the `ok` handler
-        // on `5`. A `_` field is the fallback when no tag field matches. This is
-        // the one elimination rule — no special match construct.
+        // `(ok = v -> …, err = e -> …)` applied to `(ok = 5)` runs the `ok`
+        // handler on `5`. A `_` field is the fallback when no tag field matches.
+        // This is the one elimination rule — no special match construct.
         Value::Record(handlers) => dispatch(&handlers, arg),
         other => anyhow::bail!("cannot call {other} — not a function"),
     }
@@ -453,7 +453,7 @@ pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
 /// Run a closure body with `arg` bound to its parameters, optionally threading
 /// trait dictionaries first (for a bounded function). This is a *call boundary*:
 /// an early-exit (`Flow::Propagate`) from the body stops here and becomes the
-/// call's value — `ret`/`try` return from *this* function, not its caller.
+/// call's value — a `try` propagation returns from *this* function, not its caller.
 fn run_closure(
     arm: &Arm,
     arg: Value,
@@ -530,9 +530,9 @@ fn dispatch(handlers: &[(Option<String>, Value)], scrutinee: Value) -> anyhow::R
 
 /// Resolve each `(var, trait)` bound to a concrete type — by the runtime kind of
 /// an argument whose parameter is annotated with that var — look up the matching
-/// dictionary, and bind its fields into the call scope. So a method call in the
-/// body (`x.lt(y)`, which UFCS-desugars to `lt(x, y)`) finds `lt` in scope. This
-/// is the Wadler-Blott implicit-dictionary pass, applied at the call boundary.
+/// dictionary, and bind its fields into the call scope. So a call in the body
+/// (`x |> lt(y)`) finds `lt` in scope (the dict threaded it). This is the
+/// Wadler-Blott implicit-dictionary pass, applied at the call boundary.
 pub(crate) fn thread_dictionaries(
     arm: &Arm,
     bounds: &[(String, String)],

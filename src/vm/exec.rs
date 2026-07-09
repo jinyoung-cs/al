@@ -171,9 +171,9 @@ fn run_vm_closure(
     }))
 }
 
-/// `recv . rhs` on the VM: positional/labeled projection and module-child
-/// resolution as in the tree-walker, but reverse-apply (`rhs(recv)`) routes
-/// through `vm_apply` so the applied function's body also runs on the VM.
+/// `recv . rhs` on the VM: positional/labeled projection, module-child
+/// resolution, sum match, and type-member projection, as in the tree-walker. A
+/// handler-record rhs routes through `vm_apply` so the match runs on the VM.
 fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     if let Expr::Int(index) = rhs
         && let Value::Record(members) = &receiver
@@ -220,8 +220,8 @@ fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
 }
 
 /// `recv.member(arg)` on the VM — `.member` projects (a module child or record
-/// field), then the projected function is applied to `arg`. Never UFCS (that is
-/// `|>`); a non-projectable receiver is an error.
+/// field), then the projected function is applied to `arg`. A non-projectable
+/// receiver is an error (reverse application is `|>`, not `.`).
 fn vm_dot_call(receiver: Value, member: &str, arg: Value, env: &Env) -> anyhow::Result<Flow> {
     match &receiver {
         Value::Dir(path) => {

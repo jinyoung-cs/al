@@ -25,7 +25,6 @@ pub fn parse(toks: Vec<Tok>) -> anyhow::Result<Vec<Expr>> {
         pos: 0,
         close_of,
         depth: 0,
-        no_block_arg: false,
     }
     .program()
 }
@@ -54,9 +53,6 @@ struct Parser {
     pos: usize,
     close_of: Vec<Option<usize>>,
     depth: usize,
-    /// While parsing an `if`/`else if` condition, a `{` opens the branch block,
-    /// so application must not swallow it as a (lazy-block) argument.
-    no_block_arg: bool,
 }
 
 impl Parser {
@@ -542,17 +538,6 @@ impl Parser {
                 let rhs = self.atom()?;
                 expr = Expr::Dot(Box::new(expr), Box::new(rhs));
             } else if self.starts_atom() {
-                // In a condition, a `{` opens the branch block and `is`/`else`
-                // are keywords — none are application arguments, so stop.
-                let blocks_arg = self.no_block_arg
-                    && match self.peek() {
-                        Tok::LBrace => true,
-                        Tok::Ident(name) => name == "is" || name == "else",
-                        _ => false,
-                    };
-                if blocks_arg {
-                    break;
-                }
                 let arg = thunk_blocks(self.atom()?);
                 expr = Expr::Apply(Box::new(expr), Box::new(arg));
             } else {

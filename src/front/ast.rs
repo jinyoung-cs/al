@@ -19,9 +19,10 @@ pub enum Expr {
     Bin(BinOp, Box<Expr>, Box<Expr>),
     /// `a , b , ...` — a record. Members carry an optional label.
     Record(Vec<Field>),
-    /// `ok: t | err: e` — a sum former: labeled variants, each with an optional
+    /// `ok: T | err: E` — a sum former: labeled variants, each with an optional
     /// payload type (a bare `true` variant has `None`, i.e. a Unit payload).
-    /// Declaring it binds each variant name as a constructor in scope.
+    /// Evaluates to a type-value and binds nothing — a variant value is the
+    /// labeled-value literal `(ok = 5)`, constructed directly (D6/D7).
     Sum(Vec<Variant>),
     /// `[a, b, c]` — an ordered list literal.
     List(Vec<Expr>),
@@ -34,7 +35,9 @@ pub enum Expr {
     Lambda(Arm),
     /// `f x` — application. Receiver then argument.
     Apply(Box<Expr>, Box<Expr>),
-    /// `recv . field-or-fn` — project if member exists, else reverse-apply.
+    /// `recv . rhs` — elimination: project a product member, resolve a module
+    /// child, or match a sum via a handler record. A no-match is an error (never
+    /// reverse-apply — that is `|>`).
     Dot(Box<Expr>, Box<Expr>),
     /// `try expr` — unwrap a sum's head, or early-exit the enclosing function
     /// with the tail variant (the Result/Option propagation form).

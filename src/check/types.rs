@@ -689,7 +689,9 @@ impl Checker {
             }
             Expr::Apply(head, arg) => {
                 let arg_ty = self.infer(arg);
-                // Applying a constructor (`ok(5)`) yields its sum type.
+                // Legacy constructor-application typing (`ok(5)` → its sum type).
+                // Dormant since D7 retired `ok(5)` for the `(ok = 5)` literal; kept
+                // until the checker learns to type `(ok = 5)` as sum construction.
                 if let Expr::Var(tag) = head.as_ref()
                     && self.variant_of.contains_key(tag)
                 {

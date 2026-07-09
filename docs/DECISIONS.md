@@ -814,6 +814,48 @@ gradual — it goes dormant once `ok(5)` is gone; a follow-up teaches it to reco
   verify and remove), `tail_tags`/`register_tail`/`is_tail`, and dead match arms.
 
 **Note:** `tail_tags` is still registered (by `Expr::Sum`) so `try` works until
-C3's `.arm?` replaces it. `Value::Tagged`/`Ctor` are no longer *constructed* by
-the runtime (nothing builds them post-C2) but the enum variants + match arms
-remain until C4 confirms and sweeps.
+C3's `.arm?` replaces it. **CORRECTION (cleanup audit):** an earlier claim that
+`Value::Tagged`/`Ctor` are no longer constructed post-C2 was FALSE — they are
+still LIVE, via the *bare-PascalCase-constructor* path: an unbound PascalCase
+`Foo` → `Value::Ctor("Foo")` (eval `Expr::Tag` fallback), applying it `Foo(5)` →
+`Value::Tagged("Foo", 5)` (the `apply` arm), and `kind()` returns `Value::Ctor`
+for a type name. **This is the same `ok(5)` sin D6 retired, surviving under
+PascalCase** — flagged as an open decision (see D8 below): under A3+A6 an unbound
+`Foo` should be a `Value::Type` and `Foo(5)` an error; `kind` should return
+`Value::Type`. C4's Tagged/Ctor removal is blocked on that decision + C3.
+
+---
+
+## D8 — bare PascalCase `Foo` / `Foo(5)`: the same sin as `ok(5)` (PENDING author)
+
+**Surfaced by the cleanup audit (0.92 confidence).** An unbound PascalCase name
+`Foo` evaluates to `Value::Ctor("Foo")` (eval's `Expr::Tag` fallback); applying it
+`Foo(5)` builds `Value::Tagged("Foo", 5)` (the `apply` arm `Ctor(tag) => Tagged`).
+This is **structurally identical to the retired `ok(5)`**: an unbound name silently
+becomes a callable tag, then application constructs. D6 disqualified that for
+lowercase (A4: needs special-casing); the *same mechanism* survives for PascalCase.
+
+**Derivation (why it's incoherent):**
+- A3 (casing law): PascalCase is the *type* tier. A6 (full-B): a type is a
+  `Value::Type`. So an unbound `Foo` should evaluate to
+  `Value::Type(Expr::Tag("Foo"))`, NOT a `Value::Ctor`. The current fallback
+  contradicts A3+A6.
+- `Foo(5)` → `Tagged` is `ok(5)` with a capital letter — D6's disqualification
+  (A4, no special-casing) applies word-for-word. D6 explicitly notes al has no
+  Haskell-style capitalized-constructor namespace, so there is no asymmetry to
+  lean on.
+- `kind()` returns `Value::Ctor("Int")` — a type name as a *constructor tag*.
+  Under A6 it should return a `Value::Type`. `Ctor` is doing double duty (bare tag
+  + type-name result), both wrong post-D7.
+
+**Recommended ruling (author's call):**
+- Unbound PascalCase `Foo` → `Value::Type` (a type-value), not `Ctor`.
+- `Foo(5)` → error ("cannot call a type-value") — consistent with `ok(5)` gone.
+- `kind()` → returns a `Value::Type`, not `Ctor`.
+- Then `Value::Ctor` and `Value::Tagged` are genuinely dead → removed in C4.
+
+**Why PENDING, not done:** this decides what a bare PascalCase name *means* in
+value position and removes a currently-working feature (`Foo(5)`) — a semantic
+choice, not mechanical cleanup. It also bundles with C4 (Ctor/Tagged removal) and
+should land after C3 (`.arm?`). Author decides whether `Foo(5)` is simply an error
+or whether bare PascalCase application has any legitimate use worth keeping.
