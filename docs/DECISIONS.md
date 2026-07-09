@@ -78,37 +78,38 @@ unblocks declaring `Ord`/`Point` in the tour. Full staged plan: KEYSTONE.md.
 
 ---
 
-## At-a-glance (what this branch did, for the author's return)
+## At-a-glance (current state — read AXIOMS.md for the laws, this log for the why)
 
-**Shipped, both backends green, 79 tests, clippy/fmt clean:**
-- **A1 fixed** — killed `single_variant_decl`; `=` is case-uniform (`n=42; Bar=n`
-  binds 42, no longer drops it). [D2]
-- **A4 fixed** — nominal `Type::Named`-by-string replaced with a structural core
-  (`Labeled`/`Product`/`Sum`); `Point ≡ Pair` by structure, for *both* sums and
-  product brands. [D-repr, D3]
-- **Bool dissolved** into `true|false` — one identity model (forced: the prelude
-  declares it, so name-vs-primitive were two models of one type).
-- **Traits are declared, structurally-checked record types** — the wrong-fields
-  hole closed (an impl must match its declared trait); undeclared stays gradual.
+On `master`, both backends green (80 tests), clippy/fmt clean.
+
+**Shipped:**
+- **`=` is case-uniform** (A1) — no `single_variant_decl`. [D2]
+- **Structural type identity** (A4) — no nominal `Named`; `Point ≡ Pair` by
+  shape, sums and product brands. [D-repr, D3]
+- **Bool dissolved** to `true | false` (one identity model).
+- **Traits are declared, structurally-checked record types**; undeclared gradual.
   [D3]
-- **6 soundness/correctness bugs** an adversarial review found (multiset sum,
-  mixed-label product, impl-key order, multi-var traits, single-field projection,
-  `if…is` payload typing) — fixed with regression tests. [R1]
-- **`kind()` no longer invents a `Char` type.**
+- **Control flow has no keywords** — `ret`, `if`/`else`/`is`/`match` all removed;
+  branching is `.()` total elimination. `try` remains (→ `.arm?` at D7 C3).
+- **Full-B stage 1** — a type expression evaluates to `Value::Type`; `.Type`
+  projection works (`Point.x` → `Int`). [D4, D5]
+- **Sum-dissolve C0–C2** — construction is the labeled-value literal `(ok = 5)`;
+  `ok(5)` retired; `Expr::Sum` binds nothing (A3 dead). `compatible` gained
+  injection (`(ok = 5): Result` checks, bogus variant caught). [D6, D7]
+- **6 soundness bugs** an adversarial review caught. [R1]
 
-**Design settled + adversarially refuted (in this log):** D1 (labeled types:
-distinct, iso, no subtyping), D-repr (the structural enum), D2 (no one-variant
-literal), D3 (usage-driven traits). Each survived a refutation panel; where my
-*reasoning* was unsound (D1's cardinality step) or my *proposal* was throwaway
-(D2 leading-`|`, D3 shape-recognition), it is recorded as corrected.
+**Design settled + adversarially refuted:** D1, D-repr, D2, D3, D4, D5, D6, D7 —
+each survived a panel; where my reasoning was unsound or a proposal throwaway,
+the correction is recorded in place.
 
-**Deliberately NOT done — the author's call (see KEYSTONE.md):** the types-as-
-evaluated-values change (a type expression evaluates to a type-value; runtime
-sums gain structural identity). It is the one remaining root that A2, A3,
-`tail_tags` pollution, the forward-ref alias gap, `.Type`, and the one-variant
-literal all collapse into — a value-representation change across parser+eval+vm.
-Every keystone-*independent* step up to that boundary is done; the keystone
-itself waits for you. KEYSTONE.md is the staged design brief.
+**Open / next:**
+- **D7 C3** — build `.arm?` (propagating eliminator), retire `try`, kill
+  `tail_tags`. **C4** — dead-code sweep. (KEYSTONE.md stage 3.)
+- **D8 (PENDING author)** — bare PascalCase `Foo`/`Foo(5)` is the same sin as the
+  retired `ok(5)`; recommended: `Foo` → `Value::Type`, `Foo(5)` → error, `kind` →
+  `Value::Type`. Unblocks C4's `Tagged`/`Ctor` removal.
+- Deferred: D-set (product set-semantics, `.Int` selection), the `@`/`&` generics
+  model (checker still uses free-PascalCase), `Fn`/`List`/`Char` holes.
 
 ---
 
