@@ -73,8 +73,10 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
   `else`, `is`, `match`, or `ret` keyword. `try` (unwrap-or-propagate a sum's
   tail) remains; it becomes `.arm?` once types-as-values lands.
 - **Sums:** declarations (`Shape = circle: Int | square: Int`), bare variants
-  (`Bool = true | false`), construction (`ok(5)`, `circle(3)`, bare `none`),
-  dispatch via handler records (`val.(label = binder -> body, …)`), `_` fallback.
+  (`Bool = true | false`), construction (`ok(5)`, `circle(3)`, bare `none` —
+  though the decided form is the labeled-value literal `(ok = 5)`; `ok(5)` is
+  retired by the sum-dissolve, see DECISIONS.md D6), dispatch via handler records
+  (`val.(label = binder -> body, …)`), `_` fallback.
 - **Traits:** a trait is a record-of-functions; an impl is registered by a
   trailing ascription (`int_ord = (…): Ord(Int)`); a bound (`& a: Ord`) resolves
   the dictionary by the argument's type at the call and **runs** — `min(3, 5)`.

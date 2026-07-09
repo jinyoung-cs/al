@@ -425,9 +425,11 @@ because eager evaluation already orders the effects.
   (`s.(a = …, b = …)`). It never resolves a name in outer scope — a `.`-call on
   a non-record is a hard error directing you to `|>`. UFCS is fully gone; std,
   the tour, and tests all pipe. Resolves the audit's `.`-overload and
-  Record-blocks-UFCS findings. STILL DESIGN: replace positional `.0` with
-  by-type `.Type` and forbid duplicate-typed unlabeled products (`(Int, Int)`)
-  — that piece waits on structural types.
+  Record-blocks-UFCS findings. Projection now also works one height up: `Point.x`
+  on a *type*-value yields that member's type (`Int`) — the mirror of `point.x`
+  (DONE, both backends; D5). STILL DESIGN: replace positional `.0` on unlabeled
+  products with by-type selection (`.Int`) and forbid duplicate-typed unlabeled
+  products (`(Int, Int)`) — the D-set piece, waits on the runtime product model.
 - **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
   `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
   needed — they are plain natives.
@@ -466,9 +468,12 @@ Confirmed but deferred, mostly to the type layer:
   from *its own* directory, not the caller's. Predictable but not lexical.
 
 Resolved since this list was written: error handling (`std`'s `Result`/`Option`
-+ the `try` keyword for propagation); multi-way conditionals (`if`/`else if`/
-`else` keywords); circular imports (caught with a clear error via the
-in-progress `loading` set, not the depth guard).
++ `try` for propagation, becoming `.arm?`); multi-way conditionals (now `.()`
+total elimination — the `if`/`else`/`is`/`ret`/`match` keywords are all removed,
+branching is one construct); circular imports (caught with a clear error via the
+`loading` set, not the depth guard). The **global-string-tags** issue above is
+the target of the sum-dissolve (D6/D7): construction becomes the labeled-value
+literal `(ok = 5)` stored structurally, so constructors stop being global names.
 
 ## Bootstrap (north star) — graduates al to v1.0
 
