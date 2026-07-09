@@ -415,18 +415,21 @@ pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
 /// Generalizes Err/None propagation to any sum's failure case — structurally,
 /// by tail position, not by name.
 pub(crate) fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
-    let tag = match &value {
-        Value::Tagged(tag, _) | Value::Ctor(tag) => tag.clone(),
-        other => anyhow::bail!("`try` expects a sum value, found {other}"),
+    // The variant tag + payload — from a Tagged/Ctor or, under the dissolved
+    // construction (D7), a one-field labeled record `(ok = 5)`.
+    let (tag, payload) = match &value {
+        Value::Tagged(tag, payload) => (tag.clone(), (**payload).clone()),
+        Value::Ctor(tag) => (tag.clone(), Value::Unit),
+        _ => match single_labeled(&value) {
+            Some((label, payload)) => (label.to_string(), payload.clone()),
+            None => anyhow::bail!("`try` expects a sum value, found {value}"),
+        },
     };
     if env.is_tail(&tag) {
         return Ok(Flow::Propagate(value));
     }
-    // Non-tail: unwrap the payload (a bare constructor yields Unit).
-    Ok(Flow::Value(match value {
-        Value::Tagged(_, payload) => *payload,
-        _ => Value::Unit,
-    }))
+    // Non-tail: unwrap the payload (a nullary variant yields Unit).
+    Ok(Flow::Value(payload))
 }
 
 /// Apply `head` to `arg`. This is the function-call boundary, so an early-exit
@@ -494,6 +497,16 @@ fn dispatch(handlers: &[(Option<String>, Value)], scrutinee: Value) -> anyhow::R
     let (tag, payload) = match scrutinee {
         Value::Tagged(tag, payload) => (tag, *payload),
         Value::Ctor(tag) => (tag, Value::Unit),
+        // A one-field labeled record IS a sum value under the dissolved
+        // `(label = value)` construction (D7) — dispatch on its label. A multi-
+        // field record has no single variant, so it is not matchable.
+        Value::Record(members) => match members.as_slice() {
+            [(Some(label), payload)] => (label.clone(), payload.clone()),
+            _ => anyhow::bail!(
+                "cannot match {} — a match scrutinee must be a single-variant value",
+                Value::Record(members)
+            ),
+        },
         other => anyhow::bail!("cannot match {other} — not a sum value"),
     };
     let field = |name: &str| {
