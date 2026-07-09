@@ -165,13 +165,14 @@ fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
         .collect()
 }
 
-/// The Bool value for a condition — the nullary sum constructor `true` / `false`
-/// (as an applied-Unit tag), so comparisons produce ordinary sum values.
+/// The Bool value for a condition — the nullary sum variant `true` / `false`,
+/// under the dissolved construction (D7) a one-field Unit record `(true = ())` /
+/// `(false = ())`. Displays as the bare label; matches via `.()` by label.
 pub(crate) fn boolean(cond: bool) -> Value {
-    Value::Tagged(
-        if cond { "true" } else { "false" }.into(),
-        Box::new(Value::Unit),
-    )
+    Value::Record(vec![(
+        Some(if cond { "true" } else { "false" }.into()),
+        Value::Unit,
+    )])
 }
 
 impl std::fmt::Display for Value {
@@ -208,9 +209,7 @@ impl std::fmt::Display for Value {
             // variant (`(none = ())`, `(true = ())`) — show just the label, so a
             // Bool/`none` reads as `true`/`none`, not `(true = ())`. (D7.)
             Value::Record(members) => match members.as_slice() {
-                [(Some(label), payload)] if matches!(payload, Value::Unit) => {
-                    write!(formatter, "{label}")
-                }
+                [(Some(label), Value::Unit)] => write!(formatter, "{label}"),
                 _ => {
                     write!(formatter, "(")?;
                     for (idx, (label, value)) in members.iter().enumerate() {

@@ -141,6 +141,16 @@ pub fn compatible(left: &Type, right: &Type) -> bool {
         // subtyping, D1) — but a bare unlabeled atom (`Labeled(None, T)`) is just
         // `T`, so it unwraps.
         (Type::Labeled(None, a), other) | (other, Type::Labeled(None, a)) => compatible(a, other),
+        // A labeled value `(ok = 5)` : `ok: Int` is a value of a sum that *contains*
+        // that variant — injection (D6/D7). `(ok = 5): Result` checks because
+        // `Result` has an `ok: Int` variant. Directional in meaning (a variant fits
+        // its sum, not vice-versa), but the consistency relation accepts either
+        // order. A whole sum is not compatible with a single labeled slot unless it
+        // is that one-variant sum (handled by the Labeled/Labeled arm after this).
+        (Type::Labeled(Some(l), a), Type::Sum(variants))
+        | (Type::Sum(variants), Type::Labeled(Some(l), a)) => variants.iter().any(|variant| {
+            matches!(variant, Type::Labeled(Some(vl), vp) if vl == l && compatible(a, vp))
+        }),
         (Type::Labeled(la, a), Type::Labeled(lb, b)) => la == lb && compatible(a, b),
         (Type::Product(a), Type::Product(b)) => product_compatible(a, b),
         (Type::Sum(a), Type::Sum(b)) => sum_compatible(a, b),
@@ -770,6 +780,10 @@ impl Checker {
                         Some(Type::Labeled(_, payload)) => (**payload).clone(),
                         _ => Type::Unknown,
                     },
+                    // A one-field labeled value `(ok = 5)` IS a sum value under the
+                    // dissolved construction (D7) — its payload is the unwrapped
+                    // type. (A one-variant sum and one-field product coincide.)
+                    Type::Labeled(_, payload) => (**payload).clone(),
                     Type::Unknown | Type::Var(_) => Type::Unknown,
                     other => {
                         self.error(format!("`try` expects a sum value, found {other}"));

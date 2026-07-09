@@ -124,9 +124,9 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
 }
 
 fn make_sum(tags: &[String], env: &Env) -> Value {
-    for tag in tags {
-        env.set(tag.clone(), Value::Ctor(tag.clone()));
-    }
+    // A sum former no longer injects constructor names (A3 dies) — construction
+    // is the `(ok = 5)` literal. The tail is still registered so `try` works
+    // until `.arm?` replaces it (C3). (D7.)
     if let Some(tail) = tags.last() {
         env.register_tail(tail);
     }

@@ -9,9 +9,9 @@
 // `true` / `false` are nullary sum variants produced by `== < >`.
 Bool = true | false
 
-not = (flag: Bool) -> flag.(true = _ -> false, false = _ -> true): Bool
-and = (a: Bool, b: Bool) -> a.(true = _ -> b, false = _ -> false): Bool
-or  = (a: Bool, b: Bool) -> a.(true = _ -> true, false = _ -> b): Bool
+not = (flag: Bool) -> flag.(true = _ -> (false = ()), false = _ -> (true = ())): Bool
+and = (a: Bool, b: Bool) -> a.(true = _ -> b, false = _ -> (false = ())): Bool
+or  = (a: Bool, b: Bool) -> a.(true = _ -> (true = ()), false = _ -> b): Bool
 
 // `>=`, `<=`, `!=` derived from the primitive comparisons.
 gte = (x: A, y: A) -> not(x < y): Bool
@@ -38,8 +38,8 @@ or_else = (opt: Option, fallback: A) -> opt.(
 
 // map over the success/present case.
 map_ok = (res: Result, f: Fn) -> res.(
-  ok  = v -> ok(f(v)),
-  err = e -> err(e)
+  ok  = v -> (ok = f(v)),
+  err = e -> (err = e)
 ): Result
 
 // ── List ────────────────────────────────────────────────────────────

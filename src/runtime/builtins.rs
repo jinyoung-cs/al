@@ -252,9 +252,10 @@ fn map_get(arg: Value) -> anyhow::Result<Value> {
         .iter()
         .find(|(k, _)| crate::runtime::eval::value_eq(k, key))
         .map(|(_, v)| v.clone());
+    // `some v` / `none` as dissolved sum values: one-field labeled records (D7).
     Ok(match found {
-        Some(value) => Value::Tagged("some".into(), Box::new(value)),
-        None => Value::Ctor("none".into()),
+        Some(value) => Value::Record(vec![(Some("some".into()), value)]),
+        None => Value::Record(vec![(Some("none".into()), Value::Unit)]),
     })
 }
 

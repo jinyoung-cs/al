@@ -23,7 +23,7 @@ evens_sum = range(1, 11) |> filter((n) -> n % 2 == 0) |> map((n) -> n * n) |> su
 // functions, eliminated by applying it to a sum value (`shape |> handlers`).
 Shape = circle: Int | square: Int
 area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)
-round_area = circle(5) |> area                          // pipe into the handlers
+round_area = (circle = 5) |> area                       // pipe into the handlers
 
 // ── control flow: total elimination `.()` is the only branching form ──
 // There is no `if` keyword — a match on Bool IS the conditional. `Bool =
@@ -42,14 +42,14 @@ sign = classify(-7)
 
 // matching a sum and binding a variant's payload is the same `.()` — name the
 // arm, its binder is the payload; a `_` arm covers the rest.
-checked = some(41).(some = v -> v + 1, _ = _ -> 0)
+checked = (some = 41).(some = v -> v + 1, _ = _ -> 0)
 
 // ── try: unwrap a sum, or propagate its tail variant (Err/None) ───────
 // A typed payload (`ok: Int`) lets the checker know `try`'s result type. `try x`
 // yields the head payload when present; on the tail variant it early-exits the
 // enclosing function with that variant — flat error handling, no nesting.
 Result = ok: Int | err: Str
-halve = (n: Int) -> (n % 2 == 0).(true = _ -> ok(n / 2), false = _ -> err("odd")): Result
+halve = (n: Int) -> (n % 2 == 0).(true = _ -> (ok = n / 2), false = _ -> (err = "odd")): Result
 quarter = (n: Int) -> {
   half = try halve(n)
   halve(half)

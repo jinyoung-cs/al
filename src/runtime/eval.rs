@@ -161,14 +161,13 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             }
         }
         Expr::Sum(variants) => {
-            // Declaring a sum binds each variant as a constructor in scope:
-            // `ok` becomes a function `ok(x) = tagged("ok", x)`, `true` a bare
-            // tagged value. The last variant is the sum's tail (its `try` exit
-            // case). The sum value itself is the set of tags (a type-value).
+            // A sum former evaluates to a type-value (full-B) and no longer injects
+            // constructor names (A3 dies) — a value of a variant is the labeled-
+            // value literal `(ok = 5)`, constructed directly; a callable injection
+            // is an ordinary function you write. (D6/D7.) The tail is still
+            // registered so `try` keeps working until `.arm?` replaces it (C3);
+            // `tail_tags` dies then.
             let tags: Vec<String> = variants.iter().map(|v| v.tag.clone()).collect();
-            for variant in variants {
-                env.set(variant.tag.clone(), Value::Ctor(variant.tag.clone()));
-            }
             if let Some(tail) = tags.last() {
                 env.register_tail(tail);
             }
