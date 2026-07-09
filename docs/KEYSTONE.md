@@ -89,19 +89,38 @@ Consequences, all one root:
 
 ## Staged plan (each stage green, both backends)
 
-1. **Type-value eval (F1).** Make a product/sum type expression evaluate to a
-   type-value; a bare type-declaration statement stops erroring. Smallest first
-   step; unblocks trait/product declarations as runtime statements (lets the tour
-   declare `Ord`).
-2. **Structural runtime sum identity.** `Value::Sum`/`Tagged` carry the variant
-   set; delete `tail_tags`; `eval_try` reads failure off structure. Fixes the
-   pollution bug + the `try` tail-by-position footgun.
-3. **`:` unification (A2)** and **constructor-as-projection (A3, F3)** — the
-   parse-node dissolve (F2) if chosen.
-4. **`.Type` projection + `(Int,Int)` illegal (D-set)** — the runtime product
-   model now exists to support it.
+1. **[DONE — D5] Type-value eval.** `Value::Type(Box<Expr>)` added; a product-
+   type expression evaluates to it (parse-time-shape discrimination, not runtime
+   bound-ness — my eval-time rule was caught fatal). Both backends + artifact
+   round-trip. Unblocked the tour declaring `Ord` (D3 loop closed end-to-end).
+2. **[DONE — D5] `.Type` projection.** `Point.x` → the member's type, mirror of
+   `point.x`. Both backends via shared `eval::project_type_member`.
+3. **[NEXT — the sum-dissolve] Construction is `(label = value)`; sums evaluate
+   structurally.** DECIDED (D6): `ok(5)` is retired — construction is the labeled-
+   value literal `(ok = 5)`, stored as a structural `Labeled` with no link to any
+   sum unless ascribed; a callable injection is a user-written function. This
+   dissolves A2/A3: declaring a sum stops injecting constructor names, and a
+   constructed value is structural. The eliminator side (`.()`) is unchanged.
+   **The remaining forks to refute before building:**
+   - Where does `Expr::Sum` eval go? Today it binds constructors + registers the
+     tail. Under D6 it should evaluate to a `Value::Type` (the sum type-value) and
+     bind *nothing*. But then how is `(ok = 5)` (an anonymous `Labeled`) matched
+     by `.(ok = …, err = …)` — by label, as today (works), so the match side may
+     need no change. Verify.
+   - `try`/`tail_tags`: with constructed values structural and unlinked, `try`
+     can't read "the tail variant" from a global set. `.arm?` (name the success
+     arm, exit others) replaces it and reads the value's own label — needs the
+     `.arm?` eliminator built. This is the sub-stage that kills `tail_tags`.
+   - Migration: `ok(5)` appears across std + tests. Retiring it is a wide but
+     mechanical rewrite to `(ok = 5)` — like the `ret`/`if` removals.
+4. **`.Type` on unlabeled products + `(Int,Int)` illegal (D-set).**
 5. **Redo one-variant sums** (D2) — bare `Foo = bar: Int` becomes the literal,
-   for free, once type expressions evaluate.
+   for free (type expressions now evaluate).
+
+**Recommended entry point for the sum-dissolve:** run a refutation panel on the
+`Expr::Sum`-eval + `.arm?` design (as D5 got), land the ruling as D7, THEN do the
+`ok(5)`→`(ok = 5)` migration + `Expr::Sum` eval change + `.arm?` + `tail_tags`
+deletion. It is a multi-commit stage; keep each green.
 
 ## Guardrails carried from the autonomous run
 
