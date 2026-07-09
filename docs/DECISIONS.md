@@ -782,3 +782,38 @@ gradual — it goes dormant once `ok(5)` is gone; a follow-up teaches it to reco
 `(ok = 5)` as sum construction). C3 adds one gradual `ArmProp` infer arm.
 
 **Confidence.** 87%. Atomic C2 is the risk; it is bounded (~60 mechanical lines).
+
+---
+
+## D7 progress — C0–C2 shipped (construction dissolved), C3–C4 remain
+
+**Done (both backends green, 80 tests, clippy/fmt clean):**
+- **C0** — `value_kind`/`kind` unwrap a one-field labeled record to its label;
+  single-label Unit records display as the bare label. Prereq for trait dispatch.
+- **C1** — `dispatch` + `eval_try` accept a one-field record as a sum value
+  (additive).
+- **C2 (atomic)** — `Expr::Sum`/`make_sum` stop injecting constructor names (A3
+  dies); `ok(5)` retired; construction is `(ok = 5)`. `boolean()`/map builtins →
+  records; nullary variants are Unit records showing as the bare label. Migrated
+  std/core + tour + ~30 test sites. Sum values display as `(ok = 5)`.
+  - **Bonus soundness (injection-compatibility):** `compatible` now accepts a
+    labeled value against a sum that *contains* that variant — so `(ok = 5):
+    Result` checks, `(ok = "x"): Result` is rejected (payload mismatch), and
+    `(nope = 5): Result` is rejected (no such variant). Constructing a bogus
+    variant is now *caught* — C2 tightened soundness, didn't just preserve it.
+  - The checker's `try` accepts a one-field `Labeled` as a sum value.
+
+**Remaining:**
+- **C3** — build `.arm?` (`Tok::Question`, `Expr::ArmProp`, parser fold after
+  `Dot(recv, Var)`, `Op::ArmProp`, eval + VM arms, checker gradual arm). Retire
+  `Expr::Try`/`Op::Try` (1 tour site + ~19 test snippets migrate). `.arm?`
+  semantics (D7): label matches → payload; other single-label record → propagate
+  whole value; else error. No sibling knowledge needed.
+- **C4** — dead-code sweep once `.arm?` lands: `Value::Tagged`/`Ctor`/`Sum` (are
+  any still constructed? `Sum` yes by `Expr::Sum`; `Tagged`/`Ctor` no longer —
+  verify and remove), `tail_tags`/`register_tail`/`is_tail`, and dead match arms.
+
+**Note:** `tail_tags` is still registered (by `Expr::Sum`) so `try` works until
+C3's `.arm?` replaces it. `Value::Tagged`/`Ctor` are no longer *constructed* by
+the runtime (nothing builds them post-C2) but the enum variants + match arms
+remain until C4 confirms and sweeps.
