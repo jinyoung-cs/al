@@ -529,8 +529,8 @@ impl Parser {
         Ok(base)
     }
 
-    /// Application (`f x`, `f(x)`) and projection / reverse-apply (`a.b`); UFCS
-    /// (`recv.f(args)` = `f(recv, args)`) is resolved at eval time.
+    /// Application (`f x`, `f(x)`) and `.`-elimination (`a.b` — projection, module
+    /// child, or sum match). `.` never reverse-applies; that is `|>`.
     fn postfix(&mut self) -> anyhow::Result<Expr> {
         let mut expr = self.atom()?;
         loop {
