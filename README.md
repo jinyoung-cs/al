@@ -96,9 +96,10 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
   with sources under `src/`; `std.math.gcd` resolves by `.` projection, no
   import. Modules and directories are plain records.
 
-Builtins (Rust): `len`, `first`, `rest`, `prepend`, `empty`, `print`, `show`,
-`chars`, `join`, `size`, `split`, `slice`, `read`, `read_float`, `read_file`,
-`kind`.
+Builtins (Rust) are kept to what al can't yet express itself: list access
+(`first`, `rest`, `prepend`, `empty`), string internals (`chars`, `split`,
+`slice`, `join`), and I/O (`print`, `read`, `read_float`, `read_file`).
+Everything derivable in al lives in `std` (`length`, `size`, `map`, …).
 
 ## Not yet
 

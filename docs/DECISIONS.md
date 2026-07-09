@@ -921,3 +921,29 @@ sitter unaffected (it never had a `.()` rule — match was always "a record appl
 
 **Confidence.** 78% (panel) — residual is the ergonomics cost (match rides H1),
 accepted as an A9 hole, not a hidden option C.
+
+---
+
+## D10 — construction is structural (A + B only); builtins pared to the non-derivable core
+
+**Author-ruled.** Two linked decisions.
+
+**Construction.** The only ways to make a value: (A) a literal — `(label = value)`
+records/sums, `[...]` lists, scalars; (B) a literal ascribed to pin its type
+(`(ok = 5): Result`). A callable injection is a function you *write*
+(`ok = (v: T) -> (ok = v): (ok: T)`), not a language feature. REJECTED: `.ok`
+projected injectors and `Result(ok = 5)` type-application (options D/E) — sugar
+that reintroduces a second construction path. Structural all the way: a value IS
+its structure (A5), so there is nothing to construct *but* the literal. This is
+the shipped D6 state, now locked so the sugar doesn't creep back.
+
+**Builtins.** The rule: if al can express it in al, it is not a builtin. Cut:
+`kind` (D8 panel — misnamed, unused, can't survive erasure), `show` (overlaps
+`print`), `size`/`len` (std/str + std/core express them via `chars`/`fold`), and
+the whole `Map`/`set`/`get`/`has`/`keys` keyed-collection subsystem (`Value::Map`
+included — zero corpus use, and `Map(...)` construction was the `ok(5)` sin
+surviving as a Rust builtin). Kept: list access (`first`/`rest`/`prepend`/`empty`),
+string internals (`chars`/`split`/`slice`/`join`), I/O (`print`/`read`/
+`read_float`/`read_file`) — al genuinely cannot express these. 21 → 12 builtins.
+If self-hosting needs a map, it is written in al as a sum type, not readmitted as
+a builtin. (These crept in across unsupervised sessions; this is the sweep.)

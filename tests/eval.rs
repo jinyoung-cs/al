@@ -142,52 +142,19 @@ fn typed_sum_payloads() {
 }
 
 #[test]
-fn maps() {
-    // build from pairs, get present/missing, set, has, keys, overwrite
-    assert_eq!(run("Map([])"), "Map{}");
-    assert_eq!(
-        run("m = Map([(\"a\", 1), (\"b\", 2)])\nm |> get(\"a\")"),
-        "(some = 1)"
-    );
-    assert_eq!(run("m = Map([(\"a\", 1)])\nm |> get(\"z\")"), "none");
-    assert_eq!(
-        run("m = Map([]) |> set(\"k\", 42)\nm |> get(\"k\")"),
-        "(some = 42)"
-    );
-    assert_eq!(
-        run("m = Map([(\"x\", 1)])\n(m |> has(\"x\")) |> (true = _ -> 1, false = _ -> 0)"),
-        "1"
-    );
-    assert_eq!(
-        run("Map([(\"a\", 1), (\"b\", 2)]) |> keys"),
-        "[\"a\", \"b\"]"
-    );
-    assert_eq!(
-        run("m = Map([(\"a\", 1)]) |> set(\"a\", 9)\nm |> get(\"a\")"),
-        "(some = 9)"
-    );
-    assert_eq!(run("kind(Map([]))"), "Map");
-    // structural equality, order-independent
-    assert_eq!(
-        run(
-            "(Map([(\"a\", 1), (\"b\", 2)]) == Map([(\"b\", 2), (\"a\", 1)])) |> (true = _ -> 1, false = _ -> 0)"
-        ),
-        "1"
-    );
-}
-
-#[test]
 fn string_builtins() {
-    assert_eq!(run(r#"size("hello")"#), "5");
     assert_eq!(run(r#"split("a,b,c", ",")"#), "[\"a\", \"b\", \"c\"]");
     assert_eq!(run(r#"split("abc", "")"#), "[\"a\", \"b\", \"c\"]");
     assert_eq!(run(r#"slice("hello", 1, 4)"#), "\"ell\"");
     assert_eq!(run(r#"slice("hi", 0, 99)"#), "\"hi\""); // clamps to bounds
     assert_eq!(run(r#"slice("hi", 3, 1)"#), "\"\""); // reversed → empty
     assert_eq!(run(r#"read_float("3.14")"#), "3.14");
-    // a non-float reads as Unit — observe it via `kind` (a bare Unit prints
-    // as nothing at top level)
-    assert_eq!(run("x = read_float(\"nope\")\nkind(x)"), "Unit");
+    // a non-float reads as Unit — observe it by comparing to () (a bare Unit
+    // prints as nothing at top level).
+    assert_eq!(
+        run("x = read_float(\"nope\")\n(x == ()) |> (true = _ -> \"unit\", false = _ -> \"no\")"),
+        "\"unit\""
+    );
 }
 
 #[test]
@@ -230,8 +197,6 @@ fn floats() {
     assert_eq!(run("7.0 / 2.0"), "3.5");
     assert_eq!(run("2.0 ^ 3.0"), "8.0");
     assert_eq!(run("(3.14 < 3.2) |> (true = _ -> 1, false = _ -> 0)"), "1");
-    // `kind` reports Float
-    assert_eq!(run("kind(3.14)"), "Float");
     // digit-dot-digit is a float; digit-dot-ident lexes as two tokens (value,
     // `.`, field) not a float — so `10.inc` is a projection on an Int (an error,
     // since Int has no fields), never a malformed float. `.0` is positional
@@ -336,8 +301,6 @@ fn type_expression_evaluates_to_a_type_value() {
     // full-B stage 1: a product-type expression evaluates to a type-value
     // instead of crashing on "unbound variable x". (Was the keystone gap.)
     assert_eq!(run("Point = (x: Int, y: Int)\nPoint"), "(x: Int, y: Int)");
-    // its kind is Type.
-    assert_eq!(run("Point = (x: Int, y: Int)\nkind(Point)"), "Type");
     // type-values compare by structure.
     assert_eq!(
         run(
@@ -878,12 +841,12 @@ fn nullary_lambda() {
 }
 
 #[test]
-fn print_and_show_unquote_strings() {
+fn print_unquotes_strings() {
     // print emits a raw string to stdout (no surrounding quotes)
     assert_eq!(run(r#"print("hello")"#), "hello");
-    // a bare string *value* at top level still displays quoted; and a string
+    // a bare string *value* at top level still displays quoted, and a string
     // inside a structure stays quoted
-    assert_eq!(run(r#"show("hi")"#), "\"hi\"");
+    assert_eq!(run(r#""hi""#), "\"hi\"");
     assert_eq!(run(r#"["a", "b"]"#), "[\"a\", \"b\"]");
 }
 
@@ -954,7 +917,7 @@ fn dispatch_on_declared_sum() {
 
 #[test]
 fn lists_and_builtins() {
-    assert_eq!(run("len [1, 2, 3]"), "3");
+    assert_eq!(run("[1, 2, 3] |> length"), "3");
     assert_eq!(run("first [9, 8, 7]"), "9");
     assert_eq!(run("rest [9, 8, 7]"), "[8, 7]");
     assert_eq!(run("prepend(0, [1, 2])"), "[0, 1, 2]");
@@ -1019,13 +982,9 @@ fn block_arm_inside_match() {
 
 #[test]
 fn native_string_builtins() {
-    assert_eq!(run("len(chars(\"hello\"))"), "5");
+    assert_eq!(run("chars(\"hello\") |> length"), "5");
     assert_eq!(run("join([\"a\", \"b\", \"c\"])"), "\"abc\"");
     assert_eq!(run("read(\"42\") + 8"), "50");
-    assert_eq!(run("kind(42)"), "Int");
-    assert_eq!(run("kind(\"hi\")"), "Str");
-    // a single-char string is a Str — there is no distinct Char type.
-    assert_eq!(run("kind(\"x\")"), "Str");
 }
 
 #[test]
@@ -1264,8 +1223,6 @@ fn vm_matches_tree_walker() {
         // a bounded call resolving + running through a trait dictionary
         "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
          min = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord\nmin(9, 4)",
-        // a map round-trip
-        "m = Map([(\"a\", 1)]) |> set(\"b\", 2)\nm |> get(\"b\")",
         // record-of-handlers dispatch through the `_` fallback field
         "(ok = 5) |> (err = _ -> 0, _ = v -> v)",
         // `.some?` on a none propagates it out of the enclosing function

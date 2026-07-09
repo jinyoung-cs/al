@@ -129,12 +129,12 @@ single-variant-sum commit failed this check and shipped A1–A3. Do not repeat i
 Grouped by the root they share. `[keystone]` items collapse into structural
 types and should be designed together, not patched piecemeal.
 
-**Shipped so far (all committed, both backends green):** Map; structural sums
-(lowercase labeled variants, match = handler record); single-variant sums;
-PascalCase generics with casing as an enforced tier law; `==`-on-functions is an
-explicit error; block-level impls agree across backends; float negation;
-`|>` pipe; `.` = elimination-only (UFCS removed); v0.4.0. Test suite ~74, both
-tree-walker and VM.
+**Shipped (both backends green — see DECISIONS at-a-glance for the live list):**
+structural sums with `(label = value)` construction; match = applying a handler
+record (`sum |> handlers`, no `.()`); `.arm?` propagation (no `try`); `.` is
+projection-only; PascalCase generics + traits as structural record types; full-B
+stage 1 (types are values, `.Type` projection); `|>` pipe. Builtins pared to the
+non-derivable core. ~79 tests, tree-walker + VM.
 
 **Decided-but-unbuilt (in docs, awaiting the keystone or a build turn):** the
 `@`/`&` generics+HKT model (above); labels-carry-meaning / structural identity /
@@ -304,8 +304,6 @@ Some of these tangle with sum identity (keystone); note which.
 - [ ] **`List` primitive vs ADT** — the core collection is a hardcoded
   `Type::List`, not `nil | cons`. The algebra wants ADT; pragmatism took the
   primitive. Decide once sums are enforced.
-- [ ] **`Char` = `Str`** — `kind("x")` says `Char` but the checker folds Char
-  into Str. Align (cheap) or make Char real.
 
 ## Control flow — BUILT, zero keywords: match is application, `.arm?` propagates
 

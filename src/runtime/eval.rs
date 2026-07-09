@@ -572,7 +572,6 @@ fn value_kind(value: &Value) -> String {
         Value::Str(_) => "Str",
         Value::Unit => "Unit",
         Value::List(_) => "List",
-        Value::Map(_) => "Map",
         Value::Record(_) => "Record",
         Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
         Value::Ctor(tag) | Value::Tagged(tag, _) => tag,

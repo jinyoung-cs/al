@@ -28,12 +28,6 @@ pub enum Value {
     Sum(Vec<String>),
     /// `[a, b, c]` — an ordered, homogeneous-by-convention list.
     List(Rc<Vec<Value>>),
-    /// A keyed collection — insertion-ordered `(key, value)` pairs, keys
-    /// compared structurally (`value_eq`). Keys are arbitrary values, so no
-    /// `Hash` is required; lookup is linear, which is fine for the symbol-table
-    /// scale this serves. Built/queried via the `Map`/`get`/`set`/`has`/`keys`
-    /// builtins.
-    Map(Rc<Vec<(Value, Value)>>),
     Closure(Rc<Arm>, Env),
     /// A bounded function (`min = … & a: Ord`): a closure plus the constraints
     /// `(var, trait)`. On a call, each bound var is resolved to a concrete type
@@ -80,17 +74,6 @@ pub(crate) fn value_eq(lhs: &Value, rhs: &Value) -> bool {
             left.len() == right.len() && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
         }
         (Value::Record(left), Value::Record(right)) => record_eq(left, right),
-        // Maps are equal as key→value sets: same size and every entry matches by
-        // structural key + value, order-independent.
-        (Value::Map(left), Value::Map(right)) => {
-            left.len() == right.len()
-                && left.iter().all(|(lk, lv)| {
-                    right
-                        .iter()
-                        .find(|(rk, _)| value_eq(lk, rk))
-                        .is_some_and(|(_, rv)| value_eq(lv, rv))
-                })
-        }
         // Sum types are equal when they admit the same multiset of variant
         // tags, regardless of order.
         (Value::Sum(left), Value::Sum(right)) => bijection(left, right, |a, b| a == b),
@@ -224,17 +207,6 @@ impl std::fmt::Display for Value {
                     write!(formatter, ")")
                 }
             },
-            // `Map{k = v, …}` — distinct from a record's `(…)`.
-            Value::Map(entries) => {
-                write!(formatter, "Map{{")?;
-                for (idx, (key, value)) in entries.iter().enumerate() {
-                    if idx > 0 {
-                        write!(formatter, ", ")?;
-                    }
-                    write!(formatter, "{key} = {value}")?;
-                }
-                write!(formatter, "}}")
-            }
         }
     }
 }

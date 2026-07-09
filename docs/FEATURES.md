@@ -431,9 +431,9 @@ because eager evaluation already orders the effects.
   `.arm?` keeps `.` (reads the value's own label — projection-like). STILL DESIGN:
   replace positional `.0` on unlabeled products with by-type selection (`.Int`) and
   forbid duplicate-typed unlabeled products (`(Int, Int)`) — the D-set piece.
-- **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
-  `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
-  needed — they are plain natives.
+- **String ops + file I/O (DONE).** `split`, `slice`, `chars`, `join`,
+  `read_float`, `read_file` are builtins; `std/str` derives `size`, `lines`,
+  `take` in al. No effect system was needed — the natives are plain functions.
 - **Typed sum payloads (DONE).** `Result = ok: T | err: E`; `.arm?` infers the
   named arm's payload type. The *parameterized* form `Result(T, E) = …` (an
   LHS type-function) is still future.
@@ -482,10 +482,11 @@ structurally, so constructors stop being global names.
 Self-host: rewrite the front end (lexer + parser) in al — it is string→tree
 transformation al can express — keeping the backend in Rust. The bytecode VM
 already exists (`src/vm/`) and runs the compiled AST. Most prerequisites are now
-in place: string processing (`chars`/`split`/`slice`/`size`), file I/O
-(`read_file`), sums + records for the token/AST types, recursion. The realistic
-sequence: (1) add a keyed collection (`Map`) — the one missing primitive a
-lexer/parser symbol table wants; (2) lexer in al (`Str -> List(Token)`); (3)
-parser in al (`List(Token) -> AST`). When al lexes and parses al, it has earned
+in place: string processing (`chars`/`split`/`slice`), file I/O (`read_file`),
+sums + records for the token/AST types, recursion. The realistic sequence: (1)
+lexer in al (`Str -> List(Token)`); (2) parser in al (`List(Token) -> AST`). A
+symbol table, if one is wanted, is written in al as a sum type (not a builtin —
+the speculative `Map` builtin was removed; construction stays structural). When
+al lexes and parses al, it has earned
 **v1.0.0**. The backend stays Rust indefinitely; front-end-first is the standard
 bootstrap path.

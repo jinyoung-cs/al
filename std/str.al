@@ -1,8 +1,8 @@
 // std/str — string helpers over the native chars/join/read builtins.
 // Pipe-style: `s |> size`, `s |> flip`, `s |> rep(3)`.
 
-// length in characters.
-size = (s: Str) -> s |> chars |> len: Int
+// length in characters (`length` is the list-length in std/core).
+size = (s: Str) -> s |> chars |> length: Int
 
 // reverse a string by reversing its characters and rejoining.
 flip = (s: Str) -> s |> chars |> reverse |> join: Str

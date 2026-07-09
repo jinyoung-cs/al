@@ -10,27 +10,18 @@ use crate::runtime::eval::Value;
 /// Install every builtin into `env`.
 pub fn install(env: &Env) {
     let natives: &[(&'static str, NativeFn)] = &[
-        ("len", len),
         ("first", first),
         ("rest", rest),
         ("prepend", prepend),
         ("empty", empty),
         ("print", print),
-        ("show", show),
         ("chars", chars),
         ("join", join),
-        ("size", size),
         ("split", split),
         ("slice", slice),
         ("read", read_int),
         ("read_float", read_float),
         ("read_file", read_file),
-        ("kind", kind),
-        ("Map", map_new),
-        ("set", map_set),
-        ("get", map_get),
-        ("has", map_has),
-        ("keys", map_keys),
     ];
     for (name, func) in natives {
         env.set((*name).to_string(), Value::Native(name, *func));
@@ -42,10 +33,6 @@ fn as_list(value: &Value) -> anyhow::Result<&Rc<Vec<Value>>> {
         Value::List(items) => Ok(items),
         other => anyhow::bail!("expected a list, found {other}"),
     }
-}
-
-fn len(arg: Value) -> anyhow::Result<Value> {
-    Ok(Value::Int(as_list(&arg)?.len() as i64))
 }
 
 fn empty(arg: Value) -> anyhow::Result<Value> {
@@ -91,15 +78,6 @@ fn print(arg: Value) -> anyhow::Result<Value> {
     Ok(Value::Unit)
 }
 
-/// Render a value to its `Str` form. A string renders to itself (no quotes),
-/// matching `print`; structured values use Display.
-fn show(arg: Value) -> anyhow::Result<Value> {
-    Ok(Value::Str(match arg {
-        Value::Str(text) => text,
-        other => format!("{other}"),
-    }))
-}
-
 /// Split a string into a list of single-character strings.
 fn chars(arg: Value) -> anyhow::Result<Value> {
     let Value::Str(text) = &arg else {
@@ -120,14 +98,6 @@ fn join(arg: Value) -> anyhow::Result<Value> {
         out.push_str(part);
     }
     Ok(Value::Str(out))
-}
-
-/// The number of characters in a string.
-fn size(arg: Value) -> anyhow::Result<Value> {
-    let Value::Str(text) = &arg else {
-        anyhow::bail!("size expects a string, found {arg}");
-    };
-    Ok(Value::Int(text.chars().count() as i64))
 }
 
 /// `split(text, sep)` — split `text` on each occurrence of `sep`, yielding a
@@ -212,122 +182,4 @@ fn two_strs<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a str, &'a str)
         anyhow::bail!("{name} expects exactly two strings, found {arg}");
     };
     Ok((a, b))
-}
-
-/// `Map(pairs)` — build a map from a list of `(key, value)` pairs (a list of
-/// two-member records). `Map([])` is the empty map. A later pair for an existing
-/// key overwrites the earlier one.
-fn map_new(arg: Value) -> anyhow::Result<Value> {
-    let pairs = as_list(&arg)?;
-    let mut entries: Vec<(Value, Value)> = Vec::new();
-    for pair in pairs.iter() {
-        let Value::Record(members) = pair else {
-            anyhow::bail!("Map expects a list of (key, value) pairs, found {pair}");
-        };
-        let [(_, key), (_, value)] = members.as_slice() else {
-            anyhow::bail!("Map pair must have exactly two members, found {pair}");
-        };
-        insert(&mut entries, key.clone(), value.clone());
-    }
-    Ok(Value::Map(Rc::new(entries)))
-}
-
-/// `set(m, k, v)` — a new map with key `k` bound to `v` (overwriting any prior).
-fn map_set(arg: Value) -> anyhow::Result<Value> {
-    let Value::Record(members) = &arg else {
-        anyhow::bail!("set expects (map, key, value), found {arg}");
-    };
-    let [(_, map), (_, key), (_, value)] = members.as_slice() else {
-        anyhow::bail!("set expects exactly three arguments (map, key, value)");
-    };
-    let mut entries = as_map(map)?.as_ref().clone();
-    insert(&mut entries, key.clone(), value.clone());
-    Ok(Value::Map(Rc::new(entries)))
-}
-
-/// `get(m, k)` — `Some(value)` if `k` is present, else `None`.
-fn map_get(arg: Value) -> anyhow::Result<Value> {
-    let (map, key) = two_args(&arg, "get")?;
-    let found = as_map(map)?
-        .iter()
-        .find(|(k, _)| crate::runtime::eval::value_eq(k, key))
-        .map(|(_, v)| v.clone());
-    // `some v` / `none` as dissolved sum values: one-field labeled records (D7).
-    Ok(match found {
-        Some(value) => Value::Record(vec![(Some("some".into()), value)]),
-        None => Value::Record(vec![(Some("none".into()), Value::Unit)]),
-    })
-}
-
-/// `has(m, k)` — whether key `k` is present.
-fn map_has(arg: Value) -> anyhow::Result<Value> {
-    let (map, key) = two_args(&arg, "has")?;
-    Ok(crate::runtime::eval::boolean(
-        as_map(map)?
-            .iter()
-            .any(|(k, _)| crate::runtime::eval::value_eq(k, key)),
-    ))
-}
-
-/// `keys(m)` — the map's keys, in insertion order.
-fn map_keys(arg: Value) -> anyhow::Result<Value> {
-    let keys = as_map(&arg)?.iter().map(|(k, _)| k.clone()).collect();
-    Ok(Value::List(Rc::new(keys)))
-}
-
-fn as_map(value: &Value) -> anyhow::Result<&Rc<Vec<(Value, Value)>>> {
-    match value {
-        Value::Map(entries) => Ok(entries),
-        other => anyhow::bail!("expected a map, found {other}"),
-    }
-}
-
-/// Insert/overwrite a key in an entry list, preserving insertion order.
-fn insert(entries: &mut Vec<(Value, Value)>, key: Value, value: Value) {
-    if let Some(slot) = entries
-        .iter_mut()
-        .find(|(k, _)| crate::runtime::eval::value_eq(k, &key))
-    {
-        slot.1 = value;
-    } else {
-        entries.push((key, value));
-    }
-}
-
-/// Destructure a two-argument record, for binary builtins over mixed types.
-fn two_args<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Value)> {
-    let Value::Record(members) = arg else {
-        anyhow::bail!("{name} expects two arguments, found {arg}");
-    };
-    let [(_, a), (_, b)] = members.as_slice() else {
-        anyhow::bail!("{name} expects exactly two arguments");
-    };
-    Ok((a, b))
-}
-
-/// The PascalCase type name of a value, as a constructor — uniform with user
-/// types: `Int`, `Float`, `Str`, `Unit`, `List`, `Map`, `Record`, `Fn`,
-/// `Module`, `Type`, or a sum value's own tag. There is no `Char` type (no char
-/// literals, and the checker has none) — a single-character string is a `Str`.
-fn kind(arg: Value) -> anyhow::Result<Value> {
-    // A one-field labeled record is a sum value (`(ok = 5)`) — report its label
-    // as its kind (the variant tag), under the dissolved construction (D7).
-    if let Some((label, _)) = crate::runtime::eval::single_labeled(&arg) {
-        return Ok(Value::Ctor(label.to_string()));
-    }
-    let name = match &arg {
-        Value::Int(_) => "Int",
-        Value::Float(_) => "Float",
-        Value::Str(_) => "Str",
-        Value::Unit => "Unit",
-        Value::List(_) => "List",
-        Value::Map(_) => "Map",
-        Value::Record(_) => "Record",
-        Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
-        Value::Sum(_) | Value::Type(_) => "Type",
-        Value::Dir(_) => "Module",
-        // a sum value reports its own constructor tag.
-        Value::Ctor(tag) | Value::Tagged(tag, _) => return Ok(Value::Ctor(tag.clone())),
-    };
-    Ok(Value::Ctor(name.to_string()))
 }
