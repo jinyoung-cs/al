@@ -249,6 +249,14 @@ Type`. Whether to take that leap — accept a logical paradox you'll never trip 
 practice, in exchange for total value/type uniformity — is one of the genuinely
 fun forks you're positioned to just *try*.
 
+**Open tension (flagged, not resolved):** `Type : Type` with a *live runtime*
+`Type` object collides with the phase-separation invariant (AXIOMS A7 / D4) —
+type-values are erased before codegen, so a runtime `Type` would need RTTI, which
+al forbids. These are compatible only if `Type : Type` stays *compile-time*
+(evaluated during elaboration, then erased) — the Zig/1ML reading, not the Idris
+one. So the "leap" is available at compile time, foreclosed at runtime. Reconcile
+before building a kind layer.
+
 ## 8. What `@` is, under the hood
 
 You invented one binder, `@`, that introduces a type parameter for **both** a

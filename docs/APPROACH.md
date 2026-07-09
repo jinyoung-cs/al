@@ -227,24 +227,25 @@ Ord`) — each line self-labels, so no divider glyph (`;`/`~`/`|-`) is needed.
 checker does NOT yet implement `@`; it uses the free-PascalCase rule from the
 committed generics work. Building `@`/`&` is future, tied to the keystone.
 
-- [ ] **[keystone] `=` is uniform.** `Name = expr` evaluates `expr` and binds
-  `Name`, regardless of `Name`'s case. Kill the parse-time `single_variant_decl`
-  reinterpretation. A sum declaration must be *an evaluated value*, not a
-  syntactic rewrite. (Fixes A1: `n=42; Bar=n` currently drops 42.)
-- [ ] **[keystone] `:` is uniform.** Variant-payload `:` must mean the same
-  "has type" as ascription — not silent constructor *introduction* that ignores
-  an existing binding and any type mismatch. (Fixes A2.)
-- [ ] **[keystone] One `=`, one binding.** Declaring a sum must not mutate N
-  sibling names in scope as a side effect. (Fixes A3.)
-- [ ] **[keystone] Structural type identity.** `Point = (Int, Int)` ≡ `Pair =
-  (Int, Int)`. Replace nominal `Type::Named`-by-string with structural
-  comparison; a declared name resolves to its structure. (Fixes A4 — the one the
-  author caught by hand.)
+- [x] **[keystone] `=` is uniform.** `Name = expr` evaluates `expr` regardless of
+  `Name`'s case; the parse-time `single_variant_decl` reinterpretation is killed.
+  (A1 fixed — D2; `n=42; Bar=n` now binds 42.)
+- [x] **[keystone] Structural type identity.** `Point = (Int, Int)` ≡ `Pair =
+  (Int, Int)`. Nominal `Type::Named`-by-string replaced with structural
+  comparison; a declared name resolves to its structure. (A4 fixed — D-repr/D3,
+  for sums and product brands. The one the author caught by hand.)
+- [~] **[keystone] `:` is uniform / one `=`, one binding.** Variant-payload `:`
+  and construction must stop injecting N sibling constructor names. Construction
+  is now decided as the labeled-value literal `(label = value)`, `ok(5)` retired
+  (D6). PARTLY done: the *design* is settled; the runtime sum-dissolve (making
+  `Expr::Sum` evaluate to a type-value and constructed values structural) is the
+  next build. (A2, A3.)
 - [ ] **[keystone] Product is a set — one identity model.** Labeled and
   unlabeled products must obey one law. Unordered, duplicate-free. This forces
-  the `.`/`.Type` decisions below. (Fixes A5, A6.)
-- [ ] **[keystone] Redo single-variant sums** on the evaluated-value mechanism
-  once the above lands (the *feature* is wanted; the *mechanism* was wrong).
+  the `.Type` decisions. (A5, A6 — D-set, deferred, forward-compatible.)
+- **Type expressions evaluate to `Value::Type` (D5, DONE)** and `.Type` projection
+  works (both backends) — full-B stage 1 shipped. Sum type-values + `try`→`.arm?`
+  are the remaining stages.
 
 ## Elimination & pipe (design settled, not built)
 
