@@ -159,20 +159,50 @@ formal backbone is System Fω, and only the laws stated here apply.
 
 ---
 
-## Settled since this was written
+## The tower — and why cardinality repeats up it
 
-- **∀ surface:** a free PascalCase name in type position (one that names no
-  declared type) is the type variable — implicit, no `forall`, no keyword
-  (`(x: A) -> A`). Casing is the tier law: a lowercase name in type position is a
-  value and a type error. Type *functions* bind their parameter explicitly
-  (`(k: Type) -> …`) because they are applied by name.
-- **Bounds:** `& A: Ord` (a glyph, not `where`); same-vs-different type by
-  reusing or not reusing the variable name.
-- **Application direction:** forward, `Map(K, V)` — it is ordinary application,
-  which is what "types are values" buys.
-- **Statement terminator:** newline or `;`, interchangeably.
+```
+5        : Int       : Type      : Kind
+a value    its type    its kind    its sort
+```
 
-## Still open
+Read `:` as "has type" — one floor up, "has kind." A type is a box of values; a
+kind is a box of types. Cardinality is the tape measure at every floor: `|A|` = how
+many values live in `A` (`|Bool| = 2`, `|Unit| = 1`, `|Void| = 0`); one floor up,
+`‖K‖` = how many types live in kind `K`. The magic that made types click — *the
+operator matches the arithmetic of the count* — doesn't stop at types, because
+`+ * ^` are floor-independent. The type row and the kind row of the A1 table are the
+same three operators, one floor apart.
 
-- existential elimination (unpack) form.
-- `.=` mutation (`x .= f`) — the `op=` rule applied to `.`.
+**A type function is a lookup table over types (this is HKT).** `List` is a form with
+a blank — `List(_)` — that eats a type and yields one (`List(Int)`, `List(Bool)`).
+Its kind is `Type -> Type`. It is exponential for the same reason value functions
+are: for each input type you pick an output type. `Functor` is exactly "I'm a
+`Type -> Type` with a `map`" — which Rust can't abstract over (no HKT), so
+`Iterator`/`Option`/`Future` each rewrite `map`. `Result` needs *two* types:
+`(Type, Type) -> Type` — a product of kinds, two required slots.
+
+**Two machineries, never overlapping.** *Combiners* (`+ * ^`, `| , ->`) build a
+bigger thing on the same floor. *Abstractors* (`@` introduces a parameter, `&`
+constrains it) leave a hole. `@` is the one universal binder (a Π), and what fills
+the blank decides the power — a **type** → generic (`@ A`), a **type function** →
+HKT (`@ F: Type -> Type`), a **value** → dependent type (`@ n: Int`). So there is no
+fourth abstractor to want; al's limit is a *checker dial* — which kinds it accepts on
+an `@` param — moved without changing syntax. (Current: generics via free-PascalCase;
+`@`/`&` surface is T12, not yet built.)
+
+**The top is an open fork.** `Type : Type` (collapse the tower — uniform, but
+inconsistent as a *logic*, à la Girard) vs. an infinite universe hierarchy (sound,
+but ceremony). al runs programs, doesn't certify proofs, so `Type : Type` is
+available — *at compile time only* (A7: type-values are erased before running, the
+Zig/1ML reading, not Idris's live runtime `Type`). Reconcile before a kind layer.
+
+---
+
+## Prior art (again, for the tower)
+
+- **Fω** — the ∀/∃/kinds/type-functions backbone; al ≈ Fω with arithmetic notation.
+- **1ML** — first-class types, modules and core unified; closest in spirit.
+- **Zig** — comptime types → native code, no RTTI; the phase-separation model A7
+  adopts. **Idris/Agda** — type params *are* function params; the deep end
+  (dependent types, `Vec(n, a)`) al gestures at without committing.

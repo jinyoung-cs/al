@@ -321,9 +321,9 @@ pub fn check_program(stmts: &[Expr]) -> Vec<TypeError> {
     // resolves because the sweep registers all such names first; a forward-ref to
     // a bare *alias* (`A = foo: B`, `B = Int`) does NOT resolve, because a bare-
     // name-RHS binding (`B = Int`) is not registered as a type alias — whether it
-    // should be is the types-as-values keystone decision (is `B = Int` a type
-    // alias or a value binding of a constructor?). Deferred; today `B` stays a
-    // gradual `Var`, so the forward-ref is gradual, not wrong. See KEYSTONE.md.
+    // should be is a types-as-values decision (is `B = Int` a type alias or a value
+    // binding?). Deferred; today `B` stays a gradual `Var`, so the forward-ref is
+    // gradual, not wrong.
     for stmt in stmts {
         checker.register_type_binding(stmt);
     }

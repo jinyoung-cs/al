@@ -107,7 +107,7 @@ No existential unpacking, no `.=` mutation, no parameterized sum declarations
 (`Result(t, e) = …`), and no string interpolation. Trait coherence is enforced
 per-project but the cross-module orphan rule is deferred. The checker is gradual
 (sound on fully-annotated code, not yet on inference). The north-star is
-self-hosting — the lexer/parser rewritten in al. See `docs/FEATURES.md`.
+self-hosting — the lexer/parser rewritten in al. See `docs/REFERENCE.md`.
 
 ## Layout
 
@@ -131,7 +131,8 @@ src/vm/              AST → bytecode → values (second backend, `ALDA_VM=1`)
   op.rs                the instruction set; compile.rs (AST→ops); exec.rs (stack machine)
   artifact.rs          the tgt/ compiled-artifact cache (compile → artifact → run)
 std/                 standard library in al — core.al (always loaded), math/list/str (opt-in)
-docs/                CONCEPTS, FEATURES, STYLE, HIGHLIGHTING, ALDA, DECISIONS, KEYSTONE
+docs/                CONCEPTS (the idea + tower), DESIGN (method/axioms/theorems),
+                     REFERENCE (syntax/style/what-works), DECISIONS (the log)
 editors/             tree-sitter grammar + Zed extension
 examples/tour/       a tested walk through every feature — .seed.al + src/main.al
 ```

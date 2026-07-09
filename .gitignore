@@ -2,6 +2,7 @@
 node_modules/
 *.tgz
 editors/zed-al/grammars/
+.obsidian/
 
 # al compiled artifacts (the `tgt/` cache, anywhere in the tree)
 tgt/
