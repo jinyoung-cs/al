@@ -204,19 +204,27 @@ impl std::fmt::Display for Value {
                 }
                 write!(formatter, "]")
             }
-            Value::Record(members) => {
-                write!(formatter, "(")?;
-                for (idx, (label, value)) in members.iter().enumerate() {
-                    if idx > 0 {
-                        write!(formatter, ", ")?;
-                    }
-                    match label {
-                        Some(name) => write!(formatter, "{name} = {value}")?,
-                        None => write!(formatter, "{value}")?,
-                    }
+            // A one-field labeled record whose payload is Unit is a nullary sum
+            // variant (`(none = ())`, `(true = ())`) — show just the label, so a
+            // Bool/`none` reads as `true`/`none`, not `(true = ())`. (D7.)
+            Value::Record(members) => match members.as_slice() {
+                [(Some(label), payload)] if matches!(payload, Value::Unit) => {
+                    write!(formatter, "{label}")
                 }
-                write!(formatter, ")")
-            }
+                _ => {
+                    write!(formatter, "(")?;
+                    for (idx, (label, value)) in members.iter().enumerate() {
+                        if idx > 0 {
+                            write!(formatter, ", ")?;
+                        }
+                        match label {
+                            Some(name) => write!(formatter, "{name} = {value}")?,
+                            None => write!(formatter, "{value}")?,
+                        }
+                    }
+                    write!(formatter, ")")
+                }
+            },
             // `Map{k = v, …}` — distinct from a record's `(…)`.
             Value::Map(entries) => {
                 write!(formatter, "Map{{")?;

@@ -309,6 +309,11 @@ fn two_args<'a>(arg: &'a Value, name: &str) -> anyhow::Result<(&'a Value, &'a Va
 /// `Module`, `Type`, or a sum value's own tag. There is no `Char` type (no char
 /// literals, and the checker has none) — a single-character string is a `Str`.
 fn kind(arg: Value) -> anyhow::Result<Value> {
+    // A one-field labeled record is a sum value (`(ok = 5)`) — report its label
+    // as its kind (the variant tag), under the dissolved construction (D7).
+    if let Some((label, _)) = crate::runtime::eval::single_labeled(&arg) {
+        return Ok(Value::Ctor(label.to_string()));
+    }
     let name = match &arg {
         Value::Int(_) => "Int",
         Value::Float(_) => "Float",

@@ -559,6 +559,12 @@ pub(crate) fn thread_dictionaries(
 /// primitives and reports a tagged value's sum is unknown here, so we use the
 /// primitive/structural name.
 fn value_kind(value: &Value) -> String {
+    // A one-field labeled record is a sum value (`(ok = 5)`), so its kind is its
+    // label — the sum-dissolve makes `(true = ())` etc. report `true`, keeping
+    // trait dispatch (e.g. `Ord(Bool)`) resolving by variant. (D7.)
+    if let Some((label, _)) = single_labeled(value) {
+        return label.to_string();
+    }
     match value {
         Value::Int(_) => "Int",
         Value::Float(_) => "Float",
@@ -573,6 +579,19 @@ fn value_kind(value: &Value) -> String {
         Value::Dir(_) => "Module",
     }
     .to_string()
+}
+
+/// If `value` is a one-field record with a labeled member (`(ok = 5)`), return
+/// `(label, payload)` — the sum value's variant tag and payload under the
+/// dissolved `(label = value)` construction (D7). `None` otherwise.
+pub(crate) fn single_labeled(value: &Value) -> Option<(&str, &Value)> {
+    match value {
+        Value::Record(members) => match members.as_slice() {
+            [(Some(label), payload)] => Some((label, payload)),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Register a top-level impl: if `expr` is `record: Trait(Type)`, store the
