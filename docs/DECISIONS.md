@@ -729,3 +729,56 @@ structural `Labeled`, matched by `.()` on its label as today. The eliminator sid
 **Adversarial check.** Deferred (cleanly derived, author-steered, context-limited).
 Flag for a panel before implementing the runtime change.
 **Confidence.** 85%.
+
+---
+
+## D7 — the sum-dissolve: retire Tagged/Ctor, `.arm?` replaces `try`/tail_tags
+
+Implements D6's `(label = value)` construction end-to-end. Panel-refuted (87%),
+5-commit staircase. **Ruling:**
+
+**Value::Tagged / Value::Ctor / Value::Sum GO.** A constructed sum value is a
+one-field `Record([(Some(label), payload)])` — the same thing `(ok = 5)` already
+builds. Keeping Tagged/Ctor as a parallel repr is permanent debt across ~8 match
+sites. `Expr::Sum` eval stops binding constructor names (kills A3) and registering
+`tail_tags` (kills the global-pollution special-case); it evaluates to a
+`Value::Type` (the sum's type-value).
+
+**`.arm?` needs NO sibling knowledge** (the key finding). `x.ok?`: if the value is
+a one-field record whose label is `ok` → `Flow::Value(payload)`; if it's a one-
+field record with any *other* label → `Flow::Propagate(whole value)` (the
+enclosing fn returns it); else runtime error. Propagate carries the *whole* value
+(so the caller can dispatch on its label). This is `?` generalized — unconditional
+propagate-on-mismatch — and strictly better than `try`: no global `tail_tags`, no
+declaration-order footgun. Parse: in `postfix`, after `Dot(recv, Var(label))`,
+peek `?` → `Expr::ArmProp(recv, label)`; `Op::ArmProp(String)` in the VM.
+
+**Nullary variants** are one-field Unit records: `(none = ())`, `(true = ())`.
+Display special-cases a single-label Unit record to show just the label. `boolean()`
+returns a Record. **Prerequisite (C0): `value_kind`/`kind` must unwrap a one-field
+record to its label** — else `Ord(Bool)` trait dispatch returns `"Record"` not
+`"true"`/`"false"` and breaks. This is why C0 comes first.
+
+**Staircase (each green both backends except C2 atomic):**
+- **C0** — `value_kind`/`kind` unwrap a one-field labeled record → its label;
+  Display shows a single-label Unit record as the bare label. Zero behavior change
+  (no such records exist yet).
+- **C1** — `dispatch` + `eval_try` accept a one-field `Record` as a sum scrutinee
+  (extract `(label, payload)`), reject multi-field records explicitly. Additive,
+  zero behavior change (record-match currently errors).
+- **C2 (ATOMIC)** — `Expr::Sum` eval → `Value::Type`, binds nothing, no tail;
+  kill `Op::Sum`/`make_sum`/`register_tail`/`is_tail` both backends; `boolean()` +
+  `map_get` return Records; migrate every `ok()`/`err()`/`some()`/`none`/`wrap()`
+  site in std/core + tour + ~38 test snippets to `(label = value)`; drop the
+  cross-arm nullary equality in `value_eq`. Must land as one commit.
+- **C3** — add `.arm?`: `Tok::Question`, `Expr::ArmProp`, parser fold, `Op::ArmProp`,
+  eval + VM arms, checker gradual arm. Retire `Expr::Try`/`Op::Try` (migrate
+  remaining `try` sites).
+- **C4** — dead-code sweep: remove `Value::Tagged`/`Ctor`/`Sum`, `tail_tags`,
+  `register_tail`/`is_tail`, and all their match arms.
+
+**Checker:** no changes for C0–C2 (the `ok(5)` special-case in `Expr::Apply` stays
+gradual — it goes dormant once `ok(5)` is gone; a follow-up teaches it to recognize
+`(ok = 5)` as sum construction). C3 adds one gradual `ArmProp` infer arm.
+
+**Confidence.** 87%. Atomic C2 is the risk; it is bounded (~60 mechanical lines).
