@@ -1,6 +1,6 @@
 //! The compiler — lower an `Expr` to a flat `Op` sequence. Sequencing becomes
-//! push/pop; scopes become explicit open/close ops; control flow is elimination
-//! (`.()` match dispatch), not jumps. Nested lambdas and the `rhs` of a `.` ride
+//! push/pop; scopes become explicit open/close ops; control flow is a handler
+//! record applied to a sum (match = application), not jumps. Nested lambdas and the `rhs` of a `.` ride
 //! inline as AST and compile lazily when reached at run time.
 
 use std::rc::Rc;
@@ -34,8 +34,6 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             chunk.ops.push(Op::Bin(*op));
         }
         Expr::Sum(variants) => {
-            // A sum former is a static set of tags; the tail is registered at run
-            // time (it depends on the runtime tail-tag set), so emit a Sum op.
             let tags: Vec<String> = variants.iter().map(|variant| variant.tag.clone()).collect();
             chunk.ops.push(Op::Sum(tags));
         }
@@ -85,9 +83,9 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             compile(recv, chunk);
             chunk.ops.push(Op::Dot(rhs.clone()));
         }
-        Expr::Try(inner) => {
-            compile(inner, chunk);
-            chunk.ops.push(Op::Try);
+        Expr::ArmProp(recv, arm) => {
+            compile(recv, chunk);
+            chunk.ops.push(Op::ArmProp(arm.clone()));
         }
         Expr::Bind(name, _, value) => {
             compile(value, chunk);

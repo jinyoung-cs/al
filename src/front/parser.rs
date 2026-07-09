@@ -529,14 +529,23 @@ impl Parser {
         Ok(base)
     }
 
-    /// Application (`f x`, `f(x)`) and `.`-elimination (`a.b` — projection, module
-    /// child, or sum match). `.` never reverse-applies; that is `|>`.
+    /// Application (`f x`, `f(x)`) and `.`-projection (`a.b` — a record member or
+    /// module child). A trailing `?` on a `.label` projection is `.arm?`
+    /// propagation (`recv.ok?`). `.` never reverse-applies or matches; that is `|>`.
     fn postfix(&mut self) -> anyhow::Result<Expr> {
         let mut expr = self.atom()?;
         loop {
             if self.eat(&Tok::Dot) {
                 let rhs = self.atom()?;
-                expr = Expr::Dot(Box::new(expr), Box::new(rhs));
+                // `recv.label?` — propagating elimination: fold the `.label` and
+                // the `?` into a single `ArmProp` naming the kept arm.
+                if let (Expr::Var(label) | Expr::Tag(label), true) =
+                    (&rhs, self.eat(&Tok::Question))
+                {
+                    expr = Expr::ArmProp(Box::new(expr), label.clone());
+                } else {
+                    expr = Expr::Dot(Box::new(expr), Box::new(rhs));
+                }
             } else if self.starts_atom() {
                 let arg = thunk_blocks(self.atom()?);
                 expr = Expr::Apply(Box::new(expr), Box::new(arg));
@@ -565,14 +574,6 @@ impl Parser {
     }
 
     fn atom_inner(&mut self) -> anyhow::Result<Expr> {
-        // `try` is the sole prefix expression-starter — it composes at atom level
-        // (`(try f(x)) + 5`). Branching is not a keyword: it is `.()` elimination.
-        if let Tok::Ident(name) = self.peek()
-            && name == "try"
-        {
-            self.pos += 1;
-            return Ok(Expr::Try(Box::new(self.postfix()?)));
-        }
         match self.bump() {
             Tok::Int(value) => Ok(Expr::Int(value)),
             Tok::Float(value) => Ok(Expr::Float(value)),

@@ -35,13 +35,15 @@ pub enum Expr {
     Lambda(Arm),
     /// `f x` — application. Receiver then argument.
     Apply(Box<Expr>, Box<Expr>),
-    /// `recv . rhs` — elimination: project a product member, resolve a module
-    /// child, or match a sum via a handler record. A no-match is an error (never
-    /// reverse-apply — that is `|>`).
+    /// `recv . rhs` — projection: a product member (by label or index) or a
+    /// module child. Not match (a handler record is a function `Sum -> C`, applied
+    /// with `|>`) and not reverse-apply (that is `|>`). A miss is an error.
     Dot(Box<Expr>, Box<Expr>),
-    /// `try expr` — unwrap a sum's head, or early-exit the enclosing function
-    /// with the tail variant (the Result/Option propagation form).
-    Try(Box<Expr>),
+    /// `recv.arm?` — propagating elimination. If `recv` is a one-field record
+    /// labeled `arm`, yields its payload; any other single-variant value early-
+    /// exits the enclosing function with the whole value. Reads the value's own
+    /// label — no sibling knowledge, no positional tail. Replaces `try`.
+    ArmProp(Box<Expr>, String),
     /// `label = value` or `label: Type = value`. The optional annotation is a
     /// type expression (types are expressions in al); the runtime ignores it,
     /// the checker uses it.

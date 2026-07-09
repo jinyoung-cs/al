@@ -8,7 +8,7 @@ size = (s: Str) -> s |> chars |> len: Int
 flip = (s: Str) -> s |> chars |> reverse |> join: Str
 
 // repeat a string n times.
-rep = (s: Str, n: Int) -> (n == 0).(
+rep = (s: Str, n: Int) -> (n == 0) |> (
   true  = _ -> "",
   false = _ -> s + (s |> rep(n - 1))
 ): Str

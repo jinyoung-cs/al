@@ -239,7 +239,7 @@ int_ord = (                              // an impl: a value of type Ord(Int)
   eq = (x: Int, y: Int) -> x == y: Bool
 ): Ord(Int)                              // trailing ascription REGISTERS it
 
-min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord
+min = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord
 min(3, 5)   // never `min(int_ord, 3, 5)` — the impl is found and threaded
 ```
 
@@ -279,7 +279,7 @@ display   = (dict, x) -> dict.show(x)                // generic over the dict
 display(int_show, 42)                                // "Int(42)"
 
 int_ord = (lt = (a, b) -> a < b, eq = (a, b) -> a == b)
-min_by  = (ord, a, b) -> ord.lt(a, b).(true = _ -> a, false = _ -> b)
+min_by  = (ord, a, b) -> ord.lt(a, b) |> (true = _ -> a, false = _ -> b)
 min_by(int_ord, 9, 4)                                // 4
 ```
 
@@ -411,7 +411,7 @@ because eager evaluation already orders the effects.
 ## Smaller / unsorted
 
 - **Floats (DONE).** `3.14` literals — the lexer resolves the `.` overload at
-  lex time (digit-dot-digit is a decimal; otherwise `.` is elimination).
+  lex time (digit-dot-digit is a decimal; otherwise `.` is projection).
 - **Pipe `|>` (DONE).** `x |> f` ≡ `f(x)`; `x |> f(args)` ≡ `f(x, args)` (the
   piped value is prepended as the first argument). Left-associative, looser than
   every value operator, so a whole expression pipes as one argument. Desugars at
@@ -419,22 +419,23 @@ because eager evaluation already orders the effects.
   pipe feeds a value *outward*; elimination reads a value's own structure), so it
   is future-proof against the `.`-purity change below. The one admitted
   non-derived convenience (left-to-right reading).
-- **`.` = elimination, not reverse-application (DONE).** `.` eliminates the left
-  by the right: project a product member by label (`r.x`) or index (`r.0`),
-  resolve a module child (`dir.child`), or match a sum against a handler record
-  (`s.(a = …, b = …)`). It never resolves a name in outer scope — a `.`-call on
-  a non-record is a hard error directing you to `|>`. UFCS is fully gone; std,
-  the tour, and tests all pipe. Resolves the audit's `.`-overload and
-  Record-blocks-UFCS findings. Projection now also works one height up: `Point.x`
-  on a *type*-value yields that member's type (`Int`) — the mirror of `point.x`
-  (DONE, both backends; D5). STILL DESIGN: replace positional `.0` on unlabeled
-  products with by-type selection (`.Int`) and forbid duplicate-typed unlabeled
-  products (`(Int, Int)`) — the D-set piece, waits on the runtime product model.
+- **`.` = projection, not reverse-application and not match (DONE).** `.` projects
+  the left by the right: a product member by label (`r.x`) or index (`r.0`), or a
+  module child (`dir.child`). It never resolves a name in outer scope, never
+  reverse-applies, and never matches — a `.`-on-a-record is a hard error directing
+  you to `|>`. Match is *application* of a handler record (`sum |> handlers`), not
+  a `.` form (D9): a handler record is a function `Sum -> C`, and `.` reading
+  *into* a value can't be the outward feeding a match is. UFCS is fully gone; std,
+  the tour, and tests all pipe. Projection also works one height up: `Point.x` on a
+  *type*-value yields that member's type (`Int`) — the mirror of `point.x` (D5).
+  `.arm?` keeps `.` (reads the value's own label — projection-like). STILL DESIGN:
+  replace positional `.0` on unlabeled products with by-type selection (`.Int`) and
+  forbid duplicate-typed unlabeled products (`(Int, Int)`) — the D-set piece.
 - **String ops + file I/O (DONE).** `size`, `split`, `slice`, `read_float`, and
   `read_file` are builtins; `std/str` adds `lines`, `take`. No effect system was
   needed — they are plain natives.
-- **Typed sum payloads (DONE).** `Result = ok: T | err: E`; `try` infers the
-  unwrapped head-payload type. The *parameterized* form `Result(T, E) = …` (an
+- **Typed sum payloads (DONE).** `Result = ok: T | err: E`; `.arm?` infers the
+  named arm's payload type. The *parameterized* form `Result(T, E) = …` (an
   LHS type-function) is still future.
 - Still wanted: stdin/`write_file`, string interpolation, int↔float conversion.
 - `.=` mutation (`x .= increment`) — the `op=` rule applied to `.`.
@@ -468,12 +469,13 @@ Confirmed but deferred, mostly to the type layer:
   from *its own* directory, not the caller's. Predictable but not lexical.
 
 Resolved since this list was written: error handling (`std`'s `Result`/`Option`
-+ `try` for propagation, becoming `.arm?`); multi-way conditionals (now `.()`
-total elimination — the `if`/`else`/`is`/`ret`/`match` keywords are all removed,
-branching is one construct); circular imports (caught with a clear error via the
-`loading` set, not the depth guard). The **global-string-tags** issue above is
-the target of the sum-dissolve (D6/D7): construction becomes the labeled-value
-literal `(ok = 5)` stored structurally, so constructors stop being global names.
++ `.arm?` for propagation); multi-way conditionals (now a handler record applied
+to a sum, `sum |> handlers` — the `if`/`else`/`is`/`ret`/`match`/`try` keywords
+are all removed, and `.()` too: match is application, `.` is projection-only, D9);
+circular imports (caught with a clear error via the `loading` set, not the depth
+guard). The **global-string-tags** issue above is the target of the sum-dissolve
+(D6/D7): construction becomes the labeled-value literal `(ok = 5)` stored
+structurally, so constructors stop being global names.
 
 ## Bootstrap (north star) — graduates al to v1.0
 

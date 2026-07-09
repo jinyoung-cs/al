@@ -343,7 +343,7 @@ struct Checker {
     /// A stack of scope frames mapping names to their inferred types.
     scope: Vec<std::collections::HashMap<String, Type>>,
     /// Variant-tag -> the structural sum it belongs to, from `Shape = circle |
-    /// square`. A constructor `circle` produces this sum; `try` reads its head.
+    /// square`. A constructor `circle` produces this sum; `.arm?` reads a variant.
     variant_of: std::collections::HashMap<String, Type>,
     /// A declared PascalCase name -> the structure it stands for (`Result` ->
     /// `Sum[ok: T | err: E]`). Identity is structural, so a name is a transparent
@@ -697,6 +697,15 @@ impl Checker {
                 {
                     return self.tag_type(tag);
                 }
+                // A record of handlers applied to a sum value is a match (sum
+                // elimination): `sum |> (ok = v -> …, err = e -> …)`. Type each
+                // handler against its variant's payload — the same precision the
+                // retired `.()` had, so migrating `.()` → `|>` loses nothing.
+                if let Expr::Record(handlers) = head.as_ref()
+                    && let Type::Sum(variants) = &arg_ty
+                {
+                    return self.check_match(variants, handlers);
+                }
                 match self.infer(head) {
                     Type::Fn(param, ret) => {
                         if !compatible(&param, &arg_ty) {
@@ -719,9 +728,9 @@ impl Checker {
                     }
                     // Applying a product (handler record) to a value is sum
                     // elimination (match): the product is a set of handlers,
-                    // dispatched by the value's variant. Gradual result (handlers
-                    // may disagree). This is what `x |> handlers` / `x.(handlers)`
-                    // desugar to.
+                    // dispatched by the value's variant. Gradual result here (a
+                    // known-sum arg is typed precisely by the check_match branch
+                    // above; this arm is the fallback for a gradual scrutinee).
                     Type::Product(_) | Type::Labeled(..) => Type::Unknown,
                     // Stay callable for the gradual cases: `Unknown` and a bare
                     // type variable (not pinned yet). Only a known non-function
@@ -760,35 +769,33 @@ impl Checker {
                         }
                     };
                 }
-                // `scrut.(handlers)` — match. When the scrutinee is a known sum
-                // and the rhs is a handler-record literal, type each handler
-                // against its variant's payload (so `ok = v -> …` types `v` as
-                // ok's payload). This is what makes `.()` as precise as `if…is`.
-                if let (Type::Sum(variants), Expr::Record(handlers)) = (&recv_ty, rhs.as_ref()) {
-                    return self.check_match(variants, handlers);
-                }
+                // `.` is projection only; a match is a handler record applied to
+                // the sum (`sum |> handlers`), typed by the Apply arm's check_match.
                 self.infer(rhs);
                 Type::Unknown
             }
-            Expr::Try(inner) => {
-                // `try expr` unwraps a sum's head (or exits on its tail variant),
-                // so the operand must be a sum. A declared sum types structurally
-                // as `Sum[..]`; a constructor types as its sum. `Unknown`/`Var`
-                // stay gradual. A plain scalar is an error. The unwrapped value is
-                // the head variant's payload — read directly off the structure.
-                let inner_ty = self.infer(inner);
-                match &inner_ty {
-                    Type::Sum(variants) => match variants.first() {
-                        Some(Type::Labeled(_, payload)) => (**payload).clone(),
-                        _ => Type::Unknown,
-                    },
-                    // A one-field labeled value `(ok = 5)` IS a sum value under the
-                    // dissolved construction (D7) — its payload is the unwrapped
-                    // type. (A one-variant sum and one-field product coincide.)
-                    Type::Labeled(_, payload) => (**payload).clone(),
+            Expr::ArmProp(recv, arm) => {
+                // `recv.arm?` keeps the named arm (yielding its payload) and
+                // propagates every other variant, so the operand must be a sum. A
+                // declared sum types structurally as `Sum[..]`; a labeled value is
+                // a one-variant sum (D7). The result is the named arm's payload.
+                // `Unknown`/`Var` stay gradual; a plain scalar is an error.
+                let recv_ty = self.infer(recv);
+                let payload_of = |variants: &[Type]| {
+                    variants.iter().find_map(|variant| match variant {
+                        Type::Labeled(Some(tag), payload) if tag == arm => {
+                            Some((**payload).clone())
+                        }
+                        _ => None,
+                    })
+                };
+                match &recv_ty {
+                    Type::Sum(variants) => payload_of(variants).unwrap_or(Type::Unknown),
+                    Type::Labeled(Some(tag), payload) if tag == arm => (**payload).clone(),
+                    Type::Labeled(..) => Type::Unknown,
                     Type::Unknown | Type::Var(_) => Type::Unknown,
                     other => {
-                        self.error(format!("`try` expects a sum value, found {other}"));
+                        self.error(format!("`.{arm}?` expects a sum value, found {other}"));
                         Type::Unknown
                     }
                 }
@@ -815,12 +822,12 @@ impl Checker {
         }
     }
 
-    /// Type a match `scrut.(handlers)` where `scrut` is a known sum. Each handler
+    /// Type a match `scrut |> handlers` where `scrut` is a known sum. Each handler
     /// `variant = binder -> body` is typed with `binder` bound to that variant's
-    /// declared payload, so a mistyped use of the payload is caught (parity with
-    /// `if…is`). The result is the common body type across arms, or gradual when
-    /// they disagree or a handler shape is unexpected. A `_` handler matches any
-    /// remaining variant (payload gradual, since it spans several).
+    /// declared payload, so a mistyped use of the payload is caught. The result is
+    /// the common body type across arms, or gradual when they disagree or a handler
+    /// shape is unexpected. A `_` handler matches any remaining variant (payload
+    /// gradual, since it spans several).
     fn check_match(&mut self, variants: &[Type], handlers: &[crate::front::ast::Field]) -> Type {
         let payload_of = |name: &str| {
             variants.iter().find_map(|variant| match variant {

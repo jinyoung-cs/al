@@ -124,20 +124,20 @@ fn typed_sum_payloads() {
     // a sum variant carries a payload type after the `:` — `Result = ok: t | err: e`.
     // The runtime keeps just the tag, so construction works by applying the variant.
     assert_eq!(run("Result = ok: t | err: e\n(ok = 5)"), "(ok = 5)");
-    // with a typed head payload, `try` knows the unwrapped type — using it at a
+    // with a typed arm payload, `.arm?` knows the unwrapped type — using it at a
     // wrong type is caught
-    let typed = "Result = ok: Int | err: Str\nf = () -> {\n  n = try (ok = 5)\n  bad = n: Str\n  (ok = n)\n}: Result\nf(())";
+    let typed = "Result = ok: Int | err: Str\nf = () -> {\n  n = (ok = 5).ok?\n  bad = n: Str\n  (ok = n)\n}: Result\nf(())";
     let (ok, err) = check(typed);
     assert!(
         !ok && err.contains("Int") && err.contains("Str"),
         "got: {err}"
     );
     // using it at the right type passes and runs
-    let good = "Result = ok: Int | err: Str\nf = () -> {\n  n = try (ok = 5)\n  (ok = n + 1)\n}: Result\nf(())";
+    let good = "Result = ok: Int | err: Str\nf = () -> {\n  n = (ok = 5).ok?\n  (ok = n + 1)\n}: Result\nf(())";
     assert!(check(good).0);
     assert_eq!(run(good), "(ok = 6)");
-    // `try` on a non-sum is still rejected
-    let (ok, err) = check("bad = try 5");
+    // `.arm?` on a non-sum is still rejected
+    let (ok, err) = check("bad = 5.ok?");
     assert!(!ok && err.contains("expects a sum"), "got: {err}");
 }
 
@@ -155,7 +155,7 @@ fn maps() {
         "(some = 42)"
     );
     assert_eq!(
-        run("m = Map([(\"x\", 1)])\n(m |> has(\"x\")).(true = _ -> 1, false = _ -> 0)"),
+        run("m = Map([(\"x\", 1)])\n(m |> has(\"x\")) |> (true = _ -> 1, false = _ -> 0)"),
         "1"
     );
     assert_eq!(
@@ -170,7 +170,7 @@ fn maps() {
     // structural equality, order-independent
     assert_eq!(
         run(
-            "(Map([(\"a\", 1), (\"b\", 2)]) == Map([(\"b\", 2), (\"a\", 1)])).(true = _ -> 1, false = _ -> 0)"
+            "(Map([(\"a\", 1), (\"b\", 2)]) == Map([(\"b\", 2), (\"a\", 1)])) |> (true = _ -> 1, false = _ -> 0)"
         ),
         "1"
     );
@@ -229,7 +229,7 @@ fn floats() {
     assert_eq!(run("3.5 + 1.5"), "5.0");
     assert_eq!(run("7.0 / 2.0"), "3.5");
     assert_eq!(run("2.0 ^ 3.0"), "8.0");
-    assert_eq!(run("(3.14 < 3.2).(true = _ -> 1, false = _ -> 0)"), "1");
+    assert_eq!(run("(3.14 < 3.2) |> (true = _ -> 1, false = _ -> 0)"), "1");
     // `kind` reports Float
     assert_eq!(run("kind(3.14)"), "Float");
     // digit-dot-digit is a float; digit-dot-ident lexes as two tokens (value,
@@ -340,7 +340,9 @@ fn type_expression_evaluates_to_a_type_value() {
     assert_eq!(run("Point = (x: Int, y: Int)\nkind(Point)"), "Type");
     // type-values compare by structure.
     assert_eq!(
-        run("a = (x: Int, y: Int)\nb = (x: Int, y: Int)\n(a == b).(true = _ -> 1, false = _ -> 0)"),
+        run(
+            "a = (x: Int, y: Int)\nb = (x: Int, y: Int)\n(a == b) |> (true = _ -> 1, false = _ -> 0)"
+        ),
         "1"
     );
     // projecting a member off a type-value yields that member's *type* — the
@@ -400,13 +402,13 @@ fn checker_structural_soundness_regressions() {
     // a match arm binds v to the variant's declared payload type, so a
     // wrong-typed use of the payload is caught (ok's payload is Int, not Str).
     let (ok, err) =
-        check("Result = ok: Int | err: Str\nbad = ok(5).(ok = v -> v: Str, _ = _ -> 0)");
+        check("Result = ok: Int | err: Str\nbad = ok(5) |> (ok = v -> v: Str, _ = _ -> 0)");
     assert!(
         !ok && err.contains("Str"),
         "match arm binder should carry the payload type: {err}"
     );
     // the correct payload type passes (both arms are Int, so the match is Int).
-    assert!(check("Result = ok: Int | err: Str\ngood = ok(5).(ok = v -> v: Int, _ = _ -> 0)").0);
+    assert!(check("Result = ok: Int | err: Str\ngood = ok(5) |> (ok = v -> v: Int, _ = _ -> 0)").0);
 }
 
 #[test]
@@ -468,7 +470,7 @@ fn checker_trait_bounds() {
     // a `& A: Ord` constraint parses; with an impl in scope the bounded call
     // resolves the dictionary and runs (see traits_run for the full path)
     let prog = "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-                min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)";
+                min = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)";
     assert_eq!(run(prog), "3");
     // a bound on a variable absent from the signature is flagged
     let (ok, err) = check("min = (x: A, y: A) -> x: A & B: Ord\nmin(3, 5)");
@@ -483,12 +485,12 @@ fn traits_run() {
     // by the argument's runtime type and threaded so `x.lt(y)` dispatches
     let ord = "int_ord = (\n  lt = (x: Int, y: Int) -> x < y: Bool,\n  \
                eq = (x: Int, y: Int) -> x == y: Bool\n): Ord(Int)\n\
-               min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\n";
+               min = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord\n";
     assert_eq!(run(&format!("{ord}min(3, 5)")), "3");
     assert_eq!(run(&format!("{ord}min(9, 4)")), "4");
     // a bounded call with no matching impl in scope is a clean runtime error
     let err = run_err(
-        "min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)",
+        "min = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord\nmin(3, 5)",
     );
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
@@ -524,7 +526,7 @@ fn impls_are_top_level_only() {
     // the runtime agrees with the checker: a block-level impl is NOT registered,
     // so a bounded call can't resolve it — both backends error identically (the
     // tree-walker used to register it, diverging from the VM).
-    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nf(())";
+    let nested_run = "f = () -> {\n  int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n  min(3, 5)\n}: Int\nmin = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord\nf(())";
     let err = run_err(nested_run);
     assert!(err.contains("no impl `Ord(Int)`"), "got: {err}");
 }
@@ -539,8 +541,8 @@ fn checker_rejects_unsound_programs() {
     assert!(!ok && err.contains("no field `z`"), "got: {err}");
     // a valid projection still passes and yields the field's type
     assert!(!check("p = (x = 1, y = 2)\nbad = p.x: Str").0);
-    // `try` on a non-sum value
-    let (ok, err) = check("bad = try 5");
+    // `.arm?` on a non-sum value
+    let (ok, err) = check("bad = 5.ok?");
     assert!(!ok && err.contains("expects a sum"), "got: {err}");
 }
 
@@ -600,9 +602,9 @@ fn record_projection() {
 }
 
 #[test]
-fn dot_is_projection_not_application() {
-    // `.` eliminates (project / match / module), never reverse-applies. Piping a
-    // value into a function is `|>`; a `.`-call on a non-record is an error.
+fn dot_is_projection_only() {
+    // `.` projects (record member / index / module child) — it never reverse-
+    // applies and never matches. Piping a value into a function is `|>`.
     assert_eq!(run("inc = n -> n + 1\n10 |> inc |> inc"), "12");
     let err = run_err("inc = n -> n + 1\n10.inc");
     assert!(
@@ -611,6 +613,15 @@ fn dot_is_projection_not_application() {
     );
     // projection still works: a record field by name.
     assert_eq!(run("(x = 3, y = 4).x"), "3");
+    // a match is NOT `.()` — a handler record is a function `Sum -> C`, applied
+    // with `|>` (or `handlers(sum)`). `sum.(handlers)` is a hard error directing
+    // to `|>`, on both backends (see vm_error_parity).
+    let err = run_err("(1 < 2).(true = _ -> 1, false = _ -> 0)");
+    assert!(err.contains("match is `|>`"), "got: {err}");
+    // the same match via `|>` works.
+    assert_eq!(run("(1 < 2) |> (true = _ -> 1, false = _ -> 0)"), "1");
+    // and via direct application (handler record IS a function).
+    assert_eq!(run("(true = _ -> 1, false = _ -> 0)(1 < 2)"), "1");
 }
 
 #[test]
@@ -650,8 +661,8 @@ fn mutual_recursion() {
     // sibling bindings see each other (shared frame) while rebinding still
     // captures by value.
     let src = "\
-is_odd = n -> (n == 0).(true = _ -> (false = ()), false = _ -> is_even(n - 1))
-is_even = n -> (n == 0).(true = _ -> (true = ()), false = _ -> is_odd(n - 1))
+is_odd = n -> (n == 0) |> (true = _ -> (false = ()), false = _ -> is_even(n - 1))
+is_even = n -> (n == 0) |> (true = _ -> (true = ()), false = _ -> is_odd(n - 1))
 is_even(10)";
     assert_eq!(run(src), "true");
 }
@@ -737,63 +748,68 @@ fn capture_group_thunk_is_lazy() {
 }
 
 #[test]
-fn try_propagation() {
-    // `try` unwraps ok/some
+fn arm_prop_propagation() {
+    // `.ok?` yields the ok payload
     assert_eq!(
-        run("f = () -> {\n  x = try (ok = 5)\n  (ok = x + 1)\n}\nf(())"),
+        run("f = () -> {\n  x = (ok = 5).ok?\n  (ok = x + 1)\n}\nf(())"),
         "(ok = 6)"
     );
-    // `try` short-circuits err to the enclosing function
+    // `.ok?` on an err propagates the whole value out of the enclosing function
     assert_eq!(
-        run("f = () -> {\n  x = try (err = \"e\")\n  (ok = x)\n}\nf(())"),
+        run("f = () -> {\n  x = (err = \"e\").ok?\n  (ok = x)\n}\nf(())"),
         "(err = \"e\")"
     );
-    // `try` short-circuits none
+    // `.some?` propagates a none
     assert_eq!(
-        run("f = () -> {\n  x = try (none = ())\n  (some = x)\n}\nf(())"),
+        run("f = () -> {\n  x = (none = ()).some?\n  (some = x)\n}\nf(())"),
         "none"
     );
-    // a real error is not masked by the try catch
+    // a real error is not masked by propagation
     let err = run_err("f = () -> {\n  x = first([])\n  (ok = x)\n}\nf(())");
     assert!(err.contains("first of empty list"), "got: {err}");
-    // `try` composes inline as an expression
-    assert_eq!(run("(try (ok = 10)) + 5"), "15");
+    // `.arm?` composes inline as an expression
+    assert_eq!(run("((ok = 10).ok?) + 5"), "15");
 }
 
 #[test]
-fn try_is_structural_by_tail_variant() {
-    // `try` generalizes to any sum: it exits on the tail (last) variant, unwraps
-    // otherwise. Bool = true | false, so false is the exit case.
+fn arm_prop_reads_the_values_own_label() {
+    // `.arm?` names the KEPT arm and reads the value's own label — no positional
+    // tail, no sibling knowledge. Naming the present label unwraps it.
     assert_eq!(
-        run("f = () -> {\n  try (1 < 2)\n  (ok = \"passed\")\n}\nf(())"),
+        run("f = () -> {\n  x = (true = ()).true?\n  (ok = \"passed\")\n}\nf(())"),
         "(ok = \"passed\")"
     );
+    // naming a different label than the value carries propagates the whole value.
     assert_eq!(
-        run("f = () -> {\n  try (1 > 2)\n  (ok = \"passed\")\n}\nf(())"),
+        run("f = () -> {\n  x = (false = ()).true?\n  (ok = \"passed\")\n}\nf(())"),
         "false"
     );
 }
 
 #[test]
-fn branching_is_total_elimination() {
-    // a Bool match IS the conditional — no `if` keyword.
+fn branching_is_a_handler_record_applied() {
+    // a Bool match IS the conditional — no `if` keyword; a handler record applied
+    // to the sum via `|>` (a function `Sum -> C`, the exponent law).
     assert_eq!(
-        run("r = (1 < 2).(true = _ -> \"yes\", false = _ -> \"no\")\nr"),
+        run("r = (1 < 2) |> (true = _ -> \"yes\", false = _ -> \"no\")\nr"),
         "\"yes\""
     );
-    // multi-way branching nests `.()`.
+    // multi-way branching nests the match.
     assert_eq!(
         run(
-            "f = (n: Int) -> (n == 0).(true = _ -> \"z\", false = _ -> (n < 0).(true = _ -> \"neg\", false = _ -> \"pos\")): Str\nf(-3)"
+            "f = (n: Int) -> (n == 0) |> (true = _ -> \"z\", false = _ -> (n < 0) |> (true = _ -> \"neg\", false = _ -> \"pos\")): Str\nf(-3)"
         ),
         "\"neg\""
     );
-    let body = "c = (n: Int) -> (n == 4).(true = _ -> \"hit\", false = _ -> \"miss\"): Str\n";
+    let body = "c = (n: Int) -> (n == 4) |> (true = _ -> \"hit\", false = _ -> \"miss\"): Str\n";
     assert_eq!(run(&format!("{body}c(4)")), "\"hit\"");
     assert_eq!(run(&format!("{body}c(3)")), "\"miss\"");
     // matching a sum binds a variant's payload; a `_` arm covers the rest.
-    assert_eq!(run("r = (some = 7).(some = v -> v, _ = _ -> 0)\nr"), "7");
-    assert_eq!(run("r = (none = ()).(some = v -> v, _ = _ -> 0)\nr"), "0");
+    assert_eq!(run("r = (some = 7) |> (some = v -> v, _ = _ -> 0)\nr"), "7");
+    assert_eq!(
+        run("r = (none = ()) |> (some = v -> v, _ = _ -> 0)\nr"),
+        "0"
+    );
 }
 
 #[test]
@@ -811,7 +827,7 @@ fn block_argument_is_a_lazy_thunk() {
     assert_eq!(run("force = (t) -> t(())\nforce({ 7 + 8 })"), "15");
     // it is lazy: a block in the untaken branch never runs (no panic on the
     // error inside it, because it is never forced)
-    let src = "pick = (c, a, b) -> c.(true = _ -> a(()), false = _ -> b(()))\n\
+    let src = "pick = (c, a, b) -> c |> (true = _ -> a(()), false = _ -> b(()))\n\
                pick(1 < 2, { 10 }, { first([]) })";
     assert_eq!(run(src), "10");
     // a block as a binding RHS or function body stays eager (not a thunk)
@@ -838,7 +854,7 @@ fn record_field_with_bare_lambda() {
     );
     // applying a single-handler record to a sum value dispatches by tag
     assert_eq!(
-        run("Shape = circle: Int | square: Int\n(circle = 5).(circle = r -> r * 3)"),
+        run("Shape = circle: Int | square: Int\n(circle = 5) |> (circle = r -> r * 3)"),
         "15"
     );
 }
@@ -853,7 +869,7 @@ fn lambda_as_non_last_argument() {
     );
     assert_eq!(run("use = (f, n) -> f(n)\nuse(x -> x * 2, 21)"), "42");
     // a record of handlers applied to a sum value dispatches by tag
-    assert_eq!(run("(1 < 2).(true = _ -> 10, false = _ -> 20)"), "10");
+    assert_eq!(run("(1 < 2) |> (true = _ -> 10, false = _ -> 20)"), "10");
 }
 
 #[test]
@@ -879,22 +895,22 @@ fn negation_overflow_is_caught() {
 
 #[test]
 fn comparison_yields_bool_tags() {
-    assert_eq!(run("(1 < 2).(true = _ -> 10, false = _ -> 20)"), "10");
-    assert_eq!(run("(3 == 3).(true = _ -> 10, false = _ -> 20)"), "10");
-    assert_eq!(run("(3 > 5).(true = _ -> 10, false = _ -> 20)"), "20");
+    assert_eq!(run("(1 < 2) |> (true = _ -> 10, false = _ -> 20)"), "10");
+    assert_eq!(run("(3 == 3) |> (true = _ -> 10, false = _ -> 20)"), "10");
+    assert_eq!(run("(3 > 5) |> (true = _ -> 10, false = _ -> 20)"), "20");
 }
 
 #[test]
 fn recursive_factorial() {
-    let src = "fact = n -> (n < 1).(true = _ -> 1, false = _ -> n * fact (n - 1))\nfact 5";
+    let src = "fact = n -> (n < 1) |> (true = _ -> 1, false = _ -> n * fact (n - 1))\nfact 5";
     assert_eq!(run(src), "120");
 }
 
 #[test]
 fn wildcard_handler_is_fallback() {
     // a `_` field handles any tag with no dedicated handler
-    assert_eq!(run("(ok = 5).(err = _ -> 0, _ = v -> v)"), "5");
-    assert_eq!(run("(err = \"e\").(ok = v -> v, _ = e -> 0)"), "0");
+    assert_eq!(run("(ok = 5) |> (err = _ -> 0, _ = v -> v)"), "5");
+    assert_eq!(run("(err = \"e\") |> (ok = v -> v, _ = e -> 0)"), "0");
 }
 
 #[test]
@@ -925,14 +941,14 @@ fn binding_is_case_uniform() {
     // Sum-ness lives in the RHS `|`, not the LHS case: a multi-variant sum still
     // declares and binds its constructors.
     assert_eq!(
-        run("Wrap = wrap: Int | none\n(wrap = 9).(wrap = v -> v, none = _ -> 0)"),
+        run("Wrap = wrap: Int | none\n(wrap = 9) |> (wrap = v -> v, none = _ -> 0)"),
         "9"
     );
 }
 
 #[test]
 fn dispatch_on_declared_sum() {
-    let src = "Bool = true | false\nf = b -> b.(true = _ -> 1, false = _ -> 0)\nf (5 > 2)";
+    let src = "Bool = true | false\nf = b -> b |> (true = _ -> 1, false = _ -> 0)\nf (5 > 2)";
     assert_eq!(run(src), "1");
 }
 
@@ -997,7 +1013,7 @@ fn prelude_bool_ops() {
 fn block_arm_inside_match() {
     // a `{ }` block as a match arm keeps its internal newline separators even
     // when the match is wrapped in `(...)`.
-    let src = "f = n -> (n > 0).(\n  true = _ -> {\n    a = n * 2\n    a + 1\n  },\n  false = _ -> 0)\nf 5";
+    let src = "f = n -> (n > 0) |> (\n  true = _ -> {\n    a = n * 2\n    a + 1\n  },\n  false = _ -> 0)\nf 5";
     assert_eq!(run(src), "11");
 }
 
@@ -1212,21 +1228,21 @@ fn vm_matches_tree_walker() {
         "x = 1\nf = (i) -> x\nx = 2\nf(0)",
         "{ a = 1\n  a = a + 1\n  a }",
         // mutual recursion + match-as-conditional
-        "is_even = (n) -> (n == 0).(true = _ -> (true = ()), false = _ -> is_odd(n - 1))\n\
-         is_odd = (n) -> (n == 0).(true = _ -> (false = ()), false = _ -> is_even(n - 1))\nis_even(10)",
+        "is_even = (n) -> (n == 0) |> (true = _ -> (true = ()), false = _ -> is_odd(n - 1))\n\
+         is_odd = (n) -> (n == 0) |> (true = _ -> (false = ()), false = _ -> is_even(n - 1))\nis_even(10)",
         // total-elimination branching, nested; sum match binds a payload
-        "(1 < 2).(true = _ -> \"y\", false = _ -> \"n\")",
-        "f = (n: Int) -> (n == 0).(true = _ -> \"z\", false = _ -> (n < 0).(true = _ -> \"neg\", false = _ -> \"pos\")): Str\nf(-3)",
-        "v = 9\nr = (some = 1).(some = v -> v, _ = _ -> 0)\n(r, v)",
+        "(1 < 2) |> (true = _ -> \"y\", false = _ -> \"n\")",
+        "f = (n: Int) -> (n == 0) |> (true = _ -> \"z\", false = _ -> (n < 0) |> (true = _ -> \"neg\", false = _ -> \"pos\")): Str\nf(-3)",
+        "v = 9\nr = (some = 1) |> (some = v -> v, _ = _ -> 0)\n(r, v)",
         // two-way branch via nested total elimination (replaces the old ret-guard)
-        "f = (n: Int) -> (n > 5).(true = _ -> \"big\", false = _ -> \"small\"): Str\nf(9)",
-        // try unwrap + propagate
-        "f = () -> {\n  x = try (ok = 5)\n  (ok = x + 1)\n}\nf(())",
-        "f = () -> {\n  x = try (err = \"e\")\n  (ok = x)\n}\nf(())",
-        "(try (ok = 10)) + 5",
-        // a match arm is propagation-transparent: `try` inside a `.()` handler
+        "f = (n: Int) -> (n > 5) |> (true = _ -> \"big\", false = _ -> \"small\"): Str\nf(9)",
+        // .arm? unwrap + propagate
+        "f = () -> {\n  x = (ok = 5).ok?\n  (ok = x + 1)\n}\nf(())",
+        "f = () -> {\n  x = (err = \"e\").ok?\n  (ok = x)\n}\nf(())",
+        "((ok = 10).ok?) + 5",
+        // a match arm is propagation-transparent: `.arm?` inside a handler
         // unwinds to the enclosing function (like an `if` branch), not absorbed.
-        "f = (n: Int) -> {\n  x = (n > 0).(true = _ -> try (err = \"bad\"), false = _ -> (ok = 0))\n  (ok = 99)\n}\nf(5)",
+        "f = (n: Int) -> {\n  x = (n > 0) |> (true = _ -> (err = \"bad\").ok?, false = _ -> (ok = 0))\n  (ok = 99)\n}\nf(5)",
         // capture groups + thunks
         "adder = (b: Int) -> {\n  s = [b](n: Int) -> b + n: Int\n  s\n}: (Int) -> Int\nadder(10)(5)",
         // lists, higher-order, pipe chains
@@ -1240,23 +1256,23 @@ fn vm_matches_tree_walker() {
         "Point = (x: Int, y: Int)\nPoint",
         "Point = (x: Int, y: Int)\nPoint.x",
         // recursion runs *in* the VM (bodies compile, not delegate)
-        "fib = (n: Int) -> (n < 2).(true = _ -> n, false = _ -> fib(n - 1) + fib(n - 2)): Int\nfib(15)",
+        "fib = (n: Int) -> (n < 2) |> (true = _ -> n, false = _ -> fib(n - 1) + fib(n - 2)): Int\nfib(15)",
         // a function body that itself pipes through higher-order std
         "sq = (xs: List) -> xs |> map((n) -> n * n): List\nsq([1, 2, 3]) |> sum_list",
         // float arithmetic
         "circle = (r: Float) -> 3.0 * r * r: Float\ncircle(2.5)",
         // a bounded call resolving + running through a trait dictionary
         "int_ord = (lt = (x: Int, y: Int) -> x < y: Bool): Ord(Int)\n\
-         min = (x: A, y: A) -> (x |> lt(y)).(true = _ -> x, false = _ -> y): A & A: Ord\nmin(9, 4)",
+         min = (x: A, y: A) -> (x |> lt(y)) |> (true = _ -> x, false = _ -> y): A & A: Ord\nmin(9, 4)",
         // a map round-trip
         "m = Map([(\"a\", 1)]) |> set(\"b\", 2)\nm |> get(\"b\")",
         // record-of-handlers dispatch through the `_` fallback field
-        "(ok = 5).(err = _ -> 0, _ = v -> v)",
-        // `try` on the tail variant propagates it out of the enclosing function
-        "f = () -> {\n  x = try (none = ())\n  (some = x)\n}\nf(())",
+        "(ok = 5) |> (err = _ -> 0, _ = v -> v)",
+        // `.some?` on a none propagates it out of the enclosing function
+        "f = () -> {\n  x = (none = ()).some?\n  (some = x)\n}\nf(())",
         // a match arm binding (its payload binder + block-local bindings)
         // shadowing an outer name must not leak out of the arm (regression)
-        "f = (n: Int) -> {\n  v = 777\n  (some = 99).(some = v -> { x = 42\n    x }, _ = _ -> 0)\n  v\n}: Int\nf(0)",
+        "f = (n: Int) -> {\n  v = 777\n  (some = 99) |> (some = v -> { x = 42\n    x }, _ = _ -> 0)\n  v\n}: Int\nf(0)",
     ];
     for src in snippets {
         assert_eq!(run_vm(src), run(src), "VM/tree-walker mismatch for:\n{src}");
@@ -1271,10 +1287,12 @@ fn vm_error_parity() {
         "1 + \"x\"",
         "nope(3)",
         "n = 5: Int\nn(3)",
+        // `.()` match is gone — an error on both backends, not a silent divergence
+        "(1 < 2).(true = _ -> 1, false = _ -> 0)",
         "loop = (n) -> loop(n + 1)\nloop(0)",
         // deep finite recursion past MAX_DEPTH must hit the guard cleanly on
         // BOTH backends (exit 1), never overflow the native stack (exit 134)
-        "c = (n: Int) -> (n == 0).(true = _ -> 0, false = _ -> c(n - 1)): Int\nc(100001)",
+        "c = (n: Int) -> (n == 0) |> (true = _ -> 0, false = _ -> c(n - 1)): Int\nc(100001)",
     ];
     for src in failing {
         let dir = tempfile::tempdir().unwrap();

@@ -51,8 +51,8 @@ point = (x = 3, y = 4)                  // a record: fields use =
 inc = (n: Int) -> n + 1: Int
 twelve = 10 |> inc |> inc               // the `|>` pipe: x |> f is f(x)
 Shape = circle: Int | square: Int       // sum: lowercase variant labels
-area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // handler record
-round_area = circle(5) |> area          // construct then dispatch (pipe)
+area = (circle = r -> 3 * r ^ 2, square = s -> s ^ 2)   // handler record : Shape -> Int
+round_area = (circle = 5) |> area       // construct then dispatch (apply via pipe)
 id = (x: A) -> x: A                     // a generic: free PascalCase `A` is a type variable
 ```
 
@@ -64,25 +64,26 @@ reference, since the test suite runs and strict-checks it, so it can't drift.
 
 - **Values:** integer + float arithmetic (`+ - * / % ^`), comparison (`== < >`),
   unary minus, records and `.` projection, lambdas and application, the `|>` pipe
-  (reverse application), `.`-elimination (project / match / module), blocks,
+  (reverse application), `.` projection (record member / module child), blocks,
   recursion, lists, string/list concatenation.
-- **Control flow — one construct, no keywords:** total elimination
-  `value.(handlers)` (a match) is the *only* branching form. `Bool = true |
-  false`, so `cond.(true = _ -> a, false = _ -> b)` is an if/else; matching a sum
-  binds a variant's payload (`opt.(some = v -> …, _ = _ -> …)`). There is no `if`,
-  `else`, `is`, `match`, or `ret` keyword. `try` (unwrap-or-propagate a sum's
-  tail) remains; it becomes `.arm?` once types-as-values lands.
+- **Control flow — match is applying a handler record, no keywords:** a handler
+  record is a function `Sum -> C`, so branching is applying it — `sum |> handlers`
+  (or `handlers(sum)`). `Bool = true | false`, so `cond |> (true = _ -> a, false =
+  _ -> b)` is an if/else; matching a sum binds a variant's payload (`opt |> (some =
+  v -> …, _ = _ -> …)`). Propagating elimination `recv.arm?` keeps the named arm's
+  payload and early-exits with any other variant (`parse(s).ok?`). There is no
+  `if`, `else`, `is`, `match`, `ret`, `try`, or `.()` form — `?` is the only
+  control glyph.
 - **Sums:** declarations (`Shape = circle: Int | square: Int`), bare variants
-  (`Bool = true | false`), construction (`ok(5)`, `circle(3)`, bare `none` —
-  though the decided form is the labeled-value literal `(ok = 5)`; `ok(5)` is
-  retired by the sum-dissolve, see DECISIONS.md D6), dispatch via handler records
-  (`val.(label = binder -> body, …)`), `_` fallback.
+  (`Bool = true | false`), construction the labeled-value literal `(ok = 5)`
+  (`ok(5)` retired — see DECISIONS.md D6), dispatch by applying a handler record
+  (`sum |> (label = binder -> body, …)`), `_` fallback.
 - **Traits:** a trait is a record-of-functions; an impl is registered by a
   trailing ascription (`int_ord = (…): Ord(Int)`); a bound (`& a: Ord`) resolves
   the dictionary by the argument's type at the call and **runs** — `min(3, 5)`.
 - **Types (ALDA, `alda check`):** a gradual, *structural* checker. Type variables
   with per-call-site unification, generic containers (`List(A)`), function-type
-  parameter annotations (`(A) -> B`), trait bounds with impl coherence, `try`
+  parameter annotations (`(A) -> B`), trait bounds with impl coherence, `.arm?`
   payload inference. Type identity is structural — `Point = (x: Int, y: Int)` and
   `Pair = (x: Int, y: Int)` are the same type. Every bound function must annotate
   its parameters and return type — al is a dictator on style (the corpus passes).

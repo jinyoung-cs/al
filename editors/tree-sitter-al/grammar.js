@@ -86,8 +86,8 @@ module.exports = grammar({
       $.binary_expr,
       $.unary_expr,
       $.application,
+      $.arm_prop_expr,
       $.dot_expr,
-      $.try_expr,
       $.lambda_expr,
       $._atom,
     ),
@@ -134,8 +134,14 @@ module.exports = grammar({
       field('field', $._expr),
     )),
 
-    // `try expr` — unwrap / propagate a sum.
-    try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
+    // `recv.arm?` — propagating elimination: keep the named arm's payload, exit
+    // with any other variant. Binds tighter than `.` so `recv.ok?` folds as one.
+    arm_prop_expr: $ => prec.left(11, seq(
+      field('object', $._expr),
+      '.',
+      field('arm', choice($.identifier, $.type_identifier)),
+      '?',
+    )),
 
     // A lambda: optional capture group, then a single bound parameter or a
     // parenthesized param list, then `-> body`.

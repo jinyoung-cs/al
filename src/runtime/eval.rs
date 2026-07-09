@@ -1,5 +1,5 @@
 //! Tree-walking evaluator: the `eval` recursion, application/dispatch, binary
-//! ops, `.`-elimination, `try`, and trait-dictionary threading. The environment
+//! ops, `.`-elimination, `.arm?` propagation, and trait-dictionary threading. The environment
 //! it runs against lives in `crate::runtime::env`; the values it produces in
 //! `crate::runtime::value`.
 
@@ -21,7 +21,7 @@ use crate::runtime::value::is_opaque;
 pub(crate) use crate::runtime::value::value_eq;
 
 /// The result of evaluating an expression: an ordinary value, or an in-flight
-/// early-exit (a `try` on a sum's tail variant) carrying the value to
+/// early-exit (a `.arm?` on a non-matching variant) carrying the value to
 /// return from the enclosing function. Control flow rides this channel — never
 /// the error channel — so a real `Err` stays a real error and propagation can't
 /// be confused with (or corrupted by) failure handling.
@@ -57,8 +57,8 @@ pub(crate) fn eval_program(stmts: &[Expr], env: &Env) -> anyhow::Result<(Value, 
     Ok((value, scope))
 }
 
-/// As `eval_program`, but surfaces an in-flight early-exit (a tail-
-/// variant `try`) as `Flow::Propagate` so it can keep unwinding to the enclosing
+/// As `eval_program`, but surfaces an in-flight early-exit (a non-matching
+/// `.arm?`) as `Flow::Propagate` so it can keep unwinding to the enclosing
 /// function. A statement-level early-exit stops evaluating the rest of the block.
 /// Trait impls register only at `top_level` — the checker rejects nested ones,
 /// so the runtime must not honor them either (both backends agree).
@@ -161,17 +161,12 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             }
         }
         Expr::Sum(variants) => {
-            // A sum former evaluates to a type-value (full-B) and no longer injects
-            // constructor names (A3 dies) — a value of a variant is the labeled-
-            // value literal `(ok = 5)`, constructed directly; a callable injection
-            // is an ordinary function you write. (D6/D7.) The tail is still
-            // registered so `try` keeps working until `.arm?` replaces it (C3);
-            // `tail_tags` dies then.
-            let tags: Vec<String> = variants.iter().map(|v| v.tag.clone()).collect();
-            if let Some(tail) = tags.last() {
-                env.register_tail(tail);
-            }
-            Value::Sum(tags)
+            // A sum former evaluates to a type-value (full-B) and injects nothing
+            // (A3 dead) — a value of a variant is the labeled-value literal
+            // `(ok = 5)`, constructed directly; a callable injection is an ordinary
+            // function you write. Propagation reads the value's own label via
+            // `.arm?`, so no tail is registered. (D6/D7.)
+            Value::Sum(variants.iter().map(|variant| variant.tag.clone()).collect())
         }
         Expr::List(items) => {
             let mut values = Vec::with_capacity(items.len());
@@ -210,9 +205,9 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             let receiver = value!(eval(recv, env));
             return dot_value(receiver, rhs, env);
         }
-        Expr::Try(inner) => {
-            let value = value!(eval(inner, env));
-            return eval_try(value, env);
+        Expr::ArmProp(recv, arm) => {
+            let value = value!(eval(recv, env));
+            return eval_arm_prop(value, arm);
         }
         // A bind in expression position (rare); statement-level binds are
         // handled by eval_program, which threads capture-by-value frames.
@@ -340,11 +335,11 @@ pub(crate) fn project_type_member(annotation: &Expr, name: &str) -> Option<Expr>
     })
 }
 
-/// `recv . rhs` — universal elimination, never reverse-application (that is
-/// `|>`). Project a product member by label (`r.x`) or index (`r.0`), resolve a
-/// module child (`dir.child`), or match a sum by applying an inline handler
-/// record (`s.(a = …, b = …)`). A `.` that fits none of these is an error — it
-/// no longer silently pipes.
+/// `recv . rhs` — projection only, never reverse-application (that is `|>`) and
+/// never match (a handler record is a function `Sum -> C`; apply it with `|>` or
+/// `handlers(sum)`). Project a product member by label (`r.x`) or index (`r.0`),
+/// or resolve a module child (`dir.child`). A `.` that fits none of these is an
+/// error — it no longer silently pipes or matches.
 fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     // `record.0` / `record.1` — positional projection by index.
     if let Expr::Int(index) = rhs
@@ -357,12 +352,8 @@ fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
             .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"))?;
         return Ok(Flow::Value(value));
     }
-    // `sum.(handlers)` — match: apply the handler record to the sum value.
-    if matches!(rhs, Expr::Record(_)) {
-        return apply(value!(eval(rhs, env)), receiver);
-    }
     let (Expr::Var(label) | Expr::Tag(label)) = rhs else {
-        anyhow::bail!("`.` expects a field, index, or handler record");
+        anyhow::bail!("`.` expects a field or index — match is `|>`, not `.`");
     };
     match &receiver {
         Value::Record(members) => members
@@ -408,32 +399,30 @@ pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
     }
 }
 
-/// `try expr` on a sum value: if it occupies the *tail* variant (the last-
-/// declared constructor of its sum), early-exit the enclosing function with the
-/// whole value (a `Flow::Propagate`); otherwise unwrap the head payload.
-/// Generalizes Err/None propagation to any sum's failure case — structurally,
-/// by tail position, not by name.
-pub(crate) fn eval_try(value: Value, env: &Env) -> anyhow::Result<Flow> {
-    // The variant tag + payload — from a Tagged/Ctor or, under the dissolved
-    // construction (D7), a one-field labeled record `(ok = 5)`.
-    let (tag, payload) = match &value {
-        Value::Tagged(tag, payload) => (tag.clone(), (**payload).clone()),
-        Value::Ctor(tag) => (tag.clone(), Value::Unit),
+/// `recv.arm?` on a sum value: if the value's own label is `arm`, unwrap its
+/// payload; a single-variant value with any *other* label early-exits the
+/// enclosing function with the whole value (a `Flow::Propagate`, so the caller
+/// can dispatch on its label). Reads the value's own label — no sibling
+/// knowledge, no positional tail. A non-sum value is an error.
+pub(crate) fn eval_arm_prop(value: Value, arm: &str) -> anyhow::Result<Flow> {
+    let (label, payload) = match &value {
+        Value::Tagged(tag, payload) => (tag.as_str(), (**payload).clone()),
+        Value::Ctor(tag) => (tag.as_str(), Value::Unit),
         _ => match single_labeled(&value) {
-            Some((label, payload)) => (label.to_string(), payload.clone()),
-            None => anyhow::bail!("`try` expects a sum value, found {value}"),
+            Some((label, payload)) => (label, payload.clone()),
+            None => anyhow::bail!("`.{arm}?` expects a sum value, found {value}"),
         },
     };
-    if env.is_tail(&tag) {
-        return Ok(Flow::Propagate(value));
+    if label == arm {
+        Ok(Flow::Value(payload))
+    } else {
+        Ok(Flow::Propagate(value))
     }
-    // Non-tail: unwrap the payload (a nullary variant yields Unit).
-    Ok(Flow::Value(payload))
 }
 
 /// Apply `head` to `arg`. This is the function-call boundary, so an early-exit
 /// unwinding from the body (`Flow::Propagate`) stops here and becomes the
-/// call's value — a `try` propagation returns from *this* function, not its caller.
+/// call's value — a `.arm?` propagation returns from *this* function, not its caller.
 pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
@@ -453,7 +442,7 @@ pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
 /// Run a closure body with `arg` bound to its parameters, optionally threading
 /// trait dictionaries first (for a bounded function). This is a *call boundary*:
 /// an early-exit (`Flow::Propagate`) from the body stops here and becomes the
-/// call's value — a `try` propagation returns from *this* function, not its caller.
+/// call's value — a `.arm?` propagation returns from *this* function, not its caller.
 fn run_closure(
     arm: &Arm,
     arg: Value,
@@ -470,7 +459,7 @@ fn run_closure(
 /// Bind a closure's params and evaluate its body, returning the raw `Flow` —
 /// a `Propagate` is *not* absorbed. `run_closure` wraps this to absorb (a call);
 /// `dispatch` uses it directly so a match handler is **propagation-transparent**:
-/// a `try`/early-exit inside a match arm unwinds to the enclosing function, just
+/// a `.arm?`/early-exit inside a match arm unwinds to the enclosing function, just
 /// as it does inside an `if` branch (a match is a branch, not a call).
 fn run_closure_body(
     arm: &Arm,

@@ -23,6 +23,7 @@ pub enum Tok {
     Gt,
     Arrow,
     Dot,
+    Question,
     LParen,
     RParen,
     LBrace,
@@ -57,6 +58,7 @@ impl std::fmt::Display for Tok {
             Tok::Gt => "`>`",
             Tok::Arrow => "`->`",
             Tok::Dot => "`.`",
+            Tok::Question => "`?`",
             Tok::LParen => "`(`",
             Tok::RParen => "`)`",
             Tok::LBrace => "`{`",
@@ -196,6 +198,10 @@ pub fn lex(src: &str) -> anyhow::Result<Vec<Tok>> {
             }
             '.' => {
                 out.push(Tok::Dot);
+                idx += 1;
+            }
+            '?' => {
+                out.push(Tok::Question);
                 idx += 1;
             }
             '"' => {

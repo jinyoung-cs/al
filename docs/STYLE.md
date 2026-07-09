@@ -22,7 +22,7 @@ should flag violations; the parser accepts them regardless.
   check` enforces this — there is no loose mode; al is a dictator on style.
   ```
   inc = (n: Int) -> n + 1: Int
-  gcd = (a: Int, b: Int) -> (b == 0).(true = _ -> a, false = _ -> gcd(b, a % b)): Int
+  gcd = (a: Int, b: Int) -> (b == 0) |> (true = _ -> a, false = _ -> gcd(b, a % b)): Int
   ```
   The return type ascribes the body (trailing `: Type`). For a block body it
   trails the closing brace: `(n: Int) -> { ... }: Ret` — fold the body and it
@@ -62,44 +62,48 @@ should flag violations; the parser accepts them regardless.
   read left-to-right: `nums |> filter(even) |> map(double) |> sum_list`.
 - **Library functions take their subject first** so they pipe: `map = (xs, f)`,
   `take = (xs, n)`, not the other way round.
-- **`.` is elimination only, never reverse-apply.** `recv.field` projects a
-  product member, `recv.child` resolves a module member, `recv.(handlers)` matches
-  a sum. A `.`-call on a non-projectable value is an error directing you to `|>`.
-  (UFCS was removed — `.` and `|>` share no machinery: `.` reads *into* a value's
-  structure, `|>` feeds it *outward* as an argument.)
+- **`.` is projection only, never reverse-apply and never match.** `recv.field`
+  projects a product member, `recv.child` resolves a module member. A `.`-call on
+  a non-projectable value is an error directing you to `|>`. Match is *not* `.` —
+  a handler record is a function `Sum -> C`, applied with `|>` (below). (UFCS was
+  removed — `.` and `|>` share no machinery: `.` reads *into* a value's structure,
+  `|>` feeds it *outward* as an argument.)
 
-## Control flow — elimination, not keywords
+## Control flow — match is applying a handler record, no keywords
 
-Branching is total elimination `.()` — the *only* branching construct. There is
-no `if`, `else`, `is`, `match`, or `ret` keyword.
+A handler record is a function `Sum -> C` (the exponent law), so branching is
+*applying* it — idiomatically the subject-first pipe `sum |> handlers`. There is
+no `if`, `else`, `is`, `match`, or `ret` keyword, and no `.()` form.
 
-- **`value.(handlers)`** — total elimination (a match). Since `Bool = true |
-  false`, a two-way branch *is* `cond.(true = _ -> a, false = _ -> b)`, and a
-  multi-way branch nests them:
+- **`value |> (handlers)`** — match. Since `Bool = true | false`, a two-way branch
+  *is* `cond |> (true = _ -> a, false = _ -> b)`, and a multi-way branch nests:
   ```
-  classify = (n: Int) -> (n == 0).(
+  classify = (n: Int) -> (n == 0) |> (
     true = _ -> "zero",
-    false = _ -> (n < 0).(true = _ -> "negative", false = _ -> "positive")
+    false = _ -> (n < 0) |> (true = _ -> "negative", false = _ -> "positive")
   ): Str
   ```
+  A reusable handler record binds to a name and pipes in: `shape |> area`. Plain
+  forward application `handlers(sum)` is the same operation, un-sugared.
 - **Matching a sum binds a variant's payload** — name the arm, its parameter is
-  the payload; a `_` arm covers the rest: `opt.(some = v -> v, _ = _ -> 0)`.
-- **No `ret`.** Early-exit-style guards are written as nested `.()` today (a
-  guard is just a two-way branch). Flat early-exit returns as `.arm?`
-  (propagating elimination) once types-as-values lands — until then, branches
-  nest. Do not reintroduce a `ret`-like keyword.
-- **`try expr`** unwraps a sum's head, or early-exits on its *tail* (last-
-  declared) variant — the Result/Option propagation form. Composes inline:
-  `(try parse(s)) + 1`. Tail is positional, not name-based, so declare variants
-  head-first, failure-last (`ok: T | err: E`) — the names are convention. (`try`
-  is the last control keyword; it becomes `.arm?` in the endpoint.)
+  the payload; a `_` arm covers the rest: `opt |> (some = v -> v, _ = _ -> 0)`.
+- **No `ret`.** Early-exit-style guards are written as nested matches, or flat with
+  `.arm?`. Do not reintroduce a `ret`-like keyword.
+- **`recv.arm?`** — propagating elimination: keep the named arm's payload, early-
+  exit the enclosing function with any other variant. `parse(s).ok?` yields the
+  `ok` payload, or returns the whole `(err = …)`/other value to the caller.
+  Composes inline: `(parse(s).ok?) + 1`. It reads the value's *own* label — no
+  positional tail, no sibling knowledge — so variant order is free. `.arm?` keeps
+  the `.` glyph (unlike match) precisely because it reads the value's own label
+  inward, like projection — no external handler record. `?` is the only control
+  glyph.
 
 ## Closing brackets
 
 - A multi-line `( )` or handler record closes its `)` at the **opener's** indent,
   one field per line:
   ```
-  area = (shape) -> shape.(
+  area = (shape) -> shape |> (
     circle = r -> 3 * r * r,
     square = s -> s * s
   )
@@ -136,12 +140,13 @@ A record *type* is the same shape with `:`-only fields (no value):
 
 ## Sum dispatch
 
-A match is a handler record — field labels are variant names, values are
-ordinary lambdas of the payload. Dispatch is `value.handlers`.
+A match is a handler record — field labels are variant names, values are ordinary
+lambdas of the payload. A handler record is a function `Sum -> C`; dispatch is
+applying it, idiomatically `value |> handlers`.
 
 - Nullary variant handlers receive a `Unit` payload; bind it as `_`:
-  `flag.(true = _ -> 1, false = _ -> 0)`.
+  `flag |> (true = _ -> 1, false = _ -> 0)`.
 - Payload-carrying variants bind the payload normally:
-  `opt.(some = v -> v, none = _ -> 0)`.
-- `_` field = fallback handler: `x.(ok = v -> v, _ = _ -> default)`.
+  `opt |> (some = v -> v, none = _ -> 0)`.
+- `_` field = fallback handler: `x |> (ok = v -> v, _ = _ -> default)`.
 - Multi-case handler records wrap in `( )`, one field per line when they span.

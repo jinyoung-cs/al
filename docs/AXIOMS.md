@@ -50,10 +50,13 @@ runtime list element, map value, or any position reachable via a runtime-varying
 index. The backend erases every type-value before codegen. Break this and A6
 degrades to runtime RTTI — incompatible with native compilation. (Verified, D4.)
 
-**A8. Native compilation is the target.**
-The tree-walker and VM are a tolerated bootstrap oracle. al compiles to native
-machine code (wasm-gc, then self-hosted). Architecture must not assume interpreted
-is permanent.
+**A8. Interpreted is not assumed permanent — but the compile target is open.**
+The tree-walker is the reference semantics; the VM is a parity oracle. Architecture
+must not bake in "interpreted forever". *Which* compiled target (wasm-gc, native,
+self-hosted) is an open endgame direction, deliberately undecided while the language
+is still landing — committing a backend before the semantics are settled is the
+inversion APPROACH warns against. Feasibility of compiling full-B natively is argued
+in D4; the *commitment* to a specific target is not yet made.
 
 **A9. Holes are explicit, named, and last-resort.**
 When an axiom is fundamentally incompatible with a real-world need, a hole is
@@ -109,17 +112,25 @@ value, `:` ascribes a type). `ok(5)` requires a callable injection, which only
 works by adding a special case (sibling-injection or name-resolution magic); that
 violates A4. Disqualified. (D6.)
 
-**T8. Branching is one construct — `.()` total elimination.**
+**T8. Branching is application of a handler record, not a `.` construct.**
 `A | B -> C ≡ (A -> C) , (B -> C)`: a function from a sum *is* a product of
-handlers. Forced by A1 (the exponent law `C^(A+B) = C^A · C^B`). `if`/`match`/
-`is` are not keywords; they desugar to or are subsumed by `.()`. (CONCEPTS.md,
-STYLE.md.)
+handlers. Forced by A1 (the exponent law `C^(A+B) = C^A · C^B`). A handler record
+being a function `Sum -> C`, match is ordinary *application* — idiomatically the
+subject-first pipe `sum |> handlers`, or plain `handlers(sum)`. `if`/`match`/`is`
+are not keywords. `.()` is NOT the syntax: reusing `.` for match would be reverse-
+apply wearing projection's glyph (the sum is fed outward as an argument, not read
+inward). Match therefore rides `|>` (H1) deliberately — see D8, and A9 (derivation
+of a left-to-right sum eliminator fails without a hole or reverse-apply sugar).
+(CONCEPTS.md, STYLE.md, D8.)
 
-**T9. Projection is one operation across values and types.**
+**T9. Projection is one operation across values and types — and only projection.**
 `record.x` (value member) and `Record.X` (type member) are the same `.` operator,
-applied at different tiers. Forced by A1 and A3. `.` is elimination-only; UFCS is
-removed. Type-position projection (`.Type`) waits on the structural runtime model
-(D-set, deferred — forward-compatible).
+applied at different tiers. Forced by A1 and A3. `.` is **projection only** — a
+product member or module child; not match (that is application, T8) and not
+reverse-apply (that is `|>`). `.arm?` keeps `.` because it reads the value's own
+label (inward, projection-like), not an external handler. UFCS is removed. Type-
+position projection (`.Type`) waits on the structural runtime model (D-set,
+deferred — forward-compatible).
 
 **T10. The compile-time type evaluator is the value evaluator.**
 Directly from A6 (full-B). One engine evaluates both type-expressions and value-
@@ -140,17 +151,21 @@ shape-keyed meaning). `@` is the one universal binder (Π); `&` constrains it.
 (APPROACH.md, LADDER.md §6.5.)
 
 **T13. `|>` is a hole, not a derived construct.**
-Pipe feeds a value *outward* as an argument; `.` elimination reads *into* a value
+Pipe feeds a value *outward* as an argument; `.` projection reads *into* a value
 by its own structure — opposite directions, so the algebra cannot unify them under
 `.`. `|>` is reverse-application sugar admitted as the one non-derived convenience
-(left-to-right readability). Derived to be irreducible, then cut deliberately.
-(APPROACH.md, CONCEPTS.md.)
+(left-to-right readability). Derived to be irreducible, then cut deliberately. This
+same directional argument is why match (application of a handler record) is `|>`,
+not `.` — the sum is the outward argument. So `|>` carries the core sum-eliminator
+by design (T8, D8). (APPROACH.md, CONCEPTS.md.)
 
 ---
 
 ## Admitted holes (not axioms, not theorems — explicit exceptions)
 
-**H1. `|>` pipe.** Non-derived convenience; see T13.
+**H1. `|>` pipe.** Non-derived convenience; see T13. Deliberately carries the core
+sum-eliminator: match is `sum |> handlers` (application of a handler-function),
+since a left-to-right sum eliminator does not derive without a hole (T8, D8, A9).
 
 **H2. `List` as a primitive type.** Dissolving `List` into `nil | cons: (A, List(A))`
 requires recursive-type equality — a separate task. Kept primitive. (D-repr

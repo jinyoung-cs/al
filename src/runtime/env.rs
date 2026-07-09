@@ -48,11 +48,6 @@ struct Ctx {
     /// bounded call resolves the dictionary here by the argument's runtime kind
     /// and threads its methods into the call scope (Wadler-Blott dictionaries).
     impls: std::cell::RefCell<HashMap<(String, String), Value>>,
-    /// Tail-variant tags: the last constructor of each declared sum
-    /// (`A | B | ... | Z` registers `Z`). `expr?` early-exits on a tail-tagged
-    /// value and unwraps any other — generalizing Err/None propagation to any
-    /// sum's failure case, structurally.
-    tail_tags: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
 /// Maximum call nesting before bailing rather than overflowing the native
@@ -89,7 +84,6 @@ impl Default for Env {
             loading: std::cell::RefCell::new(std::collections::HashSet::new()),
             depth: std::cell::Cell::new(0),
             impls: std::cell::RefCell::new(HashMap::new()),
-            tail_tags: std::cell::RefCell::new(std::collections::HashSet::new()),
         });
         Env {
             scope,
@@ -246,16 +240,6 @@ impl Env {
             scope = current.parent.clone();
         }
         None
-    }
-
-    /// Register a sum's tail (last) variant — the `try` exit case. Idempotent.
-    pub(crate) fn register_tail(&self, tag: &str) {
-        self.ctx.tail_tags.borrow_mut().insert(tag.to_string());
-    }
-
-    /// Whether `tag` is a registered tail variant (a `try` exit case).
-    pub(crate) fn is_tail(&self, tag: &str) -> bool {
-        self.ctx.tail_tags.borrow().contains(tag)
     }
 
     /// Register a trait dictionary under `(trait, type)`, e.g. `int_ord` as the

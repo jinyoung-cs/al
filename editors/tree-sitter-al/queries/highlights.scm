@@ -43,11 +43,10 @@
 ["[" "]"] @type
 ["{" "}"] @function
 
-; ── control-flow keywords ────────────────────────────────────────────
-["try"] @keyword.control
-; the variant tag and payload binder in `if x is some(v)`
-(variant_pattern tag: (identifier) @constructor)
-(variant_pattern bind: (identifier) @variable.parameter)
+; ── control flow ─────────────────────────────────────────────────────
+; `.arm?` propagating elimination — the `?` is the only control-flow glyph.
+(arm_prop_expr "?" @keyword.control)
+(arm_prop_expr arm: (identifier) @constructor)
 
 ; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword

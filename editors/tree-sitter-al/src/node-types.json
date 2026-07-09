@@ -46,6 +46,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -94,7 +98,97 @@
             "named": true
           },
           {
-            "type": "try_expr",
+            "type": "type_identifier",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unit",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "arm_prop_expr",
+    "named": true,
+    "fields": {
+      "arm": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "object": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "application",
+            "named": true
+          },
+          {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
+            "type": "ascribe_expr",
+            "named": true
+          },
+          {
+            "type": "binary_expr",
+            "named": true
+          },
+          {
+            "type": "block",
+            "named": true
+          },
+          {
+            "type": "dot_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "lambda_expr",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "sum_type_expr",
             "named": true
           },
           {
@@ -156,6 +250,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -201,10 +299,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -236,6 +330,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -281,10 +379,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -352,6 +446,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -397,10 +495,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -492,6 +586,10 @@
           "named": true
         },
         {
+          "type": "arm_prop_expr",
+          "named": true
+        },
+        {
           "type": "ascribe_expr",
           "named": true
         },
@@ -548,10 +646,6 @@
           "named": true
         },
         {
-          "type": "try_expr",
-          "named": true
-        },
-        {
           "type": "type_identifier",
           "named": true
         },
@@ -576,6 +670,10 @@
         "types": [
           {
             "type": "application",
+            "named": true
+          },
+          {
+            "type": "arm_prop_expr",
             "named": true
           },
           {
@@ -628,10 +726,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -714,6 +808,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -759,10 +857,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -788,6 +882,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -833,10 +931,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -878,6 +972,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -923,10 +1021,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -1016,6 +1110,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -1061,10 +1159,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -1120,6 +1214,10 @@
           "named": true
         },
         {
+          "type": "arm_prop_expr",
+          "named": true
+        },
+        {
           "type": "ascribe_expr",
           "named": true
         },
@@ -1165,10 +1263,6 @@
         },
         {
           "type": "sum_type_expr",
-          "named": true
-        },
-        {
-          "type": "try_expr",
           "named": true
         },
         {
@@ -1260,6 +1354,10 @@
           "named": true
         },
         {
+          "type": "arm_prop_expr",
+          "named": true
+        },
+        {
           "type": "ascribe_expr",
           "named": true
         },
@@ -1309,10 +1407,6 @@
         },
         {
           "type": "sum_type_expr",
-          "named": true
-        },
-        {
-          "type": "try_expr",
           "named": true
         },
         {
@@ -1378,6 +1472,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -1423,10 +1521,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -1452,6 +1546,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -1497,10 +1595,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -1563,6 +1657,10 @@
           "named": true
         },
         {
+          "type": "arm_prop_expr",
+          "named": true
+        },
+        {
           "type": "ascribe_expr",
           "named": true
         },
@@ -1619,10 +1717,6 @@
           "named": true
         },
         {
-          "type": "try_expr",
-          "named": true
-        },
-        {
           "type": "type_identifier",
           "named": true
         },
@@ -1647,6 +1741,10 @@
       "types": [
         {
           "type": "application",
+          "named": true
+        },
+        {
+          "type": "arm_prop_expr",
           "named": true
         },
         {
@@ -1698,10 +1796,6 @@
           "named": true
         },
         {
-          "type": "try_expr",
-          "named": true
-        },
-        {
           "type": "type_identifier",
           "named": true
         },
@@ -1714,86 +1808,6 @@
           "named": true
         }
       ]
-    }
-  },
-  {
-    "type": "try_expr",
-    "named": true,
-    "fields": {
-      "value": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "application",
-            "named": true
-          },
-          {
-            "type": "ascribe_expr",
-            "named": true
-          },
-          {
-            "type": "binary_expr",
-            "named": true
-          },
-          {
-            "type": "block",
-            "named": true
-          },
-          {
-            "type": "dot_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          },
-          {
-            "type": "lambda_expr",
-            "named": true
-          },
-          {
-            "type": "list",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
-            "named": true
-          },
-          {
-            "type": "type_identifier",
-            "named": true
-          },
-          {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unit",
-            "named": true
-          }
-        ]
-      }
     }
   },
   {
@@ -1901,6 +1915,10 @@
             "named": true
           },
           {
+            "type": "arm_prop_expr",
+            "named": true
+          },
+          {
             "type": "ascribe_expr",
             "named": true
           },
@@ -1946,10 +1964,6 @@
           },
           {
             "type": "sum_type_expr",
-            "named": true
-          },
-          {
-            "type": "try_expr",
             "named": true
           },
           {
@@ -2038,6 +2052,10 @@
     "named": false
   },
   {
+    "type": "?",
+    "named": false
+  },
+  {
     "type": "[",
     "named": false
   },
@@ -2065,10 +2083,6 @@
   {
     "type": "string",
     "named": true
-  },
-  {
-    "type": "try",
-    "named": false
   },
   {
     "type": "type_identifier",

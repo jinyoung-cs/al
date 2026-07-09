@@ -65,10 +65,12 @@ explaining afterward why it was fine. It was not fine — it violated the axioms
   one symptom while the root stands is throwaway work and will be rejected.
 - **Be picky past the point of comfort.** The author will out-pick you if you
   stop early. "Look again" means there is another one — there usually is.
-- **The compiled endgame is real.** The tree-walker and VM are a *tolerated
-  bootstrap seed and test oracle*, not the destination. al will be fully
-  compiled (wasm-gc target, then self-hosted). Do not architect as if interpreted
-  is forever; do not nudge toward accepting interpreted-as-final.
+- **A compiled endgame is intended — the target is open.** The tree-walker and
+  VM are a *tolerated bootstrap seed and test oracle*, not the destination. al is
+  meant to compile eventually; *which* target (wasm-gc, native, self-hosted) is
+  undecided while the language is still landing — do not commit a backend before
+  the semantics are settled. Do not architect as if interpreted is forever, and do
+  not nudge toward accepting interpreted-as-final. (A8.)
 - **No hacked or throwaway code.** Temporary scaffolding during a refactor is
   fine; a permanent hack is not. If it is not the style and structure the author
   wants, it will be found and sent back to rewrite or re-architect.
@@ -135,12 +137,12 @@ explicit error; block-level impls agree across backends; float negation;
 tree-walker and VM.
 
 **Decided-but-unbuilt (in docs, awaiting the keystone or a build turn):** the
-`@`/`&` generics+HKT model (above); `.()`/`.arm?` control flow, no `ret`/`try`
-keywords (Control flow section); labels-carry-meaning / structural identity /
-no-collapse (Keystone below).
+`@`/`&` generics+HKT model (above); labels-carry-meaning / structural identity /
+no-collapse (Keystone below). Control flow is built: `.()` total elimination and
+`.arm?` propagation, no `ret`/`try`/`match` keywords.
 
-**Next real step:** the keystone. It unblocks `.Type`, `.arm?` raw-value exit,
-tail_tags, traits-as-record-types, and the al-in-al frontend. Design-before-code,
+**Next real step:** the keystone. It unblocks `.Type`, structural sum type-values
+(D7 C4), traits-as-record-types, and the al-in-al frontend. Design-before-code,
 with the author in the loop on the `Type`-representation change.
 
 ## Keystone: types are evaluated structural values
@@ -244,8 +246,10 @@ committed generics work. Building `@`/`&` is future, tied to the keystone.
   unlabeled products must obey one law. Unordered, duplicate-free. This forces
   the `.Type` decisions. (A5, A6 — D-set, deferred, forward-compatible.)
 - **Type expressions evaluate to `Value::Type` (D5, DONE)** and `.Type` projection
-  works (both backends) — full-B stage 1 shipped. Sum type-values + `try`→`.arm?`
-  are the remaining stages.
+  works (both backends) — full-B stage 1 shipped. `try`→`.arm?` shipped (D7 C3:
+  propagating elimination reads the value's own label; `tail_tags` deleted).
+  Structural sum type-values (`Value::Sum`/`Tagged`/`Ctor` → `Value::Type`) is
+  the remaining stage (D7 C4, gated on D8).
 
 ## Elimination & pipe (design settled, not built)
 
@@ -270,9 +274,9 @@ set-semantics pieces *are* the structural model.
 
 Some of these tangle with sum identity (keystone); note which.
 
-- [ ] **`tail_tags` pollution.** A sum declared in a discarded block permanently
-  registers its tail globally; `try` keys on pollution history, not the value's
-  type. Needs sum identity → **depends on keystone.**
+- [x] **`tail_tags` pollution — FIXED (D7 C3).** The global tail-tag set is
+  deleted; `.arm?` reads the value's own label, so propagation no longer keys on
+  pollution history. `register_tail`/`is_tail`/`tail_tags` are gone.
 - [ ] **Trait dispatch broken for all user sums.** `value_kind(tagged "red")`
   returns `"red"`, but impls register under the sum name `"Color"` → `f(red)`
   fails "no impl". Traits work only on 8 hardcoded primitives. **Depends on
@@ -303,32 +307,35 @@ Some of these tangle with sum identity (keystone); note which.
 - [ ] **`Char` = `Str`** — `kind("x")` says `Char` but the checker folds Char
   into Str. Align (cheap) or make Char real.
 
-## Control flow — largely DESIGNED this session (not built), no keywords
+## Control flow — BUILT, zero keywords: match is application, `.arm?` propagates
 
-The endpoint: **two eliminators, zero control keywords.** Adversarially
-stress-tested (a bera panel refuted the naive version; this is what survived).
+Adversarially stress-tested (bera panels refuted the naive versions; this is what
+survived — see D9 for the `.()`-kill panel).
 
-- **`.()` = total elimination.** Apply a handler record to a sum — subsumes
-  `if`/`is`/`match`. Bool is just `true | false`, so `cond.(true = _ -> a, false
-  = _ -> b)` is an ordinary conditional. (Nullary handlers still write `= _ ->`;
-  dropping that to bare `true -> a` is an open ergonomic — the surveyed tradition
-  (Haskell/Roc/Koka) makes arm syntax `pattern -> body` to avoid the wart.)
-- **`.arm?` = propagating elimination.** `x.ok?` keeps the `ok` arm and
-  **early-returns every other variant** to the enclosing function. Subsumes
-  `try` + error/option propagation + guard-style early-exit, in ONE rule. Name
-  the SUCCESS arm; failure = "not that arm" exits. Reads: `("5" |> parse).ok? +
-  5`. General early-return is `when(cond, val).miss?` where `when` is a plain
-  function returning a `hit | miss` sum — so raw-value early-exit needs no
-  keyword either. **No `ret` keyword** (author decided). `?` is NOT `.()` — it is
-  a distinct eliminator (different exit target); the two never merge (that would
-  be a homonym).
+- **Match = applying a handler record.** A handler record is a function `Sum -> C`
+  (the exponent law), so branching is *application*: `sum |> handlers` (idiomatic)
+  or `handlers(sum)`. Subsumes `if`/`is`/`match`. Bool is just `true | false`, so
+  `cond |> (true = _ -> a, false = _ -> b)` is an ordinary conditional. NOT `.()` —
+  that was killed (D9): `.` reads inward, a match feeds the sum outward as an
+  argument, so match rides application, not `.`. (Nullary handlers still write
+  `= _ ->`; dropping to bare `true -> a` is an open ergonomic — surveyed tradition
+  makes arm syntax `pattern -> body` to avoid the wart.)
+- **`.arm?` = propagating elimination (BUILT, D7 C3).** `x.ok?` keeps the `ok`
+  arm's payload and **early-returns every other variant** to the enclosing
+  function. Subsumes `try` + error/option propagation + guard-style early-exit,
+  in ONE rule. Name the success arm; any other label exits — read off the value's
+  *own* label, no positional tail. Reads: `parse("5").ok? + 5`. General early-
+  return is `when(cond, val).miss?` where `when` is a plain function returning a
+  `hit | miss` sum — so raw-value early-exit needs no keyword. **No `ret`.** `.arm?`
+  keeps the `.` glyph (unlike match) because it reads the value's *own* label —
+  projection-like, inward, no external handler record (D9).
 - **`if` — deferred, not killed.** Author said "can't right this minute." The
-  survey verdict: `if` as *sugar that desugars to `.()`* is the clean move
+  survey verdict: `if` as *sugar that desugars to a match* is the clean move
   (Haskell §3.6 literally specifies it so; Roc/Koka/PureScript too). Not a
-  keyword-primitive (OCaml/Elm's mistake = two eliminators). When revisited: `if`
-  is a parse-time rewrite to `.()`, or dropped for nested `.()`.
-- **No `ret`/`try`/`match` keywords** in the endpoint — all subsumed by `.()` /
-  `.arm?`. `is` folds into `.()` too.
+  keyword-primitive (OCaml/Elm's mistake). When revisited: `if` is a parse-time
+  rewrite to `cond |> (true = …, false = …)`, or dropped for a nested match.
+- **No `ret`/`try`/`match`/`is` keywords, and no `.()`** — match is application,
+  `.arm?` propagates.
 - Full survey + reasoning: the `pure-lang-conditional-survey` and
   `al-control-flow-derivation-stress` workflow outputs (this session).
 
@@ -345,17 +352,19 @@ sums (Result/Option), and raw early-exit uses the `when(...).miss?` wrap.
   for al-in-al's AST. Also fixes the `List(a)`-tracks / `Map(k,v)`-erases
   asymmetry (B3).
 - [ ] **#6 al lexer in al** — the self-hosting north star (bootstrap phase A).
-- [ ] **`try` tail-by-position footgun** — reversed `err | ok` inverts silently.
-  Document-and-guard, or rethink with sum identity.
+- [x] **`try` tail-by-position footgun — DISSOLVED (D7 C3).** `.arm?` names the
+  kept arm and reads the value's own label, so there is no positional tail to
+  reverse; variant order is free.
 - [ ] **`.=` mutation** (`x .= f`) — the `op=` rule applied to `.`.
 - [ ] **Existential unpacking** — eliminate `exists a, …`.
 - [ ] **Misc builtins** — stdin, `write_file`, string interpolation, int↔float.
 
 ## Endgame (north star, no path yet)
 
-- [ ] **Compile to wasm-gc**, lowering from the AST (not the VM's flat-jump
-  bytecode — wasm has structured control only). Keep the tree-walker as the
-  bootstrap oracle until self-hosting; then retire it.
+- [ ] **Compile to a real target** — the target is undecided (wasm-gc is one
+  candidate: lower from the AST, not the VM's flat-jump bytecode, since wasm has
+  structured control only; native is another). Deferred until the semantics land —
+  not being tweaked now. Keep the tree-walker as the oracle until then.
 - [ ] **Self-host** — al compiler written in al, compiling itself to a fixpoint.
 - [ ] **Nominal-later** — opt-in brand wrapper (`newtype`-style) on the
   structural core, when nominal identity is genuinely wanted.

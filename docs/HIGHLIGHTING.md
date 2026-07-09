@@ -97,7 +97,7 @@ The full grammar skeleton:
     },
     "keyword": {
       "name": "keyword.control.al",
-      "match": "\\b(pub|prv|async|const|if|else|is|try)\\b"
+      "match": "\\b(pub|prv|async|const)\\b"
     },
     "operator": {
       "patterns": [
@@ -152,7 +152,7 @@ The full grammar skeleton:
 | `comment.line.double-slash.al` | `// ...` |
 | `string.quoted.double.al` | `"..."` |
 | `constant.numeric.integer.al` | `0`–`9` runs |
-| `keyword.control.al` | `try pub prv async const` |
+| `keyword.control.al` | `pub prv async const` (`?` is highlighted via tree-sitter) |
 | `keyword.operator.arrow.al` | `->` (lambda separator) |
 | `keyword.operator.comparison.al` | `== < >` |
 | `keyword.operator.assignment.al` | `=` (binding + record field) |
@@ -254,8 +254,8 @@ module.exports = grammar({
       $.binary_expr,
       $.unary_expr,
       $.application,
+      $.arm_prop_expr,
       $.dot_expr,
-      $.try_expr,
       $.lambda_expr,
       $._atom,
     ),
@@ -294,7 +294,11 @@ module.exports = grammar({
     // Branching is not a keyword — it is `.()` total elimination, parsed as a
     // dot_expr whose field is a handler record. There is no `if`/`else`/`is`.
 
-    try_expr: $ => prec.right(2, seq('try', field('value', $._expr))),
+    // `recv.arm?` — propagating elimination; the `?` is the only control glyph.
+    arm_prop_expr: $ => prec.left(11, seq(
+      field('object', $._expr), '.',
+      field('arm', choice($.identifier, $.type_identifier)), '?',
+    )),
 
     // A lambda: optional capture group, then a single bound name or a
     // parenthesized param list, then `-> body`.
@@ -445,8 +449,10 @@ function sepBy1(sep, rule) {
 ["[" "]"] @type
 ["{" "}"] @function
 
-; ── control-flow keywords ────────────────────────────────────────────
-["try"] @keyword.control
+; ── control flow ─────────────────────────────────────────────────────
+; `.arm?` propagating elimination — the `?` is the only control-flow glyph.
+(arm_prop_expr "?" @keyword.control)
+(arm_prop_expr arm: (identifier) @constructor)
 
 ; reserved keywords (lex as identifiers until implemented)
 ((identifier) @keyword
@@ -640,7 +646,7 @@ For Neovim without tree-sitter, add `editors/neovim/syntax/al.vim`:
 " editors/neovim/syntax/al.vim
 if exists("b:current_syntax") | finish | endif
 
-syn keyword alKeyword pub prv async const try
+syn keyword alKeyword pub prv async const
 syn match alComment "//.*$"
 syn region alString start=+"+ end=+"+
 syn match alNumber "\b[0-9]\+\b"
@@ -707,7 +713,7 @@ pub fn legend() -> SemanticTokensLegend {
             SemanticTokenType::TYPE,       // 3  — PascalCase: types and sum-type names
             SemanticTokenType::VARIABLE,   // 4  — snake_case: values, binders, constructors
             SemanticTokenType::OPERATOR,   // 5
-            SemanticTokenType::KEYWORD,    // 6  — try + reserved words
+            SemanticTokenType::KEYWORD,    // 6  — `?` control glyph + reserved words
             SemanticTokenType::PARAMETER,  // 7  — lambda binders
         ],
         token_modifiers: vec![

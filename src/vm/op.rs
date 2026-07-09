@@ -14,7 +14,7 @@ use crate::runtime::eval::Value;
 pub(super) enum Op {
     /// Push a constant value.
     Push(Value),
-    /// Build a `Value::Sum` from the given variant tags, registering the tail.
+    /// Build a `Value::Sum` type-value from the given variant tags.
     Sum(Vec<String>),
     /// Resolve a name (scope chain, then ambient; PascalCase falls back to a
     /// bare constructor) and push it.
@@ -34,16 +34,16 @@ pub(super) enum Op {
     List(usize),
     /// Pop callee then argument (argument on top) and apply.
     Call,
-    /// `recv.rhs` — elimination for the receiver on top of stack (project a
-    /// member, resolve a module child, or match a sum). The rhs AST rides inline.
+    /// `recv.rhs` — projection for the receiver on top of stack (a record member
+    /// or module child; not match — that is application). The rhs AST rides inline.
     Dot(Box<Expr>),
     /// Module / record-projection-then-apply for `recv.member(arg)`. `recv` then
     /// `arg` are on the stack (arg on top); `member` is the name.
     DotCall(String),
     /// Bind the top of stack to `name` in the current scope.
     Bind(String),
-    /// Open a fresh child scope (a block, or an `is`-pattern branch whose payload
-    /// binding must not leak). Balanced by exactly one `PopScope`.
+    /// Open a fresh child scope (a block, or a match arm whose payload binding
+    /// must not leak). Balanced by exactly one `PopScope`.
     PushChild,
     /// Before rebinding an already-bound local, fork the *current* scope in place
     /// (replace the top of the scope stack with a child) so earlier closures keep
@@ -52,8 +52,9 @@ pub(super) enum Op {
     ForkScope(String),
     /// Close the innermost scope opened by `PushChild`.
     PopScope,
-    /// `try` the top of stack: unwrap a sum head, or early-exit on its tail.
-    Try,
+    /// `recv.arm?` — propagating elimination on the top of stack: unwrap the
+    /// payload when the value's label is `arm`, else early-exit with the whole value.
+    ArmProp(String),
     /// Discard the top of stack (statement separator).
     Pop,
 }

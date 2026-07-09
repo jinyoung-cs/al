@@ -2,7 +2,7 @@
 //! chain is a stack of `Env`s; the only Rust recursion is at a call boundary
 //! (`vm_apply`), which is depth-guarded and where an early-exit (`Flow::Propagate`)
 //! is absorbed into the call's result. Env-coupled semantics (binary ops, name
-//! resolution, `try`, pattern binding) reuse `eval.rs` so both backends agree.
+//! resolution, `.arm?`, pattern binding) reuse `eval.rs` so both backends agree.
 
 use std::rc::Rc;
 
@@ -36,7 +36,7 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
         let env = scopes.last().expect("scope underflow");
         match &ops[ip] {
             Op::Push(value) => stack.push(value.clone()),
-            Op::Sum(tags) => stack.push(make_sum(tags, env)),
+            Op::Sum(tags) => stack.push(Value::Sum(tags.clone())),
             Op::Load(name) => stack.push(eval::resolve_name(name, env)?),
             Op::Closure(arm) => {
                 let closure_env = match &arm.captures {
@@ -110,9 +110,9 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
             Op::PopScope => {
                 scopes.pop();
             }
-            Op::Try => {
-                let value = stack.pop().expect("try underflow");
-                push_flow!(stack, eval::eval_try(value, env));
+            Op::ArmProp(arm) => {
+                let value = stack.pop().expect("arm? underflow");
+                push_flow!(stack, eval::eval_arm_prop(value, arm));
             }
             Op::Pop => {
                 stack.pop();
@@ -121,16 +121,6 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
         ip += 1;
     }
     Ok(Flow::Value(stack.pop().unwrap_or(Value::Unit)))
-}
-
-fn make_sum(tags: &[String], env: &Env) -> Value {
-    // A sum former no longer injects constructor names (A3 dies) — construction
-    // is the `(ok = 5)` literal. The tail is still registered so `try` works
-    // until `.arm?` replaces it (C3). (D7.)
-    if let Some(tail) = tags.last() {
-        env.register_tail(tail);
-    }
-    Value::Sum(tags.to_vec())
 }
 
 /// The VM's function-call boundary. A closure runs its body *on the VM* (via
@@ -172,8 +162,8 @@ fn run_vm_closure(
 }
 
 /// `recv . rhs` on the VM: positional/labeled projection, module-child
-/// resolution, sum match, and type-member projection, as in the tree-walker. A
-/// handler-record rhs routes through `vm_apply` so the match runs on the VM.
+/// resolution, and type-member projection, as in the tree-walker. Projection
+/// only — match is `|>` (a handler record is a function applied to the sum).
 fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     if let Expr::Int(index) = rhs
         && let Value::Record(members) = &receiver
@@ -185,16 +175,8 @@ fn vm_dot(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
             .ok_or_else(|| anyhow::anyhow!("record has no member at index {index}"))?;
         return Ok(Flow::Value(value));
     }
-    // `sum.(handlers)` — match: apply the handler record to the sum value.
-    if matches!(rhs, Expr::Record(_)) {
-        let handlers = match run_expr(rhs, env)? {
-            Flow::Value(value) => value,
-            propagate @ Flow::Propagate(_) => return Ok(propagate),
-        };
-        return vm_apply(handlers, receiver);
-    }
     let (Expr::Var(label) | Expr::Tag(label)) = rhs else {
-        anyhow::bail!("`.` expects a field, index, or handler record");
+        anyhow::bail!("`.` expects a field or index — match is `|>`, not `.`");
     };
     match &receiver {
         Value::Record(members) => members

@@ -167,7 +167,7 @@ fn labeled_members(members: &[Member]) -> Vec<(&str, &Value)> {
 
 /// The Bool value for a condition — the nullary sum variant `true` / `false`,
 /// under the dissolved construction (D7) a one-field Unit record `(true = ())` /
-/// `(false = ())`. Displays as the bare label; matches via `.()` by label.
+/// `(false = ())`. Displays as the bare label; matched by label via `|> handlers`.
 pub(crate) fn boolean(cond: bool) -> Value {
     Value::Record(vec![(
         Some(if cond { "true" } else { "false" }.into()),

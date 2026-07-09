@@ -89,25 +89,31 @@ On `master`, both backends green (80 tests), clippy/fmt clean.
 - **Bool dissolved** to `true | false` (one identity model).
 - **Traits are declared, structurally-checked record types**; undeclared gradual.
   [D3]
-- **Control flow has no keywords** — `ret`, `if`/`else`/`is`/`match` all removed;
-  branching is `.()` total elimination. `try` remains (→ `.arm?` at D7 C3).
+- **Control flow has no keywords, and match is application** — `ret`/`if`/`else`/
+  `is`/`match`/`try` all removed; `.()` killed too (D9). A handler record is a
+  function `Sum -> C`, so match is applying it: `sum |> handlers`. `.` is
+  projection-only. Propagation is `.arm?` (reads the value's own label, keeps `.`;
+  `tail_tags` deleted). `?` is the only control glyph. [D7 C3, D9]
 - **Full-B stage 1** — a type expression evaluates to `Value::Type`; `.Type`
   projection works (`Point.x` → `Int`). [D4, D5]
-- **Sum-dissolve C0–C2** — construction is the labeled-value literal `(ok = 5)`;
-  `ok(5)` retired; `Expr::Sum` binds nothing (A3 dead). `compatible` gained
-  injection (`(ok = 5): Result` checks, bogus variant caught). [D6, D7]
+- **Sum-dissolve C0–C3** — construction is the labeled-value literal `(ok = 5)`;
+  `ok(5)` retired at runtime (checker still types it, dormant, until it learns
+  `(ok = 5)`); `Expr::Sum` binds nothing, registers no tail (A3 dead). `.arm?`
+  replaces `try`; `tail_tags`/`register_tail`/`is_tail` deleted. `compatible`
+  gained injection (`(ok = 5): Result` checks, bogus variant caught). [D6, D7]
 - **6 soundness bugs** an adversarial review caught. [R1]
 
-**Design settled + adversarially refuted:** D1, D-repr, D2, D3, D4, D5, D6, D7 —
-each survived a panel; where my reasoning was unsound or a proposal throwaway,
+**Design settled + adversarially refuted:** D1, D-repr, D2, D3, D4, D5, D6, D7, D9
+— each survived a panel; where my reasoning was unsound or a proposal throwaway,
 the correction is recorded in place.
 
 **Open / next:**
-- **D7 C3** — build `.arm?` (propagating eliminator), retire `try`, kill
-  `tail_tags`. **C4** — dead-code sweep. (KEYSTONE.md stage 3.)
-- **D8 (PENDING author)** — bare PascalCase `Foo`/`Foo(5)` is the same sin as the
-  retired `ok(5)`; recommended: `Foo` → `Value::Type`, `Foo(5)` → error, `kind` →
-  `Value::Type`. Unblocks C4's `Tagged`/`Ctor` removal.
+- **D7 C4** — dead-code sweep: remove `Value::Tagged`/`Ctor`, fold `Value::Sum`
+  into `Value::Type`. Gated on D8. (KEYSTONE.md stage 3.)
+- **D8 (PARTLY RULED)** — undeclared PascalCase `Foo` → **error** (author ruled:
+  a name with no structure is a brand-without-structure, forbidden). Open: which
+  primitive names resolve as type-values in value position; what `kind` returns
+  (punted — wants a panel). `Foo(5)` → error follows. Unblocks C4.
 - Deferred: D-set (product set-semantics, `.Int` selection), the `@`/`&` generics
   model (checker still uses free-PascalCase), `Fn`/`List`/`Char` holes.
 
@@ -786,77 +792,132 @@ gradual — it goes dormant once `ok(5)` is gone; a follow-up teaches it to reco
 
 ---
 
-## D7 progress — C0–C2 shipped (construction dissolved), C3–C4 remain
+## D7 progress — C0–C3 shipped (construction dissolved, `.arm?` in), C4 remains
 
-**Done (both backends green, 80 tests, clippy/fmt clean):**
+**Done (both backends green, 80 tests, clippy/fmt clean, tree-sitter regenerated):**
 - **C0** — `value_kind`/`kind` unwrap a one-field labeled record to its label;
   single-label Unit records display as the bare label. Prereq for trait dispatch.
-- **C1** — `dispatch` + `eval_try` accept a one-field record as a sum value
-  (additive).
-- **C2 (atomic)** — `Expr::Sum`/`make_sum` stop injecting constructor names (A3
-  dies); `ok(5)` retired; construction is `(ok = 5)`. `boolean()`/map builtins →
-  records; nullary variants are Unit records showing as the bare label. Migrated
+- **C1** — `dispatch` accepts a one-field record as a sum value (additive).
+- **C2 (atomic)** — `Expr::Sum` stops injecting constructor names (A3 dies);
+  `ok(5)` retired at runtime; construction is `(ok = 5)`. `boolean()`/map builtins
+  → records; nullary variants are Unit records showing as the bare label. Migrated
   std/core + tour + ~30 test sites. Sum values display as `(ok = 5)`.
   - **Bonus soundness (injection-compatibility):** `compatible` now accepts a
     labeled value against a sum that *contains* that variant — so `(ok = 5):
     Result` checks, `(ok = "x"): Result` is rejected (payload mismatch), and
     `(nope = 5): Result` is rejected (no such variant). Constructing a bogus
     variant is now *caught* — C2 tightened soundness, didn't just preserve it.
-  - The checker's `try` accepts a one-field `Labeled` as a sum value.
+- **C3** — `.arm?` propagating elimination replaces `try`. `Tok::Question`,
+  `Expr::ArmProp(recv, label)` folded in `postfix` after `Dot(recv, Var/Tag)`,
+  `Op::ArmProp`, `eval_arm_prop` (both backends), checker returns the named arm's
+  payload. `Expr::Try`/`Op::Try`/`eval_try` and `tail_tags`/`register_tail`/
+  `is_tail` all deleted. Migrated std/core doc, 1 tour site, ~10 test snippets.
+  Tree-sitter grammar: `try_expr` → `arm_prop_expr` postfix, parser.c + wasm
+  regenerated, zed highlights synced. `.arm?` reads the value's own label — no
+  positional tail, no global set. **Checker semantics tightened:** `.ok?` returns
+  the `ok` arm's payload specifically (old `try` returned the *first* variant's).
 
-**Remaining:**
-- **C3** — build `.arm?` (`Tok::Question`, `Expr::ArmProp`, parser fold after
-  `Dot(recv, Var)`, `Op::ArmProp`, eval + VM arms, checker gradual arm). Retire
-  `Expr::Try`/`Op::Try` (1 tour site + ~19 test snippets migrate). `.arm?`
-  semantics (D7): label matches → payload; other single-label record → propagate
-  whole value; else error. No sibling knowledge needed.
-- **C4** — dead-code sweep once `.arm?` lands: `Value::Tagged`/`Ctor`/`Sum` (are
-  any still constructed? `Sum` yes by `Expr::Sum`; `Tagged`/`Ctor` no longer —
-  verify and remove), `tail_tags`/`register_tail`/`is_tail`, and dead match arms.
+**Remaining (C4, gated on D8):**
+- Remove `Value::Tagged`/`Value::Ctor` and fold `Value::Sum` into `Value::Type`.
+  Blocked because they are still LIVE via the *bare-PascalCase-constructor* path
+  (see D8): unbound `Foo` → `Value::Ctor`, `Foo(5)` → `Value::Tagged`, `kind()` →
+  `Value::Ctor` for a type name. D8 (below) decides that path; C4 follows.
 
-**Note:** `tail_tags` is still registered (by `Expr::Sum`) so `try` works until
-C3's `.arm?` replaces it. **CORRECTION (cleanup audit):** an earlier claim that
-`Value::Tagged`/`Ctor` are no longer constructed post-C2 was FALSE — they are
-still LIVE, via the *bare-PascalCase-constructor* path: an unbound PascalCase
-`Foo` → `Value::Ctor("Foo")` (eval `Expr::Tag` fallback), applying it `Foo(5)` →
-`Value::Tagged("Foo", 5)` (the `apply` arm), and `kind()` returns `Value::Ctor`
-for a type name. **This is the same `ok(5)` sin D6 retired, surviving under
+**Historical note (superseded):** an earlier claim that `Value::Tagged`/`Ctor`
+were no longer constructed post-C2 was FALSE — they survive via the bare-
+PascalCase path. **This is the same `ok(5)` sin D6 retired, surviving under
 PascalCase** — flagged as an open decision (see D8 below): under A3+A6 an unbound
-`Foo` should be a `Value::Type` and `Foo(5)` an error; `kind` should return
-`Value::Type`. C4's Tagged/Ctor removal is blocked on that decision + C3.
+`Foo` becomes an error; `Foo(5)` an error; `kind` is re-examined. C4's Tagged/Ctor
+removal is blocked on that ruling.
 
 ---
 
-## D8 — bare PascalCase `Foo` / `Foo(5)`: the same sin as `ok(5)` (PENDING author)
+## D8 — bare PascalCase `Foo` / `Foo(5)`: the same sin as `ok(5)` (PARTLY RULED)
 
-**Surfaced by the cleanup audit (0.92 confidence).** An unbound PascalCase name
-`Foo` evaluates to `Value::Ctor("Foo")` (eval's `Expr::Tag` fallback); applying it
-`Foo(5)` builds `Value::Tagged("Foo", 5)` (the `apply` arm `Ctor(tag) => Tagged`).
-This is **structurally identical to the retired `ok(5)`**: an unbound name silently
+**Surfaced by the cleanup audit.** An unbound PascalCase name `Foo` evaluates to
+`Value::Ctor("Foo")` (eval's `Expr::Tag` fallback); applying it `Foo(5)` builds
+`Value::Tagged("Foo", 5)` (the `apply` arm `Ctor(tag) => Tagged`). This is
+**structurally identical to the retired `ok(5)`**: an unbound name silently
 becomes a callable tag, then application constructs. D6 disqualified that for
 lowercase (A4: needs special-casing); the *same mechanism* survives for PascalCase.
 
-**Derivation (why it's incoherent):**
-- A3 (casing law): PascalCase is the *type* tier. A6 (full-B): a type is a
-  `Value::Type`. So an unbound `Foo` should evaluate to
-  `Value::Type(Expr::Tag("Foo"))`, NOT a `Value::Ctor`. The current fallback
-  contradicts A3+A6.
-- `Foo(5)` → `Tagged` is `ok(5)` with a capital letter — D6's disqualification
-  (A4, no special-casing) applies word-for-word. D6 explicitly notes al has no
-  Haskell-style capitalized-constructor namespace, so there is no asymmetry to
-  lean on.
-- `kind()` returns `Value::Ctor("Int")` — a type name as a *constructor tag*.
-  Under A6 it should return a `Value::Type`. `Ctor` is doing double duty (bare tag
-  + type-name result), both wrong post-D7.
+**The A5 sharpening (author, this session).** The recorded recommendation was
+"unbound `Foo` → `Value::Type(Tag("Foo"))`". **Overruled — that reintroduces
+nominalism.** A5's slogan "`x = 5` and `y = 5` are indistinguishable" is loose:
+the *values* are indistinguishable, the *bindings* (names) are not — a name is a
+handle with identity. The real commitment underneath A5 is **construction does not
+brand** (D6: "stored structurally, no link unless ascribed") — a value *is* its
+structure. A `Value::Type` whose identity is *just a name string with no
+structure* is a **brand-without-structure** — precisely what "construction doesn't
+brand" forbids. So an undeclared `Foo` as a type-value is not merely an A5-slogan
+issue; it contradicts the load-bearing commitment. It also silently swallows
+typos (`Poitn` → a valid abstract type), the `single_variant_decl` sin (D2) and
+T12 in another guise.
 
-**Recommended ruling (author's call):**
-- Unbound PascalCase `Foo` → `Value::Type` (a type-value), not `Ctor`.
-- `Foo(5)` → error ("cannot call a type-value") — consistent with `ok(5)` gone.
-- `kind()` → returns a `Value::Type`, not `Ctor`.
-- Then `Value::Ctor` and `Value::Tagged` are genuinely dead → removed in C4.
+**Ruling (author):**
+- **Undeclared PascalCase `Foo` → error** ("unbound variable Foo") — same rule as
+  lowercase. No brand-without-structure. A *declared* `Foo = …` still resolves to
+  its structure (D5), and known primitives resolve as type-values.
+- `Foo(5)` → error follows (nothing callable to apply).
+- Then `Value::Ctor`/`Value::Tagged` have no producer → removed in C4.
 
-**Why PENDING, not done:** this decides what a bare PascalCase name *means* in
-value position and removes a currently-working feature (`Foo(5)`) — a semantic
-choice, not mechanical cleanup. It also bundles with C4 (Ctor/Tagged removal) and
-should land after C3 (`.arm?`). Author decides whether `Foo(5)` is simply an error
-or whether bare PascalCase application has any legitimate use worth keeping.
+**Still open (punted — wants a panel):**
+- Which primitive names resolve as type-values in value position (`Int`, `Str`,
+  `Bool`, …) — mirror the checker's `named_type` set, or trim.
+- What `kind` returns. Today `Value::Ctor(name)` — a stopgap from before types
+  were values. Candidates: a structural `Value::Type`; kill it as misnamed (it
+  returns the *type of a value*, i.e. `type_of`, not a *kind*); or flag as a
+  phase-violating reflection hole (A7) surviving as a bootstrap-oracle affordance.
+  Contested by A7-vs-reflection — the exact tension a refutation panel is for.
+
+---
+
+## D9 — `.()` sum-match killed: match is application, `.` is projection-only
+
+**Author-surfaced (atomicity).** al is named for the atom; no construct should be
+redundant sugar over another. Three forms all produced identical results and
+routed to ONE `dispatch`: `sum.(handlers)`, `sum |> handlers`, `handlers(sum)`.
+The eval code for `.()`-on-a-sum was *literally* `apply(handlers, receiver)` with
+operands flipped — verified. So `.()`-match was reverse-apply wearing a glyph.
+
+**Derivation.** (a) A handler record IS a function `Sum -> C` (T8, the exponent
+law), so eliminating a sum is *application* — the atom. (b) T13 direction: `.`
+reads INTO a value by its own structure; in `sum.(handlers)` the sum is the
+*argument fed outward* to the handler-function — `.`'s glyph lied about the
+direction. Both point the same way: kill `.()`; `.` becomes projection-only;
+match is `sum |> handlers` (idiomatic) or `handlers(sum)` (un-sugared).
+
+**Adversarial panel (4 antagonistic lenses tasked to REFUTE; adjudicated on
+merits, 78% kill).** Two lenses (direction, ergonomics) refuted — downgraded to
+*real costs, not defeaters*:
+- **Semantic-difference lens — OVERRULED.** Claimed match ≠ application via
+  propagation-transparency. Verified false: `.()` and `handlers(sum)` both run the
+  arm transparently (an early-exit inside a handler unwinds to the enclosing fn on
+  both) — the property lives in `dispatch`/`run_closure_body`, not the glyph.
+- **Direction lens — PARTIAL.** The sum governs dispatch (reads its own tag), but
+  the handler record is *active and external* (supplies the computation), unlike
+  `record.x` which reads already-stored data. So direction is genuinely mixed —
+  not enough to save `.()`.
+- **Ergonomics lens — PARTIAL (forced amendment).** Match now has no derived
+  first-class surface: `handlers(sum)` reads backwards, `sum |> handlers` rides
+  H1. Real cost — but H1 was admitted for exactly this left-to-right need (A9), so
+  it is a recorded deliberate hole, not a defeater.
+- **`.arm?` self-consistency lens — ACCEPTED, decisive.** `.arm?` is NOT the same
+  class: it reads the value's OWN label (structural, no external handler —
+  projection-like), so it *keeps* `.`. The kill's blast radius is narrower than
+  "all `.`-on-a-sum": only the external-handler form dies. C3's `.arm?` stands.
+
+**Ruling.** Kill `.()`-for-sums. `.` is projection-only (record member, module
+child); a `.`-on-a-record is an error pointing to `|>`. Match is application,
+idiomatically `sum |> handlers`. Forced amendments carried out: T8 rewritten (no
+longer cites `.()`); `.arm?` explicitly kept (projection-like); H1/T13 record that
+`|>` deliberately carries the core sum-eliminator (A9). Checker's `Apply` arm
+learned `check_match` so a handler record applied to a known sum keeps the payload
+precision `.()` had — migration loses no checking.
+
+**Migration.** ~41 corpus + ~45 test `.()` sites → `|>` (uniform `.( ` → ` |> (`).
+Both backends error on `.()` now (regression + vm_error_parity cover it). Tree-
+sitter unaffected (it never had a `.()` rule — match was always "a record applied").
+
+**Confidence.** 78% (panel) — residual is the ergonomics cost (match rides H1),
+accepted as an A9 hole, not a hidden option C.
