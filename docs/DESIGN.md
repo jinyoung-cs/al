@@ -48,9 +48,14 @@ floor-independent.
 binding is `name = expr`; ascription is `expr: Type`; a record field is `label =
 value`; a type field is `label: Type`. They never overlap or conditionally swap.
 
-**A3. Casing is a tier law.** PascalCase = type position; snake_case = value
-position. A lowercase name in type position is an error; a PascalCase binding holds
-a type-value. Casing is the only permitted signal for infer-vs-apply.
+**A3. Casing is an absolute two-tier law.** snake_case → a value; PascalCase → a
+type. Followable ignorantly, no third rule. Under full-B a type is a value, so the
+tiers partition: PascalCase = a value that classifies other values; snake_case = one
+that does not. There is **no kind tier** — a classifier-of-types cannot be a name
+(Pascal already means "a type"), so `Type` is just a type and classifies itself
+(`Type : Type`); a genuine kind, if ever needed, is a *symbol*, never a name. A
+lowercase name in type position is an error. Casing is the only signal for
+infer-vs-apply. (D11.)
 
 **A4. Zero special-casing in principle.** A construct's meaning must not depend on
 the height/case of an operand or the shape of a neighbor. Any rule firing on "the
@@ -155,6 +160,12 @@ carries the core sum-eliminator (A9). (D9.)
   compatible-with-anything; a real function type or an explicit hole, undecided.
 - **H4. Fuel-bounded decidability** — full-B lets a type expression loop; a
   `MAX_DEPTH` guard degrades to `Unknown` (sound-ish, not complete).
+- **H5. Solver-proven refinements (Tier B)** — refinement types `(Int & n > 0)`
+  are intended gradually (check at the value→type seam; runtime-check what isn't
+  comptime-known — D12 Tier A). *Proving* predicates survive operations and eliding
+  the checks (`Odd + Odd ⟹ Even`) needs an SMT solver — an accepted unbuilt hole.
+  The seam is an implementation gap behind shared syntax, never reserved surface
+  syntax. (D12.)
 
 ---
 

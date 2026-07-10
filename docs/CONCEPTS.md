@@ -159,43 +159,45 @@ formal backbone is System Fω, and only the laws stated here apply.
 
 ---
 
-## The tower — and why cardinality repeats up it
+## Two tiers, no third — and where cardinality still helps
 
 ```
-5        : Int       : Type      : Kind
-a value    its type    its kind    its sort
+5        : Int       : Type
+a value    its type    the type of types (and of itself)
 ```
 
-Read `:` as "has type" — one floor up, "has kind." A type is a box of values; a
-kind is a box of types. Cardinality is the tape measure at every floor: `|A|` = how
-many values live in `A` (`|Bool| = 2`, `|Unit| = 1`, `|Void| = 0`); one floor up,
-`‖K‖` = how many types live in kind `K`. The magic that made types click — *the
-operator matches the arithmetic of the count* — doesn't stop at types, because
-`+ * ^` are floor-independent. The type row and the kind row of the A1 table are the
-same three operators, one floor apart.
+Read `:` as "has type." al has **exactly two named tiers** (the casing law, A3/D11):
+snake_case is a value, PascalCase is a type. There is **no kind tier** — a
+classifier-of-types cannot be a name, because Pascal already means "a type." So
+`Type` is *just a type* that happens to classify types and itself: **`Type : Type`**.
+The tower stops; no `Kind`, no universe hierarchy. (This forecloses proofs-as-programs
+— `Type : Type` is inconsistent as a logic — which is the right trade for a language
+that runs programs. Refinement-type verification, which leans on an external solver
+rather than the type system being a sound logic, stays open; see DESIGN H5.)
+
+Cardinality still guides *within* the type tier: `|A|` = how many values live in `A`
+(`|Bool| = 2`, `|Unit| = 1`, `|Void| = 0`), and the A1 operators match the arithmetic
+of that count. It just doesn't climb to a "kind floor" — there isn't one.
 
 **A type function is a lookup table over types (this is HKT).** `List` is a form with
-a blank — `List(_)` — that eats a type and yields one (`List(Int)`, `List(Bool)`).
-Its kind is `Type -> Type`. It is exponential for the same reason value functions
-are: for each input type you pick an output type. `Functor` is exactly "I'm a
-`Type -> Type` with a `map`" — which Rust can't abstract over (no HKT), so
-`Iterator`/`Option`/`Future` each rewrite `map`. `Result` needs *two* types:
-`(Type, Type) -> Type` — a product of kinds, two required slots.
+a blank — `List(_)` — that eats a type and yields one (`List(Int)`, `List(Bool)`),
+so its type is `Type -> Type`. Note: that arrow is an **ordinary type expression**,
+not a new tier — `Type -> Type` is a type like any other. **Using** a type function
+(`List(Int)`, `Result(Int, Str)`) is everyday and needs nothing special. Only
+*abstracting over which container* — writing one `map` for any `F` — is HKT, and even
+then `F: (Type -> Type)` puts the higher kind in *annotation* position while the name
+`F` stays PascalCase. Kinds dissolve into type expressions; they never become a
+naming tier (the 1ML/Zig move). Rust lacks this, so `Iterator`/`Option`/`Future` each
+rewrite `map`.
 
 **Two machineries, never overlapping.** *Combiners* (`+ * ^`, `| , ->`) build a
-bigger thing on the same floor. *Abstractors* (`@` introduces a parameter, `&`
-constrains it) leave a hole. `@` is the one universal binder (a Π), and what fills
-the blank decides the power — a **type** → generic (`@ A`), a **type function** →
-HKT (`@ F: Type -> Type`), a **value** → dependent type (`@ n: Int`). So there is no
-fourth abstractor to want; al's limit is a *checker dial* — which kinds it accepts on
-an `@` param — moved without changing syntax. (Current: generics via free-PascalCase;
-`@`/`&` surface is T12, not yet built.)
-
-**The top is an open fork.** `Type : Type` (collapse the tower — uniform, but
-inconsistent as a *logic*, à la Girard) vs. an infinite universe hierarchy (sound,
-but ceremony). al runs programs, doesn't certify proofs, so `Type : Type` is
-available — *at compile time only* (A7: type-values are erased before running, the
-Zig/1ML reading, not Idris's live runtime `Type`). Reconcile before a kind layer.
+bigger thing on the same tier. *Abstractors* (`@` introduces a parameter, `&`
+constrains it) leave a hole. `@` is the one universal binder (a Π); what fills the
+blank decides the power — a **type** → generic (`@ A`), a **type function** → HKT
+(`@ F: (Type -> Type)`), a **value** → dependent type (`@ n: Int`). One binder; al's
+limit is a *checker dial* — which of those it accepts — moved without changing
+syntax. (Current: generics via the free-PascalCase rule; `@`/`&` surface is T12, not
+yet built.)
 
 ---
 
