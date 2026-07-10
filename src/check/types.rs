@@ -689,22 +689,21 @@ impl Checker {
             }
             Expr::Apply(head, arg) => {
                 let arg_ty = self.infer(arg);
-                // Legacy constructor-application typing (`ok(5)` → its sum type).
-                // Dormant since D7 retired `ok(5)` for the `(ok = 5)` literal; kept
-                // until the checker learns to type `(ok = 5)` as sum construction.
-                if let Expr::Var(tag) = head.as_ref()
-                    && self.variant_of.contains_key(tag)
-                {
-                    return self.tag_type(tag);
-                }
                 // A record of handlers applied to a sum value is a match (sum
                 // elimination): `sum |> (ok = v -> …, err = e -> …)`. Type each
                 // handler against its variant's payload — the same precision the
-                // retired `.()` had, so migrating `.()` → `|>` loses nothing.
-                if let Expr::Record(handlers) = head.as_ref()
-                    && let Type::Sum(variants) = &arg_ty
-                {
-                    return self.check_match(variants, handlers);
+                // retired `.()` had, so migrating `.()` → `|>` loses nothing. A
+                // constructed value `(ok = 5)` infers as a one-variant `Labeled`
+                // (D6); treat it as a one-variant sum so its handler is typed too.
+                if let Expr::Record(handlers) = head.as_ref() {
+                    let variants = match &arg_ty {
+                        Type::Sum(variants) => Some(variants.as_slice()),
+                        Type::Labeled(Some(_), _) => Some(std::slice::from_ref(&arg_ty)),
+                        _ => None,
+                    };
+                    if let Some(variants) = variants {
+                        return self.check_match(variants, handlers);
+                    }
                 }
                 match self.infer(head) {
                     Type::Fn(param, ret) => {

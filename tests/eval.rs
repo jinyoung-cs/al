@@ -238,7 +238,7 @@ fn checker_catches_contradictions() {
 #[test]
 fn checker_resolves_sum_constructors() {
     // a constructor types as its declared sum
-    assert!(check("Shape = circle: Int | square: Int\ns: Shape = circle(5)").0);
+    assert!(check("Shape = circle: Int | square: Int\ns: Shape = (circle = 5)").0);
     // assigning a different sum's constructor is rejected
     let (ok, err) = check("Shape = circle: Int | square: Int\nColor = red | blue\ns: Shape = red");
     assert!(!ok, "got: {err}");
@@ -254,11 +254,12 @@ fn checker_structural_sum_identity() {
     // A4 for SUMS — a declared sum resolves to its structure, so two sums with
     // the same variant structure are the same type. Nominal-by-name would reject
     // the cross-assignment; structural identity accepts it.
-    assert!(check("A = ok: Int | err: Str\nB = ok: Int | err: Str\nx: A = ok(1)\ny: B = x").0);
+    assert!(check("A = ok: Int | err: Str\nB = ok: Int | err: Str\nx: A = (ok = 1)\ny: B = x").0);
     // Sum equality is order-independent (a set of variants).
-    assert!(check("A = ok: Int | err: Str\nB = err: Str | ok: Int\nx: A = ok(1)\ny: B = x").0);
+    assert!(check("A = ok: Int | err: Str\nB = err: Str | ok: Int\nx: A = (ok = 1)\ny: B = x").0);
     // Distinct variant structure stays distinct.
-    let (ok, _) = check("A = ok: Int | err: Str\nB = ok: Int | err: Int\nx: A = ok(1)\nbad: B = x");
+    let (ok, _) =
+        check("A = ok: Int | err: Str\nB = ok: Int | err: Int\nx: A = (ok = 1)\nbad: B = x");
     assert!(!ok);
     // NOTE: A4 for PRODUCT brands (`Point = (x: Int, y: Int)`) is not yet real —
     // product type-declarations aren't registered as declared types, so a
@@ -274,12 +275,12 @@ fn checker_labeled_type_no_collapse() {
     // variant of a sum is a distinct type from Int, so assigning the sum value to
     // an Int binding is rejected. (Two variants: there is no one-variant literal
     // after the D2 kill, and the property is identical.)
-    let (ok, err) = check("Wrap = wrap: Int | none\nbad: Int = wrap(5)");
+    let (ok, err) = check("Wrap = wrap: Int | none\nbad: Int = (wrap = 5)");
     assert!(!ok && err.contains("declared Int"), "got: {err}");
     // but the wrapped value satisfies its own sum type.
-    assert!(check("Wrap = wrap: Int | none\nx: Wrap = wrap(5)").0);
+    assert!(check("Wrap = wrap: Int | none\nx: Wrap = (wrap = 5)").0);
     // and a sum with distinct variant structure is a distinct type.
-    let (ok, _) = check("A = foo: Int | none\nB = bar: Int | none\na: A = foo(1)\nbad: B = a");
+    let (ok, _) = check("A = foo: Int | none\nB = bar: Int | none\na: A = (foo = 1)\nbad: B = a");
     assert!(!ok);
 }
 
@@ -365,13 +366,15 @@ fn checker_structural_soundness_regressions() {
     // a match arm binds v to the variant's declared payload type, so a
     // wrong-typed use of the payload is caught (ok's payload is Int, not Str).
     let (ok, err) =
-        check("Result = ok: Int | err: Str\nbad = ok(5) |> (ok = v -> v: Str, _ = _ -> 0)");
+        check("Result = ok: Int | err: Str\nbad = (ok = 5) |> (ok = v -> v: Str, _ = _ -> 0)");
     assert!(
         !ok && err.contains("Str"),
         "match arm binder should carry the payload type: {err}"
     );
     // the correct payload type passes (both arms are Int, so the match is Int).
-    assert!(check("Result = ok: Int | err: Str\ngood = ok(5) |> (ok = v -> v: Int, _ = _ -> 0)").0);
+    assert!(
+        check("Result = ok: Int | err: Str\ngood = (ok = 5) |> (ok = v -> v: Int, _ = _ -> 0)").0
+    );
 }
 
 #[test]
