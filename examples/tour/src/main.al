@@ -51,7 +51,10 @@ checked = (some = 41) |> (some = v -> v + 1, _ = _ -> 0)
 // nesting, reading the value's own label (no positional tail). A typed payload
 // (`ok: Int`) lets the checker know the result type.
 Result = ok: Int | err: Str
-halve = (n: Int) -> (n % 2 == 0) |> (true = _ -> (ok = n / 2), false = _ -> (err = "odd")): Result
+halve = (n: Int) -> (n % 2 == 0) |> (
+  true = _ -> (ok = n / 2),
+  false = _ -> (err = "odd")
+): Result
 quarter = (n: Int) -> {
   half = halve(n).ok?
   halve(half)

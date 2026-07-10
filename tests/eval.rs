@@ -1002,6 +1002,73 @@ fn std_str_and_list_extras() {
         run_in_project("count", "std.list.count([1, 2, 3, 4], std.math.even)"),
         "2"
     );
+    // any/all build Bool via `(true = ())` / `(false = ())` — regression: they
+    // once returned bare `true`/`false`, which became unbound after the sum-
+    // dissolve deleted the constructor fallback (crashed on every call).
+    assert_eq!(
+        run_in_project("any", "std.list.any([1, 2, 3], (x) -> x > 2)"),
+        "true"
+    );
+    assert_eq!(
+        run_in_project("all", "std.list.all([2, 4, 6], (x) -> x % 2 == 0)"),
+        "true"
+    );
+    assert_eq!(
+        run_in_project("all_no", "std.list.all([1, 2], (x) -> x % 2 == 0)"),
+        "false"
+    );
+}
+
+// Regressions from the adversarial review of the sum-dissolve (.arm? / .()-kill /
+// Ctor-Tagged removal / D8). Each was a real defect the happy-path tests missed.
+#[test]
+fn arm_prop_positional_index_is_rejected() {
+    // `.arm?` names a variant label; a positional `.0?` is undefined and must be a
+    // parse error, not a silent degrade to plain projection (which dropped the `?`).
+    let err = run_err("f = v -> { p = v.0?\n p }\nf((err = 42))");
+    assert!(
+        err.contains("unexpected `?`") || err.contains('?'),
+        "got: {err}"
+    );
+}
+
+#[test]
+fn type_member_call_is_error_on_both_backends() {
+    // `Point.x(5)` projects the member's *type* then applies it — a non-function
+    // call. Both backends must fail identically (the VM once errored earlier, at
+    // projection, with a different message).
+    let src = "Point = (x: Int, y: Int)\nPoint.x(5)";
+    let (tree, vm) = (run_err(src), {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.al");
+        std::fs::write(&path, src).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_alda"))
+            .env("ALDA_VM", "1")
+            .arg(&path)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stderr).unwrap()
+    });
+    assert!(tree.contains("cannot call"), "tree: {tree}");
+    assert!(vm.contains("cannot call"), "vm: {vm}");
+}
+
+#[test]
+fn checker_rejects_unknown_arm_and_type_record_call() {
+    // `.arm?` naming a label that is no variant of a fully-known sum is dead code
+    // — a static error, not a silent gradual pass.
+    let (ok, err) = check(
+        "Result = ok: Int | err: Str\nf = (x: Result) -> { n = x.blorp?\n n }: Result\nf((ok = 5))",
+    );
+    assert!(!ok && err.contains("blorp"), "got: {err}");
+    // a valid arm still checks clean (no false positive from the above).
+    assert!(
+        check("Result = ok: Int | err: Str\nf = (x: Result) -> { n = x.ok?\n (ok = n) }: Result\nf((ok = 5))").0
+    );
+    // a type-record is not callable — the checker must reject the call, matching
+    // the runtime, not swallow it via the gradual product-application arm.
+    let (ok, err) = check("bad = (x: Str, y: Int)((ok = 5))");
+    assert!(!ok && err.contains("not a function"), "got: {err}");
 }
 
 #[test]

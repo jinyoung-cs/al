@@ -695,6 +695,21 @@ impl Checker {
                 // retired `.()` had, so migrating `.()` → `|>` loses nothing. A
                 // constructed value `(ok = 5)` infers as a one-variant `Labeled`
                 // (D6); treat it as a one-variant sum so its handler is typed too.
+                // A *type*-record head (all unlabeled `name: T`) is not callable —
+                // `(x: Str, y: Int)(arg)` is an error on both runtimes, so reject it
+                // here rather than letting the gradual `Product => Unknown` arm below
+                // swallow it. Mirrors the runtime's `is_type_record` guard.
+                if let Expr::Record(fields) = head.as_ref()
+                    && is_type_record(fields)
+                {
+                    let head_ty = self.infer(head);
+                    self.error(format!(
+                        "cannot call a type-record {head_ty} — not a function"
+                    ));
+                    return Type::Unknown;
+                }
+                // A *handler* record has `label = value` fields; applied to a sum it
+                // is a match — type each handler against its variant's payload.
                 if let Expr::Record(handlers) = head.as_ref() {
                     let variants = match &arg_ty {
                         Type::Sum(variants) => Some(variants.as_slice()),
@@ -789,8 +804,18 @@ impl Checker {
                     })
                 };
                 match &recv_ty {
-                    Type::Sum(variants) => payload_of(variants).unwrap_or(Type::Unknown),
+                    // A fully-known sum: the arm MUST name a variant, else the arm
+                    // can never match and the code after it is dead — a static error.
+                    Type::Sum(variants) => match payload_of(variants) {
+                        Some(payload) => payload,
+                        None => {
+                            self.error(format!("`.{arm}?` is not a variant of {recv_ty}"));
+                            Type::Unknown
+                        }
+                    },
                     Type::Labeled(Some(tag), payload) if tag == arm => (**payload).clone(),
+                    // A one-variant labeled value naming a different arm is gradual
+                    // (it may be an unascribed fragment of a larger sum).
                     Type::Labeled(..) => Type::Unknown,
                     Type::Unknown | Type::Var(_) => Type::Unknown,
                     other => {
@@ -1033,6 +1058,17 @@ fn type_arg_name(arg: &Expr) -> Option<String> {
 /// with a concrete type argument — return `(record, trait, type)`. Only a record
 /// value is an impl: `xs = [..]: List(Int)` ascribes a list, not a dictionary, so
 /// it is not registered. The trait/type are both PascalCase (an applied head with
+/// Whether a record's fields are all unlabeled `name: T` members — a *type*
+/// record, not a handler/value record. Mirrors the runtime's `is_type_record`
+/// (eval.rs) so the checker treats a type-record head as non-callable, not a match.
+fn is_type_record(fields: &[crate::front::ast::Field]) -> bool {
+    !fields.is_empty()
+        && fields.iter().all(|field| {
+            field.label.is_none()
+                && matches!(&field.value, Expr::Ascribe(inner, _) if matches!(inner.as_ref(), Expr::Var(_)))
+        })
+}
+
 /// one concrete argument). The record is returned so the caller can structurally
 /// check it against the trait shape.
 fn impl_shape(value: &Expr) -> Option<(&Expr, String, String)> {

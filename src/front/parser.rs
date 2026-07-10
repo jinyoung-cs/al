@@ -538,13 +538,14 @@ impl Parser {
             if self.eat(&Tok::Dot) {
                 let rhs = self.atom()?;
                 // `recv.label?` — propagating elimination: fold the `.label` and
-                // the `?` into a single `ArmProp` naming the kept arm.
-                if let (Expr::Var(label) | Expr::Tag(label), true) =
-                    (&rhs, self.eat(&Tok::Question))
-                {
-                    expr = Expr::ArmProp(Box::new(expr), label.clone());
-                } else {
-                    expr = Expr::Dot(Box::new(expr), Box::new(rhs));
+                // the `?` into a single `ArmProp` naming the kept arm. Only a
+                // labeled projection takes `?`; check the label shape *before*
+                // consuming the token, so `r.0?` doesn't silently drop the `?`.
+                match &rhs {
+                    Expr::Var(label) | Expr::Tag(label) if self.eat(&Tok::Question) => {
+                        expr = Expr::ArmProp(Box::new(expr), label.clone());
+                    }
+                    _ => expr = Expr::Dot(Box::new(expr), Box::new(rhs)),
                 }
             } else if self.starts_atom() {
                 let arg = thunk_blocks(self.atom()?);

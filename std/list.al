@@ -37,18 +37,18 @@ last = (xs: List) -> (xs |> rest |> empty) |> (
 ): A
 
 any = (xs: List, pred: Fn) -> (xs |> empty) |> (
-  true = _ -> false,
+  true = _ -> (false = ()),
   false = _ -> pred(xs |> first) |> (
-    true = _ -> true,
+    true = _ -> (true = ()),
     false = _ -> xs |> rest |> any(pred)
   )
 ): Bool
 
 all = (xs: List, pred: Fn) -> (xs |> empty) |> (
-  true = _ -> true,
+  true = _ -> (true = ()),
   false = _ -> pred(xs |> first) |> (
     true = _ -> xs |> rest |> all(pred),
-    false = _ -> false
+    false = _ -> (false = ())
   )
 ): Bool
 

@@ -215,6 +215,15 @@ fn vm_dot_call(receiver: Value, member: &str, arg: Value, env: &Env) -> anyhow::
                 .ok_or_else(|| anyhow::anyhow!("record has no field {member}"))?;
             vm_apply(projected, arg)
         }
+        // `Point.x(arg)` — project the member's *type* then apply, mirroring the
+        // tree-walker's two-step `Apply(Dot(..), arg)` so the failure surfaces at
+        // the call step, not projection (both backends agree).
+        Value::Type(annotation) => {
+            let projected = eval::project_type_member(annotation, member)
+                .map(|ty| Value::Type(Box::new(ty)))
+                .ok_or_else(|| anyhow::anyhow!("type {receiver} has no member {member}"))?;
+            vm_apply(projected, arg)
+        }
         other => {
             anyhow::bail!("cannot project `{member}` from {other} — `.` is not a call; use `|>`")
         }
