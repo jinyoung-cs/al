@@ -125,12 +125,14 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
                 .ok_or_else(|| anyhow::anyhow!("unbound variable {name}"))?,
         },
         // A PascalCase name resolves to a binding, then an ambient module, else
-        // stands for its own bare constructor.
+        // it is unbound — same as a lowercase name. An undeclared name has no
+        // structure, and a value is its structure (A5), so it cannot stand for a
+        // bare tag: that was the `ok(5)`/`Foo(5)` construction sin. (D8.)
         Expr::Tag(name) => match env.get(name) {
             Some(value) => value,
             None => env
                 .resolve_ambient(name)?
-                .unwrap_or_else(|| Value::Ctor(name.clone())),
+                .ok_or_else(|| anyhow::anyhow!("unbound variable {name}"))?,
         },
         Expr::Bin(op, lhs, rhs) => {
             let lhs = value!(eval(lhs, env));
@@ -382,9 +384,9 @@ fn dot_value(receiver: Value, rhs: &Expr, env: &Env) -> anyhow::Result<Flow> {
     }
 }
 
-/// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; a
-/// PascalCase name with no binding falls back to a bare constructor. Used by the
-/// VM's `Op::Load`.
+/// Resolve a name like the `Var`/`Tag` eval arms: scope chain, then ambient; an
+/// unbound name is an error, whatever its case (D8 — no bare-constructor fallback).
+/// Used by the VM's `Op::Load`.
 pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
     if let Some(value) = env.get(name) {
         return Ok(value);
@@ -392,11 +394,7 @@ pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
     if let Some(value) = env.resolve_ambient(name)? {
         return Ok(value);
     }
-    if name.starts_with(char::is_uppercase) {
-        Ok(Value::Ctor(name.to_string()))
-    } else {
-        anyhow::bail!("unbound variable {name}")
-    }
+    anyhow::bail!("unbound variable {name}")
 }
 
 /// `recv.arm?` on a sum value: if the value's own label is `arm`, unwrap its
@@ -405,16 +403,11 @@ pub(crate) fn resolve_name(name: &str, env: &Env) -> anyhow::Result<Value> {
 /// can dispatch on its label). Reads the value's own label — no sibling
 /// knowledge, no positional tail. A non-sum value is an error.
 pub(crate) fn eval_arm_prop(value: Value, arm: &str) -> anyhow::Result<Flow> {
-    let (label, payload) = match &value {
-        Value::Tagged(tag, payload) => (tag.as_str(), (**payload).clone()),
-        Value::Ctor(tag) => (tag.as_str(), Value::Unit),
-        _ => match single_labeled(&value) {
-            Some((label, payload)) => (label, payload.clone()),
-            None => anyhow::bail!("`.{arm}?` expects a sum value, found {value}"),
-        },
+    let Some((label, payload)) = single_labeled(&value) else {
+        anyhow::bail!("`.{arm}?` expects a sum value, found {value}");
     };
     if label == arm {
-        Ok(Flow::Value(payload))
+        Ok(Flow::Value(payload.clone()))
     } else {
         Ok(Flow::Propagate(value))
     }
@@ -426,7 +419,6 @@ pub(crate) fn eval_arm_prop(value: Value, arm: &str) -> anyhow::Result<Flow> {
 pub(crate) fn apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
-        Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
         Value::Closure(arm, captured) => run_closure(&arm, arg, captured, None),
         Value::Bounded(arm, captured, bounds) => run_closure(&arm, arg, captured, Some(&bounds)),
         // Applying a *record of handlers* to a sum value is a match: project the
@@ -482,12 +474,10 @@ fn run_closure_body(
 /// any tag with no dedicated field. A propagation from the chosen handler flows
 /// out as the match's result.
 fn dispatch(handlers: &[(Option<String>, Value)], scrutinee: Value) -> anyhow::Result<Flow> {
+    // A one-field labeled record IS a sum value under the dissolved
+    // `(label = value)` construction (D6/D7) — dispatch on its label. A multi-
+    // field record has no single variant, so it is not matchable.
     let (tag, payload) = match scrutinee {
-        Value::Tagged(tag, payload) => (tag, *payload),
-        Value::Ctor(tag) => (tag, Value::Unit),
-        // A one-field labeled record IS a sum value under the dissolved
-        // `(label = value)` construction (D7) — dispatch on its label. A multi-
-        // field record has no single variant, so it is not matchable.
         Value::Record(members) => match members.as_slice() {
             [(Some(label), payload)] => (label.clone(), payload.clone()),
             _ => anyhow::bail!(
@@ -574,7 +564,6 @@ fn value_kind(value: &Value) -> String {
         Value::List(_) => "List",
         Value::Record(_) => "Record",
         Value::Closure(..) | Value::Bounded(..) | Value::Native(..) => "Fn",
-        Value::Ctor(tag) | Value::Tagged(tag, _) => tag,
         Value::Sum(_) | Value::Type(_) => "Type",
         Value::Dir(_) => "Module",
     }

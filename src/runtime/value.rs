@@ -18,12 +18,10 @@ pub enum Value {
     /// resolved structure is the checker's job; a later stage projects (`.Type`)
     /// and erases it. `Point = (x: Int, y: Int)` binds `Point` to `Type(...)`.
     Type(Box<Expr>),
-    /// Labeled members (`x = 1`) and positional members keyed by index.
+    /// Labeled members (`x = 1`) and positional members keyed by index. A
+    /// constructed sum value is a one-field labeled record — `(ok = 5)` — so a
+    /// `Record` is also al's sum value (D6/D7); there is no separate tagged repr.
     Record(Vec<(Option<String>, Value)>),
-    /// A sum value: constructor tag + payload.
-    Tagged(String, Box<Value>),
-    /// A bare constructor awaiting its payload, e.g. `Circle`.
-    Ctor(String),
     /// A sum type: the set of variant tags it admits, e.g. `True | False`.
     Sum(Vec<String>),
     /// `[a, b, c]` — an ordered, homogeneous-by-convention list.
@@ -63,13 +61,6 @@ pub(crate) fn value_eq(lhs: &Value, rhs: &Value) -> bool {
         (Value::Float(left), Value::Float(right)) => left == right,
         (Value::Str(left), Value::Str(right)) => left == right,
         (Value::Unit, Value::Unit) => true,
-        (Value::Ctor(left), Value::Ctor(right)) => left == right,
-        (Value::Tagged(left, lp), Value::Tagged(right, rp)) => left == right && value_eq(lp, rp),
-        // A nullary tag and its applied-Unit form are the same value.
-        (Value::Ctor(tag), Value::Tagged(other, payload))
-        | (Value::Tagged(other, payload), Value::Ctor(tag)) => {
-            tag == other && matches!(**payload, Value::Unit)
-        }
         (Value::List(left), Value::List(right)) => {
             left.len() == right.len() && left.iter().zip(right.iter()).all(|(a, b)| value_eq(a, b))
         }
@@ -167,12 +158,7 @@ impl std::fmt::Display for Value {
             Value::Float(value) => write!(formatter, "{value:?}"),
             Value::Str(value) => write!(formatter, "{value:?}"),
             Value::Unit => write!(formatter, "()"),
-            Value::Ctor(tag) => write!(formatter, "{tag}"),
             Value::Sum(tags) => write!(formatter, "{}", tags.join(" | ")),
-            Value::Tagged(tag, payload) => match **payload {
-                Value::Unit => write!(formatter, "{tag}"),
-                _ => write!(formatter, "{tag} {payload}"),
-            },
             Value::Closure(..) | Value::Bounded(..) => write!(formatter, "<fn>"),
             Value::Native(name, _) => write!(formatter, "<native {name}>"),
             Value::Dir(path) => write!(formatter, "<dir {}>", path.display()),

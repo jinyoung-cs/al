@@ -125,12 +125,11 @@ pub(super) fn exec(ops: &[Op], base: &Env) -> anyhow::Result<Flow> {
 
 /// The VM's function-call boundary. A closure runs its body *on the VM* (via
 /// `run_expr`), so recursion and nested calls stay in bytecode rather than
-/// dropping back to the tree-walker; natives and constructors apply directly. An
-/// early-exit from the body becomes the call's value.
+/// dropping back to the tree-walker; natives apply directly. An early-exit from
+/// the body becomes the call's value.
 fn vm_apply(head: Value, arg: Value) -> anyhow::Result<Flow> {
     match head {
         Value::Native(_, func) => Ok(Flow::Value(func(arg)?)),
-        Value::Ctor(tag) => Ok(Flow::Value(Value::Tagged(tag, Box::new(arg)))),
         Value::Closure(arm, captured) => run_vm_closure(&arm, arg, &captured, None),
         Value::Bounded(arm, captured, bounds) => {
             run_vm_closure(&arm, arg, &captured, Some(&bounds))
