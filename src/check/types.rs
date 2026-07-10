@@ -405,19 +405,24 @@ impl Checker {
                 let sum = self.sum_type(variants);
                 self.declared_types.insert(name.clone(), sum.clone());
                 for variant in variants {
-                    match self.variant_of.get(&variant.tag) {
+                    // Only a *labeled* variant registers a constructor tag; an
+                    // unlabeled variant (a bare type) is selected by its type, not a
+                    // name, so it has nothing to register.
+                    let Some(tag) = &variant.tag else {
+                        continue;
+                    };
+                    match self.variant_of.get(tag) {
                         // Same structure (re-declaration or a structurally-
                         // identical sum) is fine — identity is structure. Only a
                         // tag in two *distinct* sums is a genuine collision.
                         // Compared with `compatible` (set-based), so variant order
                         // never spuriously clashes.
-                        Some(existing) if !compatible(existing, &sum) => self.error(format!(
-                            "constructor `{}` declared in two distinct sums",
-                            variant.tag
-                        )),
+                        Some(existing) if !compatible(existing, &sum) => {
+                            self.error(format!("constructor `{tag}` declared in two distinct sums"))
+                        }
                         Some(_) => {}
                         None => {
-                            self.variant_of.insert(variant.tag.clone(), sum.clone());
+                            self.variant_of.insert(tag.clone(), sum.clone());
                         }
                     }
                 }
@@ -435,8 +440,10 @@ impl Checker {
         }
     }
 
-    /// The structural type of a sum's variant list: each `tag: Payload` becomes a
-    /// `Labeled(tag, payload)`, a bare `tag` a `Labeled(tag, Unit)`.
+    /// The structural type of a sum's variant list. A labeled `tag: Payload` →
+    /// `Labeled(Some(tag), payload)`; a bare `tag` → `Labeled(Some(tag), Unit)`; an
+    /// unlabeled variant (a bare type `Int`) → `Labeled(None, type)` — the same
+    /// atom a product uses, selected by type not label.
     fn sum_type(&mut self, variants: &[crate::front::ast::Variant]) -> Type {
         let members = variants
             .iter()
@@ -445,7 +452,7 @@ impl Checker {
                     Some(ann) => self.type_of_annotation(ann),
                     None => Type::Unit,
                 };
-                Type::Labeled(Some(variant.tag.clone()), Box::new(payload))
+                Type::Labeled(variant.tag.clone(), Box::new(payload))
             })
             .collect();
         Type::Sum(members)

@@ -651,21 +651,33 @@ fn thunk_blocks(arg: Expr) -> Expr {
     }
 }
 
-/// Interpret a parsed term as a sum variant: a bare tag `true` (payload `None`),
-/// or an ascription `ok: t` (tag `ok`, payload `t`). Returns the term back as
-/// `Err` when it is neither shape, so a caller can fall through.
+/// Interpret a parsed term as a sum variant. Symmetric with a product member —
+/// the label is optional (casing decides):
+/// - lowercase bare `true` → labeled, no payload (`tag = Some, payload = None`);
+/// - `ok: t` → labeled with a payload type;
+/// - a bare *type* term `Int` / `List(a)` (PascalCase head) → an *unlabeled*
+///   variant carrying that type (`tag = None`), selected by its type not a label.
 fn variant_of(term: Expr) -> Result<crate::front::ast::Variant, Expr> {
     match term {
-        Expr::Var(tag) => Ok(crate::front::ast::Variant { tag, payload: None }),
+        Expr::Var(tag) => Ok(crate::front::ast::Variant {
+            tag: Some(tag),
+            payload: None,
+        }),
         Expr::Ascribe(label, payload) if matches!(label.as_ref(), Expr::Var(_)) => {
             let Expr::Var(tag) = *label else {
                 unreachable!()
             };
             Ok(crate::front::ast::Variant {
-                tag,
+                tag: Some(tag),
                 payload: Some(payload),
             })
         }
+        // A bare type in variant position — `Int`, `List(a)` — is an unlabeled
+        // variant carrying that type. PascalCase (a type) is the signal.
+        payload @ (Expr::Tag(_) | Expr::Apply(..)) => Ok(crate::front::ast::Variant {
+            tag: None,
+            payload: Some(Box::new(payload)),
+        }),
         other => Err(other),
     }
 }

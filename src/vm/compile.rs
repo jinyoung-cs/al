@@ -34,7 +34,10 @@ pub(super) fn compile(expr: &Expr, chunk: &mut Chunk) {
             chunk.ops.push(Op::Bin(*op));
         }
         Expr::Sum(variants) => {
-            let tags: Vec<String> = variants.iter().map(|variant| variant.tag.clone()).collect();
+            let tags: Vec<String> = variants
+                .iter()
+                .map(crate::runtime::value::render_variant)
+                .collect();
             chunk.ops.push(Op::Sum(tags));
         }
         Expr::Record(fields) => {

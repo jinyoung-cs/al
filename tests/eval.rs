@@ -882,10 +882,15 @@ fn wildcard_handler_is_fallback() {
 #[test]
 fn sum_type_declaration() {
     assert_eq!(run("Bool = true | false\nBool"), "true | false");
+    // a declared sum displays its variants faithfully, payloads included.
     assert_eq!(
         run("Shape = circle: Int | square: Int | triangle: Int\nShape"),
-        "circle | square | triangle"
+        "circle: Int | square: Int | triangle: Int"
     );
+    // variants may be UNLABELED (a bare type, selected by type not label) —
+    // symmetric with a product's unlabeled members. Mixed labeled/unlabeled ok.
+    assert_eq!(run("N = Int | Str\nN"), "Int | Str");
+    assert_eq!(run("M = Int | a: Int\nM"), "Int | a: Int");
 }
 
 #[test]

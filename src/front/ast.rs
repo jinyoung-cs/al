@@ -80,11 +80,14 @@ pub struct Field {
     pub value: Expr,
 }
 
-/// One variant of a sum declaration: `tag` and its optional payload type
-/// (`ok: t` is `tag = "ok"`, payload `Some(t)`; bare `true` is payload `None`).
+/// One variant of a sum. Symmetric with a product member (both are the labeled
+/// atom `l: T`, label optional): a *labeled* variant `ok: t` is `tag = Some("ok")`,
+/// payload `Some(t)`; a bare `true` is `tag = Some("true")`, payload `None`; an
+/// *unlabeled* variant `Int` (a bare type in variant position) is `tag = None`,
+/// payload `Some(Int)` — selected by its type, not a label.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Variant {
-    pub tag: String,
+    pub tag: Option<String>,
     pub payload: Option<Box<Expr>>,
 }
 

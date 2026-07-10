@@ -212,6 +212,24 @@ fn render_type(expr: &Expr) -> String {
             let members: Vec<String> = fields.iter().map(|f| render_type(&f.value)).collect();
             format!("({})", members.join(", "))
         }
+        // `List(a)`, `Map(k, v)` — an applied type constructor.
+        Expr::Apply(head, arg) => format!("{}({})", render_type(head), render_type(arg)),
         other => format!("{other:?}"),
+    }
+}
+
+/// The canonical display key of a sum variant, for a `Value::Sum`'s tag list —
+/// the basis of its structural equality and display. A labeled variant is
+/// `label` (nullary) or `label: Payload`; an unlabeled variant is its bare type
+/// (`Int`, `List(a)`), selected by type not label. Symmetric with a product
+/// member's rendering.
+pub(crate) fn render_variant(variant: &crate::front::ast::Variant) -> String {
+    match (&variant.tag, &variant.payload) {
+        (Some(label), None) => label.clone(),
+        (Some(label), Some(payload)) => format!("{label}: {}", render_type(payload)),
+        (None, Some(payload)) => render_type(payload),
+        // A variant with neither label nor payload is unrepresentable by the
+        // parser; render defensively.
+        (None, None) => "?".to_string(),
     }
 }

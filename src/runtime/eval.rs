@@ -168,7 +168,12 @@ fn eval(expr: &Expr, env: &Env) -> anyhow::Result<Flow> {
             // `(ok = 5)`, constructed directly; a callable injection is an ordinary
             // function you write. Propagation reads the value's own label via
             // `.arm?`, so no tail is registered. (D6/D7.)
-            Value::Sum(variants.iter().map(|variant| variant.tag.clone()).collect())
+            Value::Sum(
+                variants
+                    .iter()
+                    .map(crate::runtime::value::render_variant)
+                    .collect(),
+            )
         }
         Expr::List(items) => {
             let mut values = Vec::with_capacity(items.len());
