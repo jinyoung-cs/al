@@ -39,6 +39,9 @@ the sugar (`ok(5)`, `.ok` injectors, `Result(ok=5)`) cannot creep back.
 | D9 | is `.()` match a real construct? | no — match is *application* of a handler record (`sum \|> handlers`); `.` is projection-only | T8 | 78 |
 | D11 | are there kinds? third naming tier? | no — two named tiers, `Type : Type`; kinds (if ever) are symbols, never names | A3 | — |
 | D12 | refinement types? | intended: gradual (Tier A); solver-proof (Tier B) is an accepted unbuilt hole | A9 | — |
+| D13 | what is `alda`? what runs? | `alda` is an *evaluator*; the entry is an expression the manifest names; no `main`, no library/binary split | A5 | — |
+| D14 | binding vs label — is `=` double-duty? | one op: `=` labels a member; a scope is a product whose members see each other; kills rebinding | A2, A5 | — |
+| D15 | what is a file? | a labeled value (`foo.al` ≡ `foo = contents`); the project is one nested product; folders/files are structure | A5 | — |
 
 ## Open
 
@@ -105,3 +108,71 @@ call — Tier A always answers "no → runtime check", Tier B calls a solver. No
 vocabulary surfaces until a solver exists (do not reserve syntax for an unbuilt
 capability — it would lie). The seam itself may want a marker (`trust`/`check` at the
 boundary) — that is Tier A and real. Recorded so the door stays open and additive.
+
+## D13 — `alda` is an evaluator; the entry is an expression, not a `main`
+
+**Author-derived, this session.** al has no distinguished entry function and no
+library-vs-binary distinction. `alda` does exactly one thing: **evaluate an
+expression in the context of a project.** `alda run` evaluates the expression the
+manifest (`.seed.al`) names; `repl`/eval evaluate what you type. Same evaluator,
+different source of the expression.
+
+The entry is *just an expression*: `entry = foo` evaluates `foo` → `42`;
+`entry = app.run()` evaluates the call (effects and all). Whether it calls a
+function is encoded in the expression, not enforced by al. So there is no
+"pure-vs-effectful entry" rule — a bare value entry yields a value, a call-entry
+runs; al only evaluates. A **library** is a project whose entry is never evaluated
+(or absent); a **binary** is one whose entry expression does something — the *same
+artifact*, no distinction in the language. (`main` as a keyword/convention is
+rejected — it privileges a source member; the entry is manifest config, lifted out
+of the source.) Verbiage (`entry`/`run`/…) is an open bikeshed, not a design point.
+
+## D14 — binding is labeling; a scope is a mutually-visible product (kills rebinding)
+
+**Author-derived, this session.** `=` is *one* operation everywhere: attach a
+labeled value to the enclosing product. There is no separate "binding" vs "label"
+semantics — a statement `x = 1` and a product member `(x = 1)` are the same act,
+written with a newline/`,` separator vs inside `()`.
+
+The one axis distinguishing a *scope* from a plain *data* product is **mutual
+visibility**: a scope-product's members may reference each other by label
+(recursion, forward-ref); a data-product's members are independent. Both are
+unordered sets of unique labels; the container kind decides sibling-visibility.
+
+Forced consequences (accepted): **no rebinding** — a product cannot hold two
+members with the same label, so `x = 1; x = x + 1` becomes illegal (duplicate
+label); use a fresh name. **Order stops mattering** — members are a set, so
+top-level/block declarations are order-independent (forward-ref + mutual recursion
+resolve for free); a value-cycle (`x = y, y = x`) is a static error, a
+function-cycle (recursion) is fine (closures defer). Mutation (shared state) is
+deferred to a later effect, unaffected by this. Newlines-as-implicit-separators may
+give way to explicit `,` (author leaning) — a member list is a member list whether
+across lines or commas.
+
+## D15 — a file is a labeled value; the project is one nested product
+
+**Author-derived, this session.** A file is not special — `foo.al` containing `42`
+*is* the binding `foo = 42`; `bar.al` containing `(x = 1, y = 2)` is `bar = (x = 1,
+y = 2)`. A directory is a product of its files; the whole filesystem is one giant
+nested product (folders/files are just how a large product is split across disk
+instead of one enormous `( … )`). Cross-file reference is projection into that
+shared product. `.seed.al` is itself a member (the manifest) that also names the
+entry expression (D13). Elaborating the project = building this product, purely and
+unordered (D14); running = evaluating the entry expression against it (D13).
+
+## The foundation, as of the redesign
+
+These late decisions (D13–D15) plus the settled algebra (D1/D-repr/D6/D9/D11) form
+the coherent base for a ground-up rebuild ("al 2.0"): one atom (the labeled type
+`l: T`, label optional), two combiners (`,` product / `|` sum), one construction
+(`(label = value)`), `=` labels a member, a scope is a mutually-visible product, a
+file/project is a product, `alda` evaluates an entry expression, `.` projects,
+`|>` applies, match is application of a handler record, `.arm?` propagates, types
+are values (`Type : Type`, two casing tiers). The next artifact is a formal
+grammar (EBNF) describing exactly this, before any code is written.
+
+**Still genuinely open (see OPEN.md), do not treat as settled:** what labels an
+unlabeled atom (nothing / position / type) and the `.Type`/`.Type.n` selection
+model (#1, #8); the pipe's fill-by-elimination rule (#2); generics `@` surface (#3);
+laziness primitive (#6); refinement Tier A build (#9). The grammar must leave room
+for these, not bake in a guess.
